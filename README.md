@@ -1,63 +1,98 @@
 # HarukaStudio
 
-A Windows resource browser and exporter for Genshin Impact, based on Anime Studio / AssetStudio.
+HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows《原神》资源浏览与导出工具。
 
-Only Genshin Impact Live (release) resources are supported. The CLI name is `GI`.
+项目在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护，支持《原神》正式服（Live）资源。命令行中的格式名为 `GI`。
 
-## Features
+面向使用者的改动见[更新日志](Changelog.md)，验证结果和待办事项见[项目进度](PROGRESS.md)，维护方式见[仓库约定](AGENTS.md)。
 
-- Load Unity bundles, Genshin encrypted containers and split assets.
-- Browse and filter assets, preview textures, models, audio and text.
-- Export textures, meshes, FBX models with animations, audio, shaders and structured data.
-- Build CAB dependency maps and AssetMaps, restore Genshin paths with AssetIndex, and compare resource versions.
-- Use the GUI or CLI for interactive and batch exports.
+## 功能
 
-Other game adapters, UnityCN key management, and Star Rail / Zenless Zone Zero animation libraries have been removed. Shared Unity readers and codecs remain because Genshin uses them.
+- 加载 Unity 资源包、《原神》加密容器和分片资源。
+- 浏览和筛选资源，预览纹理、模型、音频和文本。
+- 导出纹理、网格、带动画的 FBX 模型、音频、着色器和结构化数据。
+- 生成 CAB 依赖映射和资源映射（AssetMap），用 AssetIndex 还原《原神》资源路径，并比较不同版本的资源。
+- 在图形界面中交互式导出，或通过命令行批量导出。
 
-## Usage
+项目已移除其他游戏的适配、UnityCN 密钥管理以及《崩坏：星穹铁道》和《绝区零》的动画库。《原神》仍使用共用的 Unity 读取器和编解码器，因此继续保留这些组件。
 
-The GUI always uses Genshin Live. Open a file or folder to browse its resources.
+## 使用方法
 
-The CLI defaults to `GI`; existing `--game GI` scripts remain valid:
+在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时，并将启动程序与 `bin` 文件夹放在同一目录下。运行 `HarukaStudio.GUI.exe`，选择文件或文件夹即可浏览资源。双击 `HarukaStudio.GUI-Web.exe` 可单独测试 Web 界面。
+
+启用「显示控制台」时，原生 GUI 会用随包的 WezTerm 显示加载和导出日志，日志级别以颜色区分。关闭 WezTerm 日志窗口后，GUI 仍可继续使用。
+
+批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 
 ```powershell
-HarukaStudio.CLI.exe <input> <output> --types Texture2D Sprite --export_type Convert
-HarukaStudio.CLI.exe <input> <output> --game GI
+.\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --types Texture2D Sprite --export_type Convert
+.\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --game GI
 ```
 
-Run `HarukaStudio.CLI.exe --help` for filters, grouping and map options.
+运行 `.\HarukaStudio.CLI.exe --help` 可查看筛选、分组和映射选项。
 
-Genshin Live keeps ID 2 for existing Live AssetMaps and GUI settings. Settings for removed formats revert to Live. Non-Live maps and CLI format names are rejected rather than interpreted as Live.
+### CLI 便携包
 
-## Building
+将 `HarukaStudio.CLI-win-x64.zip` 完整解压后，双击 `HarukaStudio.Terminal.cmd`。包内自带 .NET 11、WezTerm 和 Clink。窗口会显示帮助，随后可以输入导出命令。批量脚本也可以直接调用 `HarukaStudio.CLI.exe`。
 
-Install the .NET 11 SDK to build. The GUI and CLI target Windows x64; to run the packaged apps, install the x64 .NET 11 Desktop Runtime. From the repository root:
+编辑包内的 `HarukaStudio.WezTerm.lua` 可调整终端外观，也可以用 `WEZTERM_CONFIG_FILE` 指向自己的配置。Clink 的默认用户目录是 `%LOCALAPPDATA%\HarukaStudio\Clink`。常规发行包中的终端入口也支持调用本机已安装的工具。
+
+在交互式终端中，帮助标题和日志级别会以颜色区分。设置 `NO_COLOR` 可关闭颜色，重定向输出也会自动使用纯文本。
+
+正式服格式继续使用 ID 2，以兼容现有的正式服 AssetMap 和图形界面设置。原先选用已移除格式的设置会恢复为正式服格式。程序会拒绝非正式服的映射文件和命令行格式名。
+
+## 构建
+
+安装 .NET 11 SDK 后，在仓库根目录运行相应命令，即可单独构建所需程序。构建 GUI-Web 需要 Node.js（20.19 及以上的 20.x，或 22.12 及以上）和 pnpm 12.18.0。它会按 `pnpm-lock.yaml` 安装前端依赖、检查 TypeScript 类型并生成离线页面。原生 GUI 为兼容已有 Web 启动参数，也会构建 GUI-Web。
 
 ```powershell
 dotnet build HarukaStudio.GUI -c Release
+dotnet build HarukaStudio.GUI-Web -c Release
 dotnet build HarukaStudio.CLI -c Release
-./build.ps1
 ```
 
-`build.ps1` creates the framework-dependent package in `dist/net11.0-windows`. Launch `HarukaStudio.GUI.exe` or `HarukaStudio.CLI.exe` from that directory and keep the adjacent `bin` folder intact. Release publishing excludes standalone `.pdb` debugging symbols; `Mono.Cecil.Pdb.dll` is an assembly, not a symbol file. Prebuilt native libraries are included in `HarukaStudio.Libraries`, so normal GUI/CLI builds do not compile C++ projects.
+要一起构建和打包 GUI、GUI-Web 和 CLI，可在仓库根目录运行以下命令。
 
-The supported command-line build uses the standalone .NET 11 SDK; Visual Studio is not required for packaging.
+```powershell
+.\build.ps1
+```
 
-Rebuilding native code requires the Visual Studio C++ v143 toolset and a Windows SDK. Rebuilding `HarukaStudio.FBXNative` additionally requires Autodesk FBX SDK 2020.3.7. Genshin animation decoding uses `HarukaStudio.ACL.MHY` and `HarukaStudio.ACL.DB`.
+脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，将依赖 .NET 运行时的发行包输出到 `dist/net11.0-windows`。
 
-## Validation
+要制作可直接分发的 CLI 便携包，运行 `.\build-cli.ps1`。脚本会验证官方终端组件的校验值，并生成 `dist/HarukaStudio.CLI-win-x64.zip`。
+
+重新编译原生代码需要 Visual Studio C++ v143 工具集和 Windows SDK。重新编译 `HarukaStudio.FBXNative` 还需要 Autodesk FBX SDK 2020.3.7。《原神》的动画解码使用 `HarukaStudio.ACL.MHY` 和 `HarukaStudio.ACL.DB`。
+
+### 开发 WebView 界面
+
+`HarukaStudio.GUI-Web` 是独立的 WebView2 桌面项目，`HarukaStudio.Web` 是它的 Vue 3、Vite 和 TypeScript 前端，入口组件为 `src/App.vue`。从仓库根目录打开两个 PowerShell 窗口。先在第一个窗口启动开发服务：
+
+```powershell
+pnpm --dir HarukaStudio.Web install --frozen-lockfile
+pnpm --dir HarukaStudio.Web run dev
+```
+
+再在第二个窗口启动桌面宿主，修改 Vue 组件即可在窗口中看到热更新：
+
+```powershell
+dotnet run --project HarukaStudio.GUI-Web -- --web-dev
+```
+
+打开 WebView 窗口需要 Microsoft Edge WebView2 Runtime。当前页面显示 HarukaStudio 和从桌面宿主读取的版本号。在发行目录直接打开 `HarukaStudio.GUI-Web.exe` 即可验证离线页面，用户端无需安装 Node.js。原生 GUI 的 `--web` 和 `--web-dev` 入口仍可使用。
+
+## 验证
 
 ```powershell
 dotnet run --project HarukaStudio.SmokeTests -c Release
 ```
 
-The smoke tests exercise legacy map IDs, rejection of removed formats, settings migration, uncompressed UnityFS extraction for Live, command-line defaults and native animation library initialization. Actual encrypted game files and animation exports still need verification with matching Genshin resource samples.
+冒烟测试覆盖旧版映射 ID、已移除格式的拒绝处理、设置迁移、正式服未压缩 UnityFS 资源提取、命令行默认值以及原生动画库初始化。加密游戏文件的读取和动画导出仍需使用对应版本的《原神》资源样本验证。
 
 ---
 
-# Contributors ✨
+# 贡献者 ✨
 
-Thanks goes to these wonderful people :
+感谢以下贡献者。
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -106,20 +141,24 @@ Thanks goes to these wonderful people :
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-Contributions of any kind welcome!
+欢迎以各种方式参与贡献！
 
 ---
 
-# Credits
+# 致谢
 
-Anime Studio is a fork of [Studio](https://github.com/RazTools/Studio) by Razmoth, itself a fork of [AssetStudio](https://github.com/Perfare/AssetStudio) by Perfare. After Razmoth's repo was discontinued things started breaking as games evolved, and several forks appeared fixing different bits without ever merging back into each other. This one aims at being the place where those fixes live together. Most of what's here started in those two projects.
+Anime Studio 派生自 Razmoth 的 [Studio](https://github.com/RazTools/Studio)，而 Studio 派生自 Perfare 的 [AssetStudio](https://github.com/Perfare/AssetStudio)。Razmoth 停止维护仓库后，游戏更新陆续导致部分功能失效。多个分支分别修复了不同的问题，这些修复分散在各自的分支中。Anime Studio 旨在汇集这些修复，其大部分代码源自 Studio 和 AssetStudio。
 
-The native side is built on other people's work :
+原生组件使用了以下项目。
 
-- [ooz](https://github.com/powzix/ooz) by powzix, through [zao's fork](https://github.com/zao/ooz) - Kraken decompression
-- [FBX SDK](https://aps.autodesk.com/developer/overview/fbx-sdk) by Autodesk, wrapper based on Perfare's and hozuki's - FBX export
-- [3Dmigoto](https://github.com/bo3b/3Dmigoto) and [HLSLcc](https://github.com/Unity-Technologies/HLSLcc) by Unity - shader decompilation
-- [ACL](https://github.com/nfrechette/acl) and [RTM](https://github.com/nfrechette/rtm) by Nicholas Frechette, wrappers by Razmoth - animation decompression
-- [FMOD Engine](https://www.fmod.com/) by Firelight Technologies - audio preview and export
+- Kraken 解压使用 powzix 的 ooz，通过 zao 的分支引入。[ooz](https://github.com/powzix/ooz) · [zao 的分支](https://github.com/zao/ooz)
+- FBX 导出使用 Autodesk 的 FBX SDK，封装代码基于 Perfare 和 hozuki 的工作。[FBX SDK](https://aps.autodesk.com/developer/overview/fbx-sdk)
+- 着色器反编译使用 3Dmigoto 和 Unity 的 HLSLcc。[3Dmigoto](https://github.com/bo3b/3Dmigoto) · [HLSLcc](https://github.com/Unity-Technologies/HLSLcc)
+- 动画解压使用 Nicholas Frechette 的 ACL 和 RTM，封装代码由 Razmoth 编写。[ACL](https://github.com/nfrechette/acl) · [RTM](https://github.com/nfrechette/rtm)
+- 音频预览和导出使用 Firelight Technologies 的 FMOD Engine。[FMOD Engine](https://www.fmod.com/)
 
+FMOD 依据 Firelight 的免费许可用于非商业用途，FBX SDK 遵循 Autodesk 的条款。其余组件采用 MIT 或类似许可证，详情请查阅各项目的许可说明。
+
+<!--
 FMOD is used under Firelight's free license for non commercial use, and the FBX SDK under Autodesk's terms. Everything else is MIT or similar, see each project for details.
+-->

@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows.Forms;
+using HarukaStudio.GuiWeb;
 
 namespace HarukaStudio.GUI
 {
@@ -12,14 +10,20 @@ namespace HarukaStudio.GUI
         ///  The main entry point for the application.
         /// </summary>
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = new System.Globalization.CultureInfo("zh-CN");
             System.Threading.Thread.CurrentThread.CurrentUICulture = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture;
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Form window = args switch
+            {
+                ["--web"] => new WebViewForm(useDevServer: false),
+                ["--web-dev"] => new WebViewForm(useDevServer: true),
+                _ => new MainForm()
+            };
+            Application.Run(window);
         }
     }
 }

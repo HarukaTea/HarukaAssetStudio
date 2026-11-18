@@ -27,7 +27,7 @@ namespace HarukaStudio.CLI
                 }
 
                 Studio.Game = game;
-                Logger.Default = new ConsoleLogger();
+                Logger.Default = new ConsoleLogger { UseColor = CommandLine.UseColor };
                 Logger.Flags = o.LoggerFlags.Aggregate((e, x) => e |= x);
                 Logger.FileLogging = Settings.Default.enableFileLogging;
                 AssetsHelper.Minimal = Settings.Default.minimalAssetMap;

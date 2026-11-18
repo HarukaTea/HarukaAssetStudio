@@ -30,9 +30,41 @@ namespace HarukaStudio
 
     public sealed class ConsoleLogger : ILogger
     {
+        private readonly object _writeLock = new object();
+
+        public bool UseColor { get; init; }
+
         public void Log(LoggerEvent loggerEvent, string message)
         {
-            Console.WriteLine("[{0}] {1}", loggerEvent, message);
+            if (!UseColor)
+            {
+                Console.WriteLine("[{0}] {1}", loggerEvent, message);
+                return;
+            }
+
+            var color = loggerEvent switch
+            {
+                LoggerEvent.Error => ConsoleColor.Red,
+                LoggerEvent.Warning => ConsoleColor.Yellow,
+                LoggerEvent.Info => ConsoleColor.Cyan,
+                _ => ConsoleColor.DarkGray
+            };
+
+            lock (_writeLock)
+            {
+                var previousColor = Console.ForegroundColor;
+                try
+                {
+                    Console.ForegroundColor = color;
+                    Console.Write("[{0}]", loggerEvent);
+                }
+                finally
+                {
+                    Console.ForegroundColor = previousColor;
+                }
+
+                Console.WriteLine(" {0}", message);
+            }
         }
     }
 

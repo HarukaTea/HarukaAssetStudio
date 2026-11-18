@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using System.CommandLine;
+using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
@@ -10,12 +11,53 @@ namespace HarukaStudio.CLI
 {
     public static class CommandLine
     {
+        internal static bool UseColor =>
+            !Console.IsOutputRedirected &&
+            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
+
         public static void Init(string[] args)
         {
             var rootCommand = RegisterOptions();
             var parseResult = CommandLineParser.Parse(rootCommand, args, new ParserConfiguration());
+            var interactiveHelp = !Console.IsOutputRedirected && parseResult.Action is HelpAction;
+            if (interactiveHelp)
+            {
+                rootCommand.Description = "Browse and export assets from Genshin Impact Live.";
+                WriteHelpTitle();
+            }
+
             parseResult.Invoke(new InvocationConfiguration());
+
+            if (interactiveHelp)
+            {
+                Console.WriteLine("Example:");
+                Console.WriteLine("""  .\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --types Texture2D Sprite""");
+            }
         }
+
+        private static void WriteHelpTitle()
+        {
+            if (UseColor)
+            {
+                var previousColor = Console.ForegroundColor;
+                try
+                {
+                    Console.ForegroundColor = ConsoleColor.Cyan;
+                    Console.WriteLine("HarukaStudio CLI");
+                }
+                finally
+                {
+                    Console.ForegroundColor = previousColor;
+                }
+            }
+            else
+            {
+                Console.WriteLine("HarukaStudio CLI");
+            }
+
+            Console.WriteLine();
+        }
+
         public static RootCommand RegisterOptions()
         {
             var optionsBinder = new OptionsBinder();

@@ -1,4 +1,5 @@
 dist/*
+/HarukaStudio.Web/dist/
 /HarukaStudio.GUI.exe
 saved_transformation_options.xml
 

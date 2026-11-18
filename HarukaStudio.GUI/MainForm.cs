@@ -86,6 +86,7 @@ namespace HarukaStudio.GUI
         private string saveDirectoryBackup = string.Empty;
 
         private GUILogger logger;
+        private WezTermLogWindow logWindow;
 
         public MainForm()
         {
@@ -206,19 +207,7 @@ namespace HarukaStudio.GUI
         private void InitializeLogger()
         {
             logger = new GUILogger(StatusStripUpdate);
-            ConsoleHelper.AllocConsole();
-            ConsoleHelper.SetConsoleTitle("调试控制台");
-            var handle = ConsoleHelper.GetConsoleWindow();
-            if (enableConsole.Checked)
-            {
-                Logger.Default = new GuiConsoleLogger();
-                ConsoleHelper.ShowWindow(handle, ConsoleHelper.SW_SHOW);
-            }
-            else
-            {
-                Logger.Default = logger;
-                ConsoleHelper.ShowWindow(handle, ConsoleHelper.SW_HIDE);
-            }
+            UpdateDebugConsole();
             var loggerEventType = (LoggerEvent)Properties.Settings.Default.loggerEventType;
             var loggerEventTypes = Enum.GetValues<LoggerEvent>().ToArray()[1..^1];
             foreach (var loggerEvent in loggerEventTypes)
@@ -2524,20 +2513,50 @@ namespace HarukaStudio.GUI
 
         private void enableConsole_CheckedChanged(object sender, EventArgs e)
         {
+            if (logger is null)
+                return;
+
             Properties.Settings.Default.enableConsole = enableConsole.Checked;
             Properties.Settings.Default.Save();
+            UpdateDebugConsole();
+        }
 
-            var handle = ConsoleHelper.GetConsoleWindow();
-            if (enableConsole.Checked)
+        private void UpdateDebugConsole()
+        {
+            if (!enableConsole.Checked)
             {
-                Logger.Default = new GuiConsoleLogger();
-                ConsoleHelper.ShowWindow(handle, ConsoleHelper.SW_SHOW);
+                CloseLogWindow();
+                ConsoleHelper.ShowWindow(ConsoleHelper.GetConsoleWindow(), ConsoleHelper.SW_HIDE);
+                return;
             }
-            else
+
+            logWindow ??= WezTermLogWindow.TryOpen(logger);
+            if (logWindow is not null)
             {
-                Logger.Default = logger;
-                ConsoleHelper.ShowWindow(handle, ConsoleHelper.SW_HIDE);
+                Logger.Default = logWindow;
+                return;
             }
+
+            if (ConsoleHelper.GetConsoleWindow() == IntPtr.Zero)
+            {
+                ConsoleHelper.AllocConsole();
+                ConsoleHelper.SetConsoleTitle("调试控制台");
+            }
+            Logger.Default = new GuiConsoleLogger();
+            ConsoleHelper.ShowWindow(ConsoleHelper.GetConsoleWindow(), ConsoleHelper.SW_SHOW);
+        }
+
+        private void CloseLogWindow()
+        {
+            Logger.Default = logger;
+            logWindow?.Dispose();
+            logWindow = null;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            CloseLogWindow();
+            base.OnFormClosed(e);
         }
 
         private void enableFileLogging_CheckedChanged(object sender, EventArgs e)
@@ -2628,7 +2647,10 @@ namespace HarukaStudio.GUI
 
         private void clearConsoleToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            Console.Clear();
+            if (logWindow is not null)
+                logWindow.Clear();
+            else if (ConsoleHelper.GetConsoleWindow() != IntPtr.Zero)
+                Console.Clear();
         }
 
         private async void buildAssetMapToolStripMenuItem_Click(object sender, EventArgs e)

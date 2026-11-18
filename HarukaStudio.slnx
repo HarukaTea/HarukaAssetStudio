@@ -24,6 +24,7 @@
   </Folder>
   <Project Path="HarukaStudio.CLI/HarukaStudio.CLI.csproj" />
   <Project Path="HarukaStudio.GUI/HarukaStudio.GUI.csproj" />
+  <Project Path="HarukaStudio.GUI-Web/HarukaStudio.GUI-Web.csproj" />
   <Project Path="HarukaStudio.Utility/HarukaStudio.Utility.csproj" />
   <Project Path="HarukaStudio/HarukaStudio.csproj" />
   <Folder Name="/Tests/">

@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'packaging/TerminalAssets.ps1')
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $framework = 'net11.0-windows'
-    $projects = 'HarukaStudio.CLI', 'HarukaStudio.GUI'
+    $projects = 'HarukaStudio.CLI', 'HarukaStudio.GUI', 'HarukaStudio.GUI-Web'
     $dist = Join-Path $PSScriptRoot 'dist'
     $package = Join-Path $dist $framework
     $packageBin = Join-Path $package 'bin'
@@ -45,7 +46,10 @@ try {
         & $patcher $launcher -d bin
         if ($LASTEXITCODE -ne 0) { throw "$project launcher patch failed" }
     }
+    Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.Terminal.cmd') -Destination $package
     Move-Item -LiteralPath (Join-Path $packageBin 'LICENSE') -Destination $package
+    Copy-WezTermPackage $package (Join-Path $dist 'cli-dependencies')
+    Copy-Item -LiteralPath 'HarukaStudio.CLI/HarukaStudio.WezTerm.lua' -Destination $package
     Write-Host "Built $package" -ForegroundColor Green
 } finally {
     Pop-Location

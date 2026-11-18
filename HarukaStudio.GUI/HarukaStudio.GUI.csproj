@@ -14,6 +14,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\HarukaStudio.Utility\HarukaStudio.Utility.csproj" />
 		<ProjectReference Include="..\HarukaStudio\HarukaStudio.csproj" />
+		<ProjectReference Include="..\HarukaStudio.GUI-Web\HarukaStudio.GUI-Web.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -15,6 +15,7 @@ namespace HarukaStudio
 
         public static bool Silent { get; set; }
         public static LoggerEvent Flags { get; set; }
+        public static string FileName { private get; set; } = "log.txt";
 
         public static bool FileLogging
         {
@@ -26,7 +27,7 @@ namespace HarukaStudio
                 {
                     try
                     {
-                        File = new FileLogger();
+                        File = new FileLogger(FileName);
                     }
                     catch
                     {

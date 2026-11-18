@@ -4,8 +4,11 @@
 
 ### 运行与升级
 
-- 新增独立的 `HarukaStudio.GUI-Web.exe`，可双击测试内置 Vue 页面，或用 `--web-dev` 测试热更新。原生 GUI 仍默认打开资源浏览器，并保留原有 Web 启动参数。
-- 软件更名为 HarukaStudio，GUI 和 CLI 启动器分别为 `HarukaStudio.GUI.exe` 和 `HarukaStudio.CLI.exe`。调用旧名称的脚本需更新。新版 GUI 的用户设置路径也随程序集名变化。
+- 发行包统一使用 `HarukaStudio.exe` 打开 Vue 工作台，移除旧的 WinForms 桌面项目和两个旧启动器。CLI 仍通过 `HarukaStudio.CLI.exe` 启动。
+- 首次启动时，桌面端会尝试从旧版本导入已有偏好。
+- GUI-Web 采用 Studio 风格的工作台，预览和 Dump 位于左侧，右侧 Explorer 与 Properties 可拖动调整大小。顶部可直接加载资源和导出，底部显示操作状态。
+- 桌面端固定为深色。菜单展开、分页切换、工具栏按压和预览欢迎区的短动效遵循系统的减少动态效果偏好。
+- 三维预览移到 WebGL 2，资源解析、导出和 FMOD 音频使用现有实现。开发工作台仍支持 `--web-dev` 热更新。
 - 发行包面向 Windows x64，运行整套工具需要 x64 .NET 11 桌面运行时。图像处理依赖升级到 SkiaSharp 4.156.1。
 
 ### 资源格式与映射
@@ -18,12 +21,15 @@
 
 ### 发行包与反馈
 
-- 发行包省去了独立的 `.pdb` 调试符号，仍包含程序集 `Mono.Cecil.Pdb.dll`。OpenTK 仅引入图形预览需要的模块，已移除 OpenAL、Compute 和 Input 包。
-- 恢复 Anime Studio 风格的英文界面和提示。原生 GUI、WebView 宿主、CLI 帮助、日志和便携包说明均使用英文。
+- 运行 `build.ps1` 即可同时更新桌面端和 CLI。集中测试与分发使用同一套程序，输出固定为 `dist/net11.0-windows/` 和同名 ZIP。
+
+- 发行包省去了独立的 `.pdb` 调试符号，仍包含程序集 `Mono.Cecil.Pdb.dll`。WebGL 预览移除了 OpenTK 和 GLFW 桌面依赖。
+- 恢复 Anime Studio 风格的英文界面和提示。桌面端、CLI 帮助、日志和便携包说明均使用英文。
 - 打包时保留开发用的启动器。界面中的主页、报告问题和检查更新均指向 HarukaGIStudio。
 - 图形界面和命令行的发行启动器、窗口图标及「关于」页标志统一采用融合头像与金色星徽的设计。ICO 包含 16 至 256 像素的九种尺寸。
 - Windows x64 CLI 便携包内置 .NET 11、Alacritty 和 Clink。双击 `HarukaStudio.Terminal.cmd` 可查看彩色帮助和导出示例，并使用 Clink 补全与历史记录。
-- 原生 GUI 的 **Enable Console** 使用 104 列 × 26 行的只读 Alacritty 窗口显示彩色日志。手动关闭日志窗口会退出主 GUI。
+- 桌面端的 **Enable Console** 使用 104 列 × 26 行的只读 Alacritty 窗口显示彩色日志。手动关闭日志窗口会退出桌面程序。
+- CLI 默认在终端显示运行日志，并单独保存到 `bin/cli-log.txt`。
 - 常规 Windows x64 包只携带 x64 Clink，去掉重复的 WebView2 加载器和发布时的调试符号。完整 Clink 源码改为无损压缩的 `.tar.xz`，构建同时生成标准 ZIP。
 
 ## 2026-11-18 · 独立维护基线（未发布）

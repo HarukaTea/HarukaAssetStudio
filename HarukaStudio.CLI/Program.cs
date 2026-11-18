@@ -34,6 +34,7 @@ namespace HarukaStudio.CLI
                 Studio.Game = game;
                 Logger.Default = new ConsoleLogger { UseColor = CommandLine.UseColor };
                 Logger.Flags = o.LoggerFlags.Aggregate((e, x) => e |= x);
+                Logger.FileName = "cli-log.txt";
                 Logger.FileLogging = Settings.Default.enableFileLogging;
                 AssetsHelper.Minimal = Settings.Default.minimalAssetMap;
                 AssetsHelper.SetUnityVersion(o.UnityVersion);
@@ -193,6 +194,12 @@ namespace HarukaStudio.CLI
             catch (Exception e)
             {
                 Console.WriteLine(e);
+                if (Logger.FileLogging && Logger.Flags.HasFlag(LoggerEvent.Error))
+                    Logger.File.Log(LoggerEvent.Error, e.ToString());
+            }
+            finally
+            {
+                Logger.FileLogging = false;
             }
         }
     }

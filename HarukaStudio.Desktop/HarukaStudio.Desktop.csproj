@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net11.0-windows</TargetFramework>
+		<UseWPF>true</UseWPF>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<WebProject>$(MSBuildProjectDirectory)\..\HarukaStudio.Web</WebProject>
+		<ApplicationIcon>Resources\as.ico</ApplicationIcon>
+		<Copyright>Copyright © Escartem 2024-2026; Copyright © yarik0chka 2024-2025; Copyright © Hashblen 2024-2025; Copyright © Razmoth 2022-2024; Copyright © Perfare 2018-2022</Copyright>
+		<DebugType>embedded</DebugType>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Resource Include="Resources/as.ico" />
+		<ProjectReference Include="..\HarukaStudio.Utility\HarukaStudio.Utility.csproj" />
+		<ProjectReference Include="..\HarukaStudio\HarukaStudio.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ContentWithTargetPath Include="..\LICENSE">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<TargetPath>LICENSE</TargetPath>
+		</ContentWithTargetPath>
+	</ItemGroup>
+
+	<ItemGroup>
+		<ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.FMOD.dll">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<TargetPath>HarukaStudio.FMOD.dll</TargetPath>
+		</ContentWithTargetPath>
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
+		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <None Update="Properties\Settings.settings">
+	    <Generator>SettingsSingleFileGenerator</Generator>
+	    <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+	  </None>
+	</ItemGroup>
+
+	<!-- The WPF host only needs the Core and WPF WebView2 assemblies. -->
+	<Target Name="RemoveWebViewWinFormsReference" BeforeTargets="ResolveAssemblyReferences">
+		<ItemGroup>
+			<Reference Remove="@(Reference)" Condition="'%(Reference.Filename)%(Reference.Extension)' == 'Microsoft.Web.WebView2.WinForms.dll'" />
+		</ItemGroup>
+	</Target>
+
+	<Target Name="RestoreWebDependencies"
+	        Inputs="$(WebProject)\package.json;$(WebProject)\pnpm-lock.yaml"
+	        Outputs="$(WebProject)\node_modules\.modules.yaml;$(WebProject)\node_modules\.bin\vue-tsc.cmd">
+		<Exec WorkingDirectory="$(WebProject)" Command="pnpm install --frozen-lockfile --prod=false" />
+	</Target>
+
+	<Target Name="BuildWebFrontend" BeforeTargets="AssignTargetPaths" DependsOnTargets="RestoreWebDependencies"
+	        Condition="'$(DesignTimeBuild)' != 'true'">
+		<Exec WorkingDirectory="$(WebProject)" Command="pnpm run build" />
+		<ItemGroup>
+			<WebFrontendFile Include="$(WebProject)\dist\**\*" />
+			<Content Include="@(WebFrontendFile)" Link="web\%(WebFrontendFile.RecursiveDir)%(WebFrontendFile.Filename)%(WebFrontendFile.Extension)"
+			         CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		</ItemGroup>
+	</Target>
+</Project>

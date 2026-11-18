@@ -21,10 +21,10 @@ internal static class Program
             CheckFormatsAndMaps(scratch);
             CheckSettings();
             CheckCommandLine(scratch);
-            CheckEnglishControls();
+            CheckDesktopWorkspace();
             CheckNativeLibraries();
             CheckImageExport();
-            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, English UI bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, Web desktop bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -134,7 +134,7 @@ internal static class Program
         var oldSettings = "{\"Texture2D\":{\"Item1\":true,\"Item2\":false},\"NapAssetBundleIndexAsset\":{\"Item1\":true,\"Item2\":true}}";
         var parsed = TypeFlags.ParseTypes(oldSettings);
         Assert(parsed.Count == 1 && parsed[ClassIDType.Texture2D] == (true, false), "Supported preferences were lost during migration.");
-        var settings = typeof(HarukaStudio.GUI.AssetItem).Assembly.GetType("HarukaStudio.GUI.Properties.Settings", throwOnError: true);
+        var settings = typeof(HarukaStudio.Desktop.AssetItem).Assembly.GetType("HarukaStudio.Desktop.Properties.Settings", throwOnError: true);
         var defaultValue = settings.GetProperty("selectedGame").GetCustomAttribute<System.Configuration.DefaultSettingValueAttribute>();
         Assert(defaultValue?.Value == "2", "New GUI settings must default to Genshin Live.");
     }
@@ -160,35 +160,22 @@ internal static class Program
         }
     }
 
-    private static void CheckEnglishControls()
+    private static void CheckDesktopWorkspace()
     {
-        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        var assembly = typeof(HarukaStudio.GUI.AssetItem).Assembly;
-        using var options = new HarukaStudio.GUI.ExportOptions();
-        var typeCombo = (ComboBox)options.GetType().GetField("typesComboBox", fields).GetValue(options);
-        typeCombo.SelectedItem = ClassIDType.Texture2D;
-        Assert(typeCombo.GetItemText(typeCombo.SelectedItem) == nameof(ClassIDType.Texture2D), "Resource types must use their English Unity names.");
-        Assert((ClassIDType)typeCombo.SelectedItem == ClassIDType.Texture2D, "Display text replaced the underlying resource type.");
-        var pngButton = (RadioButton)options.GetType().GetField("topng", fields).GetValue(options);
-        Assert(Enum.TryParse<HarukaStudio.ImageFormat>(pngButton.Text, out var format) && format == HarukaStudio.ImageFormat.Png,
-            "Image format names must remain compatible with saved export settings.");
+        var assembly = typeof(HarukaStudio.Desktop.AssetItem).Assembly;
+        Assert(assembly.GetReferencedAssemblies().All(x => x.Name != "System.Windows.Forms" &&
+            x.Name != "Microsoft.Web.WebView2.WinForms"), "Desktop workspace still depends on WinForms.");
+        Assert(File.Exists(Path.Combine(AppContext.BaseDirectory, "web", "index.html")),
+            "The offline WebView frontend was not copied to the desktop output.");
 
-        var browserType = assembly.GetType("HarukaStudio.GUI.AssetBrowser", throwOnError: true);
-        using var browser = (Form)Activator.CreateInstance(browserType, new object[] { null });
-        var first = (List<AssetEntry>)browserType.GetField("_firstAssetEntries", fields).GetValue(browser);
-        first.Add(new AssetEntry { Name = "texture_fixture", Container = "test/texture", Source = "fixture.bundle", Type = ClassIDType.Texture2D, PathID = 1 });
-        first.Add(new AssetEntry { Name = "mesh_fixture", Container = "test/mesh", Source = "fixture.bundle", Type = ClassIDType.Mesh, PathID = 2 });
-        browserType.GetMethod("updateDisplay", fields).Invoke(browser, null);
-        var grid = (DataGridView)browserType.GetField("assetDataGridView", fields).GetValue(browser);
-        Assert(grid.Columns["Name"].HeaderText == "Name" && grid.Columns["Type"].HeaderText == "Type",
-            "English column headers must preserve property keys.");
-        var selectedTypes = (List<string>)browserType.GetField("selectedTypes", fields).GetValue(browser);
-        selectedTypes.Add("Texture2D");
-        browserType.GetMethod("FilterAssetDataGrid", fields).Invoke(browser, null);
-        var filtered = (List<AssetEntry>)browserType.GetField("_assetEntries", fields).GetValue(browser);
-        Assert(filtered.Count == 1 && filtered[0].PathID == 1, "Type filtering must use the underlying Unity type.");
+        var workspace = assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
+        const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+        var imageChoices = (Dictionary<string, HarukaStudio.ImageFormat>)workspace.GetField("ImageChoices", privateStatic).GetValue(null);
+        Assert(imageChoices["topng"] == HarukaStudio.ImageFormat.Png, "Saved PNG export format changed.");
+        var mapColumns = ((string Name, int Width)[])workspace.GetField("MapColumns", privateStatic).GetValue(null);
+        Assert(mapColumns[0].Name == "Name" && mapColumns[4].Name == "Type", "Asset map column labels changed.");
 
-        var versionType = assembly.GetType("HarukaStudio.GUI.AssetIndexVersionItem", throwOnError: true);
+        var versionType = assembly.GetType("HarukaStudio.Desktop.AssetIndexVersionItem", throwOnError: true);
         var cached = Activator.CreateInstance(versionType, "6.2", true);
         Assert(cached.ToString() == "6.2 (Cached)" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
             "Cached version labels must not alter download version identifiers.");

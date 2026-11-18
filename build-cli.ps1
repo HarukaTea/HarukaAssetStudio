@@ -4,14 +4,15 @@ $ProgressPreference = 'SilentlyContinue'
 
 $name = 'HarukaStudio.CLI-win-x64'
 $dist = Join-Path $PSScriptRoot 'dist'
-$downloads = Join-Path $dist 'cli-dependencies'
-$work = Join-Path $dist ("cli-build-" + [guid]::NewGuid().ToString('N'))
+$packaging = Join-Path $PSScriptRoot 'artifacts/packaging'
+$downloads = Join-Path $packaging 'cli-dependencies'
+$work = Join-Path $packaging ("cli-build-" + [guid]::NewGuid().ToString('N'))
 $package = Join-Path $work $name
 $bin = Join-Path $package 'bin'
 $terminal = Join-Path $package 'terminal'
 $cli = Join-Path $PSScriptRoot 'HarukaStudio.CLI'
 
-New-Item -ItemType Directory -Path $downloads, $work -Force | Out-Null
+New-Item -ItemType Directory -Path $dist, $downloads, $work -Force | Out-Null
 try {
     dotnet publish $cli -c Release -r win-x64 --self-contained true -p:DebugType=None -o $bin
     if ($LASTEXITCODE -ne 0) { throw 'CLI publish failed' }
@@ -50,7 +51,7 @@ try {
     Write-Host "Built $output" -ForegroundColor Green
 } finally {
     $workItem = Get-Item -LiteralPath $work
-    if ($workItem.Parent.FullName -eq (Resolve-Path -LiteralPath $dist).Path -and
+    if ($workItem.Parent.FullName -eq (Resolve-Path -LiteralPath $packaging).Path -and
         $workItem.Name -match '^cli-build-[0-9a-f]{32}$' -and
         !($workItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         Remove-Item -LiteralPath $workItem.FullName -Recurse -Force

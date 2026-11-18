@@ -1,0 +1,16 @@
+:root {
+  color-scheme: dark;
+  --studio-bg: #191b1f;
+  --studio-panel: #25272c;
+  --studio-raised: #303238;
+  --studio-line: #41444a;
+  --studio-text: #e2e4e8;
+  --studio-muted: #abb0ba;
+  --studio-accent: #66abff;
+  --studio-selected: #304b6a;
+  --studio-motion-out: cubic-bezier(.2, .7, .2, 1);
+  accent-color: var(--studio-accent);
+  scrollbar-color: var(--studio-line) transparent;
+  scrollbar-width: thin;
+}
+html, body { margin: 0; }

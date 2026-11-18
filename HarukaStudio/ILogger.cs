@@ -70,14 +70,12 @@ namespace HarukaStudio
 
     public sealed class FileLogger : ILogger
     {
-        private const string LogFileName = "log.txt";
-        private const string PrevLogFileName = "log_prev.txt";
         private readonly object LockWriter = new object();
         private StreamWriter Writer;
-        public FileLogger()
+        public FileLogger(string fileName = "log.txt")
         {
-            var logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, LogFileName);
-            var prevLogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, PrevLogFileName);
+            var logPath = Path.Combine(AppContext.BaseDirectory, fileName);
+            var prevLogPath = Path.Combine(AppContext.BaseDirectory, Path.GetFileNameWithoutExtension(fileName) + "_prev" + Path.GetExtension(fileName));
 
             if (File.Exists(logPath))
             {

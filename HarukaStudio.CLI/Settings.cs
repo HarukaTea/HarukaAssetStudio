@@ -53,7 +53,7 @@ namespace HarukaStudio.CLI.Properties {
         public bool exportBlendShape => AppSettings.Get("exportBlendShape", true);
         public bool castToBone => AppSettings.Get("castToBone", false);
         public bool restoreExtensionName => AppSettings.Get("restoreExtensionName", true);
-        public bool enableFileLogging => AppSettings.Get("enableFileLogging", false);
+        public bool enableFileLogging => AppSettings.Get("enableFileLogging", true);
         public bool minimalAssetMap => AppSettings.Get("minimalAssetMap", true);
         public bool allowDuplicates => AppSettings.Get("allowDuplicates", false);
         public bool scrapeMonos => AppSettings.Get("scrapeMonos", false);

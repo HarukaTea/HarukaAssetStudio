@@ -1,30 +1,33 @@
 [CmdletBinding()]
-param(
-    [ValidatePattern('^net11\.0-windows(?:-[a-z0-9]+)*$')]
-    [string]$OutputName = 'net11.0-windows'
-)
+param()
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'packaging/TerminalAssets.ps1')
 Push-Location -LiteralPath $PSScriptRoot
 $dist = Join-Path $PSScriptRoot 'dist'
-$work = Join-Path $dist ("net-build-" + [guid]::NewGuid().ToString('N'))
+$artifacts = Join-Path $PSScriptRoot 'artifacts'
+$packaging = Join-Path $artifacts 'packaging'
+$work = Join-Path $packaging ("net-build-" + [guid]::NewGuid().ToString('N'))
+$previous = Join-Path $work 'previous'
+$previousZip = Join-Path $work 'previous.zip'
+$lock = $null
+$releaseInstalled = $false
 try {
     $framework = 'net11.0-windows'
-    $projects = 'HarukaStudio.CLI', 'HarukaStudio.GUI', 'HarukaStudio.GUI-Web'
-    $output = Join-Path $dist $OutputName
+    $projects = 'HarukaStudio.CLI', 'HarukaStudio.Desktop'
+    $output = Join-Path $dist $framework
+    $outputZip = "$output.zip"
     $package = Join-Path $work $framework
     $packageBin = Join-Path $package 'bin'
 
-    foreach ($dir in $dist, $output) {
+    foreach ($dir in $artifacts, $packaging, $dist, $output, $outputZip) {
         if ((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "Refusing to replace a linked output directory: $dir"
         }
     }
-    if ($OutputName -ne $framework -and (Test-Path -LiteralPath $output)) {
-        throw "Output already exists: $output"
-    }
-    New-Item -ItemType Directory -Path $work, $packageBin -Force | Out-Null
+    New-Item -ItemType Directory -Path $dist, $packaging -Force | Out-Null
+    $lock = [IO.File]::Open((Join-Path $packaging 'desktop.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    New-Item -ItemType Directory -Path $packageBin -Force | Out-Null
 
     dotnet build HarukaStudio.Patcher -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Patcher build failed' }
@@ -35,7 +38,7 @@ try {
         dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -o $published
         if ($LASTEXITCODE -ne 0) { throw "$project publish failed" }
         Get-ChildItem -LiteralPath $published -Force |
-            Where-Object { $_.Extension -ne '.pdb' -and $_.Name -notin 'Microsoft.Web.WebView2.Core.xml', 'Microsoft.Web.WebView2.WinForms.xml' } |
+            Where-Object { $_.Extension -ne '.pdb' -and $_.Name -notmatch '^Microsoft\.Web\.WebView2\..*\.xml$' } |
             Copy-Item -Destination $packageBin -Recurse -Force
     }
 
@@ -53,13 +56,14 @@ try {
         & $patcher $launcher -d bin
         if ($LASTEXITCODE -ne 0) { throw "$project launcher patch failed" }
     }
+    Move-Item -LiteralPath (Join-Path $package 'HarukaStudio.Desktop.exe') -Destination (Join-Path $package 'HarukaStudio.exe')
     Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.Terminal.cmd') -Destination $package
     Move-Item -LiteralPath (Join-Path $packageBin 'LICENSE') -Destination $package
-    $downloads = Join-Path $dist 'cli-dependencies'
+    $downloads = Join-Path $packaging 'cli-dependencies'
     $cli = Join-Path $PSScriptRoot 'HarukaStudio.CLI'
     Copy-AlacrittyPackage $package $downloads $cli
     Copy-CliPromptPackage $package $downloads $cli -Compact
-    $zip = Join-Path $work "$OutputName.zip"
+    $zip = Join-Path $work "$framework.zip"
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $compression = [IO.Compression.CompressionLevel]::Optimal
     if ([Enum]::IsDefined([IO.Compression.CompressionLevel], 'SmallestSize')) {
@@ -67,23 +71,69 @@ try {
     }
     [IO.Compression.ZipFile]::CreateFromDirectory($package, $zip, $compression, $true)
 
-    if (Test-Path -LiteralPath $output) {
-        if ($OutputName -ne $framework -or (Resolve-Path -LiteralPath $output).Path -ne [IO.Path]::GetFullPath((Join-Path $dist $framework)) -or
-            ((Get-Item -LiteralPath $output -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    if (Test-Path -LiteralPath $output -PathType Container) {
+        if ((Resolve-Path -LiteralPath $output).Path -ne [IO.Path]::GetFullPath((Join-Path $dist $framework)) -or
             (Get-ChildItem -LiteralPath $output -Force -Recurse -Attributes ReparsePoint | Select-Object -First 1)) {
-            throw "Refusing to replace unexpected output: $output"
+            throw "Refusing to replace a linked release: $output"
         }
-        Remove-Item -LiteralPath $output -Recurse -Force
+        # The old ZIP lists files owned by the previous release. Carry local additions
+        # into the runnable directory only, after sealing the new distribution ZIP.
+        $oldZip = if (Test-Path -LiteralPath $outputZip) { [IO.Compression.ZipFile]::OpenRead($outputZip) }
+        try {
+            foreach ($item in Get-ChildItem -LiteralPath $output -Recurse -Force) {
+                $relative = $item.FullName.Substring($output.Length + 1).Replace('\', '/')
+                $target = Join-Path $package $relative
+                if ($item.PSIsContainer) {
+                    if (!(Test-Path -LiteralPath $target)) { [IO.Directory]::CreateDirectory($target) | Out-Null }
+                    continue
+                }
+                $entry = if ($oldZip) { $oldZip.GetEntry("$framework/$relative") }
+                if ($relative -eq 'HarukaStudio.Alacritty.toml') {
+                    # This configuration is explicitly editable. Upgrade the stock copy,
+                    # but keep an edited copy (and conservatively keep it without a ZIP).
+                    if ($entry) {
+                        $stream = $entry.Open()
+                        try { $stockHash = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+                        if ($stockHash -eq (Get-FileHash -LiteralPath $item.FullName).Hash) { continue }
+                    }
+                } elseif ($entry -or (Test-Path -LiteralPath $target) -or
+                    $relative -match '^(bin/)?HarukaStudio\.GUI(-Web)?\.(exe|dll|dll\.config|deps\.json|runtimeconfig\.json)$' -or
+                    $relative -match '^bin/Microsoft\.Web\.WebView2\.WinForms\.' -or
+                    $relative -match '^bin/(OpenTK\.|glfw3\.dll$)' -or
+                    (!$oldZip -and $relative -match '^bin/web/assets/[^/]+-[\w-]{8}\.(js|css)$')) {
+                    continue
+                }
+                [IO.File]::Copy($item.FullName, $target, $true)
+            }
+        } finally {
+            if ($oldZip) { $oldZip.Dispose() }
+        }
     }
-    Move-Item -LiteralPath $package -Destination $output
-    Move-Item -LiteralPath $zip -Destination (Join-Path $dist "$OutputName.zip") -Force
+
+    # Rename on the same volume; keep both old outputs available for rollback.
+    $installed = $false
+    try {
+        if ([IO.Directory]::Exists($output)) { [IO.Directory]::Move($output, $previous) }
+        if ([IO.File]::Exists($outputZip)) { [IO.File]::Move($outputZip, $previousZip) }
+        [IO.Directory]::Move($package, $output)
+        $installed = $true
+        [IO.File]::Move($zip, $outputZip)
+        $releaseInstalled = $true
+    } catch {
+        if ($installed) { [IO.Directory]::Move($output, $package) }
+        if ([IO.Directory]::Exists($previous)) { [IO.Directory]::Move($previous, $output) }
+        if ([IO.File]::Exists($previousZip)) { [IO.File]::Move($previousZip, $outputZip) }
+        throw
+    }
     Write-Host "Built $output and $output.zip" -ForegroundColor Green
 } finally {
     $workItem = Get-Item -LiteralPath $work -ErrorAction SilentlyContinue
-    if ($workItem -and $workItem.Parent.FullName -eq (Resolve-Path -LiteralPath $dist).Path -and
+    if ($workItem -and $workItem.Parent.FullName -eq (Resolve-Path -LiteralPath $packaging).Path -and
         $workItem.Name -match '^net-build-[0-9a-f]{32}$' -and
-        !($workItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        !($workItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        ($releaseInstalled -or (!(Test-Path -LiteralPath $previous) -and !(Test-Path -LiteralPath $previousZip)))) {
         Remove-Item -LiteralPath $workItem.FullName -Recurse -Force
     }
+    if ($lock) { $lock.Dispose() }
     Pop-Location
 }

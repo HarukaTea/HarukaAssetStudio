@@ -18,9 +18,9 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 ## 使用方法
 
-在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时，并将启动程序与 `bin` 文件夹放在同一目录下。运行 `HarukaStudio.GUI.exe`，选择文件或文件夹即可浏览资源。双击 `HarukaStudio.GUI-Web.exe` 可单独测试 Web 界面。
+在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时和 Microsoft Edge WebView2 Runtime，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 打开桌面工作台，选择文件或文件夹即可浏览、预览和导出资源。
 
-启用原生 GUI 的控制台选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示彩色加载和导出日志。手动关闭日志窗口会让主 GUI 正常退出。
+启用桌面端的控制台选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示彩色加载和导出日志。手动关闭日志窗口会让桌面程序正常退出。
 
 批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 
@@ -30,6 +30,8 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 ```
 
 运行 `.\HarukaStudio.CLI.exe --help` 可查看筛选、分组和映射选项。
+
+CLI 的运行日志会输出到终端，同时写入发行包的 `bin/cli-log.txt`。上一次运行保存在 `bin/cli-log_prev.txt`。在 `bin/HarukaStudio.CLI.dll.config` 中可关闭 `enableFileLogging`。
 
 ### CLI 便携包
 
@@ -43,21 +45,20 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 ## 构建
 
-安装 .NET 11 SDK 后，在仓库根目录运行相应命令，即可单独构建所需程序。构建 GUI-Web 需要 Node.js（20.19 及以上的 20.x，或 22.12 及以上）和 pnpm 12.18.0。它会按 `pnpm-lock.yaml` 安装前端依赖、检查 TypeScript 类型并生成离线页面。原生 GUI 为兼容已有 Web 启动参数，也会构建 GUI-Web。
+安装 .NET 11 SDK 后，在仓库根目录运行相应命令，即可单独构建所需程序。构建桌面端需要 Node.js（20.19 及以上的 20.x，或 22.12 及以上）和 pnpm 12.18.0。它会按 `pnpm-lock.yaml` 安装前端依赖、检查 TypeScript 类型并生成离线页面。
 
 ```powershell
-dotnet build HarukaStudio.GUI -c Release
-dotnet build HarukaStudio.GUI-Web -c Release
+dotnet build HarukaStudio.Desktop -c Release
 dotnet build HarukaStudio.CLI -c Release
 ```
 
-要一起构建和打包 GUI、GUI-Web 和 CLI，可在仓库根目录运行以下命令。
+要一起构建和打包桌面端和 CLI，可在仓库根目录运行以下命令。
 
 ```powershell
 .\build.ps1
 ```
 
-脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，生成依赖 .NET 运行时的发行目录 `dist/net11.0-windows` 和分发 ZIP `dist/net11.0-windows.zip`。ZIP 包含完整的 x64 发行文件和 `sources/` 下的 Clink 源码归档。
+脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，生成依赖 .NET 运行时的发行目录 `dist/net11.0-windows` 和分发 ZIP `dist/net11.0-windows.zip`。发行包包含 `HarukaStudio.exe` 和 `HarukaStudio.CLI.exe`、完整的 x64 发行文件和 `sources/` 下的 Clink 源码归档。临时构建和下载缓存位于 `artifacts/packaging/`。
 
 要制作可直接分发的 CLI 便携包，运行 `.\build-cli.ps1`。脚本会验证官方终端组件的校验值，并生成 `dist/HarukaStudio.CLI-win-x64.zip`。
 
@@ -65,20 +66,22 @@ dotnet build HarukaStudio.CLI -c Release
 
 ### 开发 WebView 界面
 
-`HarukaStudio.GUI-Web` 是独立的 WebView2 桌面项目，`HarukaStudio.Web` 是它的 Vue 3、Vite 和 TypeScript 前端，入口组件为 `src/App.vue`。从仓库根目录打开两个 PowerShell 窗口。先在第一个窗口启动开发服务：
+`HarukaStudio.Desktop` 承载 WebView2、系统对话框和资源操作，`HarukaStudio.Web` 提供 Vue 3、Vite 和 TypeScript 工作台。从仓库根目录打开两个 PowerShell 窗口。先在第一个窗口启动开发服务。
 
 ```powershell
 pnpm --dir HarukaStudio.Web install --frozen-lockfile
 pnpm --dir HarukaStudio.Web run dev
 ```
 
-再在第二个窗口启动桌面宿主，修改 Vue 组件即可在窗口中看到热更新：
+再在第二个窗口启动桌面宿主，修改 Vue 组件即可在窗口中看到热更新。
 
 ```powershell
-dotnet run --project HarukaStudio.GUI-Web -- --web-dev
+dotnet run --project HarukaStudio.Desktop -- --web-dev
 ```
 
-打开 WebView 窗口需要 Microsoft Edge WebView2 Runtime。当前页面显示 HarukaStudio 和从桌面宿主读取的版本号。在发行目录直接打开 `HarukaStudio.GUI-Web.exe` 即可验证离线页面，用户端无需安装 Node.js。原生 GUI 的 `--web` 和 `--web-dev` 入口仍可使用。
+桌面工作台固定使用深色模式。顶部命令区可打开文件、文件夹和映射浏览器，以及调用导出操作。左侧切换 Preview 和 Dump，右侧 Explorer 浏览场景、资源与类型，Properties 显示和筛选选中项的属性。拖动两处分隔线可调整预览区宽度和 Properties 高度。菜单、工具栏、分页和预览欢迎区的短动效遵循 Windows 的动画效果设置。
+
+菜单、场景树、资源与类型列表、预览、Dump、映射浏览器和导出选项都在 Web 工作台中运行。三维模型使用 WebGL 2，音频使用 FMOD，文件与目录选择使用 Windows 对话框。在发行目录直接打开 `HarukaStudio.exe` 即可运行离线界面。Node.js 只用于开发和构建。
 
 ## 验证
 

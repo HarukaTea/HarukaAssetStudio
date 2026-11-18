@@ -30,13 +30,13 @@ const activeExplorer = ref(0)
 const explorerWidth = ref(355)
 const propertiesHeight = ref(250)
 const workspace = ref<HTMLElement>()
-const status = ref('Ready')
+const status = ref('就绪')
 const progress = ref(0)
 const busy = ref(false)
 const dialogView = ref('')
 const dialog = ref<HTMLDialogElement>()
 const dialogNames: Record<string, string> = {
-  about: 'About HarukaStudio', map: 'Asset Browser', 'export-options': 'Export options'
+  about: '关于 HarukaStudio', map: '资源映射浏览器', 'export-options': '导出选项'
 }
 const context = ref<{ x: number; y: number; items: MenuItem[] }>()
 const trail = computed(() => {
@@ -52,17 +52,17 @@ const trail = computed(() => {
 })
 const current = computed(() => trail.value.at(-1))
 const ribbonGroups = [
-  { label: 'Load', actions: [
-    { id: 'loadFileToolStripMenuItem', icon: 'file', label: 'File' },
-    { id: 'loadFolderToolStripMenuItem', icon: 'folder', label: 'Folder' }
+  { label: '加载', actions: [
+    { id: 'loadFileToolStripMenuItem', icon: 'file', label: '文件' },
+    { id: 'loadFolderToolStripMenuItem', icon: 'folder', label: '文件夹' }
   ] },
-  { label: 'Maps', actions: [
-    { id: 'assetBrowserToolStripMenuItem', icon: 'browser', label: 'Asset browser' }
+  { label: '映射', actions: [
+    { id: 'assetBrowserToolStripMenuItem', icon: 'browser', label: '映射浏览' }
   ] },
-  { label: 'Export', actions: [
-    { id: 'exportSelectedAssetsMenuItem', icon: 'export', label: 'Selected' },
-    { id: 'exportAllAssetsMenuItem', icon: 'stack', label: 'All assets' },
-    { id: 'showExpOpt', icon: 'settings', label: 'Options' }
+  { label: '导出', actions: [
+    { id: 'exportSelectedAssetsMenuItem', icon: 'export', label: '所选资源' },
+    { id: 'exportAllAssetsMenuItem', icon: 'stack', label: '全部资源' },
+    { id: 'showExpOpt', icon: 'settings', label: '选项' }
   ] }
 ] as const
 
@@ -321,7 +321,7 @@ onUnmounted(() => {
   <div class="menu-shell" :style="{ '--explorer-width': explorerWidth + 'px', '--properties-height': propertiesHeight + 'px' }"
     @dragover.prevent @drop.prevent="drop">
     <div v-if="current || context" class="dismiss-menu" @pointerdown="closeMenu(); context = undefined" />
-    <nav ref="toolbar" class="menu-bar" role="menubar" aria-label="Application">
+    <nav ref="toolbar" class="menu-bar" role="menubar" aria-label="应用菜单">
       <button v-for="item in menus" :key="item.id" type="button" role="menuitem"
         :data-menu-id="item.id" :disabled="!item.enabled" :title="item.title"
         :aria-haspopup="item.kind === 'menu' ? 'menu' : undefined"
@@ -330,14 +330,14 @@ onUnmounted(() => {
         @pointerenter="current && path[0] !== item.id && openMenu(item, true)">
         {{ item.label }}
       </button>
-      <span v-if="!bridge" class="desktop-hint">Open HarukaStudio to use the desktop workspace.</span>
+      <span v-if="!bridge" class="desktop-hint">请打开 HarukaStudio 桌面程序。</span>
     </nav>
-    <div class="command-ribbon" role="toolbar" aria-label="Quick actions">
+    <div class="command-ribbon" role="toolbar" aria-label="快捷操作">
       <div v-for="group in ribbonGroups" :key="group.label" class="command-group" role="group" :aria-label="group.label">
         <div class="command-row">
           <button v-for="action in group.actions" :key="action.id" type="button"
             :disabled="!commandItems.get(action.id)?.enabled"
-            :aria-label="group.label + ': ' + (commandItems.get(action.id)?.label ?? action.label)"
+            :aria-label="group.label + '：' + (commandItems.get(action.id)?.label ?? action.label)"
             :title="commandItems.get(action.id)?.title || commandItems.get(action.id)?.label || action.label"
             @click="runCommand(action.id)">
             <StudioIcon :name="action.icon" /><span>{{ action.label }}</span>
@@ -350,28 +350,28 @@ onUnmounted(() => {
     <div ref="workspace" class="workspace">
       <div class="preview-panes">
         <iframe v-for="(view, i) in ['preview', 'dump']" v-show="activePreview === i" :key="view"
-          :src="'?view=' + view" :data-view="view" :title="i === 0 ? 'Preview' : 'Dump'" />
+          :src="'?view=' + view" :data-view="view" :title="i === 0 ? '预览' : '序列化数据'" />
       </div>
-      <div class="pane-resize vertical" role="separator" aria-label="Resize Explorer"
+      <div class="pane-resize vertical" role="separator" aria-label="调整资源浏览区宽度"
         aria-orientation="vertical" tabindex="0" @pointerdown="resizePane($event, 'x')" @keydown="resizeKey($event, 'x')" />
       <div class="explorer-panes">
         <div class="explorer-views">
           <iframe v-for="(view, i) in ['scene', 'assets', 'classes']" v-show="activeExplorer === i" :key="view"
-            :src="'?view=' + view" :data-view="view" :title="view" />
+            :src="'?view=' + view" :data-view="view" :title="['场景层级', '资源列表', '资源类型'][i]" />
         </div>
-        <div class="pane-resize horizontal" role="separator" aria-label="Resize Properties"
+        <div class="pane-resize horizontal" role="separator" aria-label="调整属性面板高度"
           aria-orientation="horizontal" tabindex="0" @pointerdown="resizePane($event, 'y')" @keydown="resizeKey($event, 'y')" />
-        <iframe src="?view=properties" data-view="properties" title="Properties" />
+        <iframe src="?view=properties" data-view="properties" title="属性" />
       </div>
     </div>
     <footer class="workspace-status">
       <span role="status" :title="status">{{ status }}</span>
-      <progress v-if="busy" :value="progress || undefined" max="100" aria-label="Operation progress" />
+      <progress v-if="busy" :value="progress || undefined" max="100" aria-label="操作进度" />
     </footer>
     <dialog ref="dialog" class="studio-dialog" :class="dialogView" @cancel.prevent="bridge?.postMessage({ type: 'dialogClose' })">
       <header>
         <span>{{ dialogNames[dialogView] }}</span>
-        <button type="button" aria-label="Close" @click="bridge?.postMessage({ type: 'dialogClose' })">×</button>
+        <button type="button" aria-label="关闭" @click="bridge?.postMessage({ type: 'dialogClose' })">×</button>
       </header>
       <iframe v-if="dialogView" :src="'?view=' + dialogView" :data-view="dialogView" :title="dialogNames[dialogView]" />
     </dialog>
@@ -383,7 +383,7 @@ onUnmounted(() => {
     <section v-if="current" ref="panel" class="menu-popup" role="menu"
       :aria-label="current.label" :style="{ left: left + 'px' }" @keydown="panelKey">
       <button v-if="trail.length > 1" class="menu-back" type="button" role="menuitem"
-        :aria-label="'Back to ' + trail[trail.length - 2].label" @click="back">
+        :aria-label="'返回' + trail[trail.length - 2].label" @click="back">
         <span aria-hidden="true">‹</span>{{ current.label }}
       </button>
       <div class="menu-entries">

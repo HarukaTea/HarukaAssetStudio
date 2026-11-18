@@ -5,7 +5,7 @@ html, body { margin: 0; background: transparent; }
   display: grid;
   grid-template-rows: 28px 62px 30px minmax(0, 1fr) 26px;
   background: var(--studio-bg);
-  font: 13px/1.35 "Segoe UI", sans-serif;
+  font: 13px/1.35 var(--studio-font);
   color: #ebecef;
   --bar: #24262a;
   --surface: #303236;
@@ -155,7 +155,7 @@ html, body { margin: 0; background: transparent; }
   color: inherit; background: var(--surface); box-shadow: 0 12px 40px #0008;
 }
 .studio-dialog[open] { display: grid; grid-template-rows: 32px minmax(0, 1fr); }
-.studio-dialog.map { width: min(1150px, calc(100vw - 30px)); }
+.studio-dialog.map { width: calc(100vw - 28px); height: calc(100dvh - 34px); }
 .studio-dialog.about { width: min(570px, calc(100vw - 30px)); height: min(670px, calc(100dvh - 34px)); }
 .studio-dialog::backdrop { background: #0007; }
 .studio-dialog header {

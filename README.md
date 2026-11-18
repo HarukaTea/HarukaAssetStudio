@@ -18,9 +18,11 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 ## 使用方法
 
-在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时和 Microsoft Edge WebView2 Runtime，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 打开桌面工作台，选择文件或文件夹即可浏览、预览和导出资源。
+在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时和 Microsoft Edge WebView2 Runtime，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 会以最大化窗口打开工作台。还原后，窗口在主屏幕居中，宽高各占可用区域的 70%。选择文件或文件夹即可浏览、预览和导出资源。
 
-启用桌面端的控制台选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示彩色加载和导出日志。手动关闭日志窗口会让桌面程序正常退出。
+桌面工作台的中英文使用随包提供的梦源黑体简体版 W17。字体许可证位于 `bin/web/fonts/DreamHanSans-OFL.txt`。
+
+启用桌面端的「调试终端」选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示英文彩色日志。手动关闭日志窗口会让桌面程序正常退出。
 
 批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 
@@ -79,9 +81,9 @@ pnpm --dir HarukaStudio.Web run dev
 dotnet run --project HarukaStudio.Desktop -- --web-dev
 ```
 
-桌面工作台固定使用深色模式。顶部命令区可打开文件、文件夹和映射浏览器，以及调用导出操作。左侧切换 Preview 和 Dump，右侧 Explorer 浏览场景、资源与类型，Properties 显示和筛选选中项的属性。拖动两处分隔线可调整预览区宽度和 Properties 高度。菜单、工具栏、分页和预览欢迎区的短动效遵循 Windows 的动画效果设置。
+桌面工作台固定使用深色模式。顶部命令区可打开文件、文件夹和映射浏览器，以及调用导出操作。左侧切换「预览」和「序列化数据」，右侧浏览场景层级、资源列表和资源类型。属性面板显示并筛选选中项的信息。拖动两处分隔线可调整预览区宽度和属性面板高度。工作台动效遵循 Windows 的动画效果设置。
 
-菜单、场景树、资源与类型列表、预览、Dump、映射浏览器和导出选项都在 Web 工作台中运行。三维模型使用 WebGL 2，音频使用 FMOD，文件与目录选择使用 Windows 对话框。在发行目录直接打开 `HarukaStudio.exe` 即可运行离线界面。Node.js 只用于开发和构建。
+菜单、场景树、资源与类型列表、预览、序列化数据、映射浏览器和导出选项都在 Web 工作台中运行。三维模型使用 WebGL 2，音频使用 FMOD，文件与目录选择使用 Windows 对话框。在发行目录直接打开 `HarukaStudio.exe` 即可运行离线界面。Node.js 只用于开发和构建。
 
 ## 验证
 

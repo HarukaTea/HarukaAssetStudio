@@ -21,7 +21,7 @@ const height = 23
 const viewport = ref<HTMLElement>()
 const searchBox = ref<HTMLInputElement>()
 const query = ref('')
-const placeholder = ref('Search')
+const placeholder = ref('搜索')
 const count = ref(0)
 const rows = ref<Row[]>([])
 const start = ref(0)
@@ -161,14 +161,14 @@ onUnmounted(() => {
   <main @dragover.prevent @drop.prevent="drop">
     <label v-if="scene" class="filter">
       <ExplorerIcon type="Search" />
-      <input ref="searchBox" v-model="query" type="search" placeholder="Search hierarchy" :title="placeholder"
-        aria-label="Search scene hierarchy" @keydown.enter.prevent="search">
+      <input ref="searchBox" v-model="query" type="search" placeholder="搜索场景层级" :title="placeholder"
+        aria-label="搜索场景层级" @keydown.enter.prevent="search">
     </label>
-    <div v-else class="columns class-line"><span>ID</span><span>Name</span><span>Unity version</span></div>
+    <div v-else class="columns class-line"><span>类型 ID</span><span>名称</span><span>Unity 版本</span></div>
     <div ref="viewport" class="viewport" tabindex="0" :role="scene ? 'tree' : 'listbox'"
-      :aria-label="scene ? 'Scene hierarchy' : 'Asset classes'"
+      :aria-label="scene ? '场景层级' : '资源类型'"
       :aria-activedescendant="rows[current - start] ? 'row-' + current : undefined" @scroll="onScroll" @keydown="navigate">
-      <p v-if="revision >= 0 && !count" class="empty">{{ scene ? 'No scene hierarchy loaded' : 'No asset classes loaded' }}</p>
+      <p v-if="revision >= 0 && !count" class="empty">{{ scene ? '尚未加载场景层级' : '尚未加载资源类型' }}</p>
       <div class="spacer" :style="{ height: count * height + 'px' }">
         <div class="slice" :style="{ top: start * height + 'px' }">
           <div v-for="{ row, index } in indexedRows" :id="'row-' + index" :key="index"
@@ -180,11 +180,11 @@ onUnmounted(() => {
             @click="action('treeSelect', index)">
             <template v-if="scene">
               <button v-if="row.branch" class="twisty" type="button" tabindex="-1"
-                :aria-label="row.expanded ? 'Collapse' : 'Expand'" @click.stop="action('treeExpand', index)">
+                :aria-label="row.expanded ? '折叠' : '展开'" @click.stop="action('treeExpand', index)">
                 {{ row.expanded ? '▾' : '▸' }}
               </button>
               <span v-else class="twisty"></span>
-              <input type="checkbox" tabindex="-1" :checked="row.checked" :aria-label="'Check ' + row.text"
+              <input type="checkbox" tabindex="-1" :checked="row.checked" :aria-label="'勾选 ' + row.text"
                 @click.stop.prevent="action('treeCheck', index)">
               <ExplorerIcon :type="row.depth === 0 ? 'Folder' : 'GameObject'" />
               <span :title="row.text">{{ row.text }}</span>
@@ -201,7 +201,7 @@ onUnmounted(() => {
 
 <style scoped>
 :global(body) { margin: 0; }
-main { height: 100dvh; display: flex; flex-direction: column; color: var(--studio-text); background: var(--studio-panel); font: 12px/1.4 "Segoe UI", sans-serif; }
+main { height: 100dvh; display: flex; flex-direction: column; color: var(--studio-text); background: var(--studio-panel); font: 12px/1.4 var(--studio-font); }
 * { box-sizing: border-box; }
 .filter { position: relative; display: block; padding: 6px 8px; }
 .filter svg { position: absolute; top: 12px; left: 14px; width: 13px; height: 13px; pointer-events: none; }

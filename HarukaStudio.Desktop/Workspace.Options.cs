@@ -11,25 +11,25 @@ internal sealed partial class Workspace
     private sealed record Option(string Setting, string Text, string[] Choices = null, decimal Max = 0, decimal Step = 1);
     private static readonly Dictionary<string, Option> Options = new()
     {
-        ["assetGroupOptions"] = new("assetGroupOption", "", ["type name", "container path", "source file name", "do not group"]),
-        ["restoreExtensionName"] = new("restoreExtensionName", "Restore TextAsset extension name"),
-        ["openAfterExport"] = new("openAfterExport", "Open folder after export"),
-        ["minimalAssetMap"] = new("minimalAssetMap", "Minimal AssetMap"),
-        ["converttexture"] = new("convertTexture", "Convert Texture2D"),
-        ["enableHDR"] = new("enableHDR", "Convert texture to HDR if possible"),
-        ["convertAudio"] = new("convertAudio", "Convert AudioClip to WAV (PCM)"),
-        ["encrypted"] = new("encrypted", "Encrypted MiHoYoBinData"),
+        ["assetGroupOptions"] = new("assetGroupOption", "", ["资源类型", "容器路径", "源文件名称", "不分组"]),
+        ["restoreExtensionName"] = new("restoreExtensionName", "还原文本资源的文件扩展名"),
+        ["openAfterExport"] = new("openAfterExport", "导出后打开文件夹"),
+        ["minimalAssetMap"] = new("minimalAssetMap", "生成精简资源映射"),
+        ["converttexture"] = new("convertTexture", "转换二维纹理（Texture2D）"),
+        ["enableHDR"] = new("enableHDR", "尽可能将纹理转换为 HDR"),
+        ["convertAudio"] = new("convertAudio", "将音频剪辑转换为 WAV（PCM）"),
+        ["encrypted"] = new("encrypted", "处理已加密的 MiHoYoBinData"),
         ["key"] = new("key", "", Max: 255),
-        ["fbxFormat"] = new("fbxFormat", "", ["Binary", "Ascii"]),
+        ["fbxFormat"] = new("fbxFormat", "", ["二进制", "ASCII 文本"]),
         ["fbxVersion"] = new("fbxVersion", "", ["6.1", "7.1", "7.2", "7.3", "7.4", "7.5"]),
-        ["exportAllNodes"] = new("exportAllNodes", "Export all nodes"),
-        ["exportMaterials"] = new("exportMaterials", "Export materials"),
-        ["exportSkins"] = new("exportSkins", "Export skins"),
-        ["exportAnimations"] = new("exportAnimations", "Export animations"),
-        ["exportBlendShape"] = new("exportBlendShape", "Export blendshape"),
-        ["collectAnimations"] = new("collectAnimations", "Collect animations"),
-        ["castToBone"] = new("castToBone", "All nodes cast to bone"),
-        ["eulerFilter"] = new("eulerFilter", "Euler filter"),
+        ["exportAllNodes"] = new("exportAllNodes", "导出全部节点"),
+        ["exportMaterials"] = new("exportMaterials", "导出材质"),
+        ["exportSkins"] = new("exportSkins", "导出蒙皮"),
+        ["exportAnimations"] = new("exportAnimations", "导出动画"),
+        ["exportBlendShape"] = new("exportBlendShape", "导出混合形状"),
+        ["collectAnimations"] = new("collectAnimations", "收集动画"),
+        ["castToBone"] = new("castToBone", "将所有节点转换为骨骼"),
+        ["eulerFilter"] = new("eulerFilter", "欧拉角滤波"),
         ["filterPrecision"] = new("filterPrecision", "", Max: 100, Step: 0.01m),
         ["boneSize"] = new("boneSize", "", Max: 100),
         ["scaleFactor"] = new("scaleFactor", "", Max: 100, Step: 0.01m)
@@ -38,7 +38,7 @@ internal sealed partial class Workspace
     {
         ["tobmp"] = ImageFormat.Bmp, ["topng"] = ImageFormat.Png, ["tojpg"] = ImageFormat.Jpeg, ["totga"] = ImageFormat.Tga
     };
-    private static readonly string[] TextureMappings = ["Diffuse", "NormalMap", "Specular", "Bump", "Ambient", "Emissive", "Reflection", "Displacement"];
+    private static readonly string[] TextureMappings = ["漫反射", "法线贴图", "镜面反射", "凹凸贴图", "环境光", "自发光", "反射", "置换贴图"];
     private static readonly string[] UvNames = Enumerable.Range(0, 8).Select(i => "UV" + i).ToArray();
     private static readonly Dictionary<string, string> AboutLinks = new()
     {
@@ -192,12 +192,12 @@ internal sealed partial class Workspace
             fields[id] = new { kind = "radio", text = format.ToString(), value = imageDraft == format };
         var types = typeDraft.GetValueOrDefault(typeChoices[selectedType]);
         var uv = uvDraft.GetValueOrDefault(UvNames[selectedUv]);
-        fields["typesComboBox"] = Choices(selectedType, typeChoices.Select(x => x.ToString()).ToArray());
-        fields["canParseCheckBox"] = CheckField("Parse", types.Parse);
-        fields["canExportCheckBox"] = CheckField("Export", types.Export);
+        fields["typesComboBox"] = Choices(selectedType, typeChoices.Select(UiText.AssetTypeLabel).ToArray());
+        fields["canParseCheckBox"] = CheckField("解析", types.Parse);
+        fields["canExportCheckBox"] = CheckField("导出", types.Export);
         fields["uvsComboBox"] = Choices(selectedUv, UvNames);
         fields["uvTypesComboBox"] = Choices(uv.Mapping, TextureMappings);
-        fields["uvEnabledCheckBox"] = CheckField("Export", uv.Enabled);
+        fields["uvEnabledCheckBox"] = CheckField("导出", uv.Enabled);
         fields["texNameComboBox"] = new { kind = "combo", text = textureName, value = -1, options = textureDraft.Keys };
         fields["texTypeComboBox"] = Choices(selectedTextureMapping, TextureMappings);
         Send(new { type = "optionsState", fields }, "export-options");
@@ -218,16 +218,16 @@ internal sealed partial class Workspace
             case "aboutReady": break;
             default: return;
         }
-        string version = typeof(Workspace).Assembly.GetName().Version.ToString(3);
+        string version = Program.DisplayVersion;
         string license = new[] { Path.Combine(AppContext.BaseDirectory, "LICENSE"), Path.Combine(AppContext.BaseDirectory, "..", "LICENSE") }
             .FirstOrDefault(File.Exists);
-        AboutCell[] Row(string name, string project, string id) => [new(name, 1), new(project, 2), new("Project page", 3, id)];
+        AboutCell[] Row(string name, string project, string id) => [new(name, 1), new(project, 2), new("项目主页", 3, id)];
         AboutCell[][] info =
         [
-            [new("Product name", 1), new("HarukaStudio", 2), new("Project page", 3, "project")],
-            [new("Version", 1), new(version, 2), new("Check for Updates", 3, "releases")],
-            [new("Made with love by", 1), new("Escartem <3", 2), new("GitHub Profile", 3, "escartem")],
-            [new("Report a bug", 1, "report", 3)]
+            [new("产品名称", 1), new("HarukaStudio", 2), new("项目主页", 3, "project")],
+            [new("版本", 1), new(version, 2), new("检查更新", 3, "releases")],
+            [new("原作者", 1), new("Escartem <3", 2), new("GitHub 个人主页", 3, "escartem")],
+            [new("报告问题", 1, "report", 3)]
         ];
         AboutCell[][] credits =
         [
@@ -239,9 +239,9 @@ internal sealed partial class Workspace
             [new("hrothgar", 1)],
             [new("HoyoToon", 1), new("Discord", 3, "hoyotoon")]
         ];
-        Send(new { type = "about", title = "HarukaStudio", version = $"v{version} [x64]",
-            description = "Browse and export Genshin Impact assets.", info, credits,
-            notice = "This project, its tools, authors, and contributors have no affiliation with Unity Technologies, miHoYo, or any other companies involved or their affiliates. Those companies have not sponsored or authorized this project.",
+        Send(new { type = "about", title = "HarukaStudio", version = $"{version} [x64]",
+            description = "浏览和导出《原神》资源。", info, credits,
+            notice = "本项目及其工具、作者和贡献者与 Unity Technologies、米哈游或其他相关公司及其关联方无隶属关系。这些公司未赞助或授权本项目。",
             license = license == null ? "MIT License" : File.ReadAllText(license) }, "about");
     }
 }

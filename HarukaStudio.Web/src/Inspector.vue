@@ -15,7 +15,7 @@ const sections = computed(() => {
   const needle = filter.value.trim().toLowerCase()
   const current = selection.value
   if (!current) return []
-  return [{ name: 'Data', values: current.data }, { name: 'Source', values: current.source }]
+  return [{ name: '数据', values: current.data }, { name: '来源', values: current.source }]
     .map(({ name, values }) => ({ name, rows: Object.entries(values).filter(([label, value]) =>
       label.toLowerCase().includes(needle) || value.toLowerCase().includes(needle)) }))
     .filter(group => group.rows.length)
@@ -39,12 +39,12 @@ onUnmounted(() => bridge?.removeEventListener('message', receive))
   <main @dragover.prevent @drop.prevent="drop">
     <header>
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 4.5h3m3 0h6M2 11.5h7m3 0h2"/><circle cx="6.5" cy="4.5" r="1.5"/><circle cx="10.5" cy="11.5" r="1.5"/></svg>
-      <h1>Properties</h1>
+      <h1>属性</h1>
       <span class="selection" :title="selection?.title">{{ selection?.title }}</span>
     </header>
     <label class="filter">
       <svg aria-hidden="true" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.3"/><path d="m10 10 3.5 3.5"/></svg>
-      <input v-model="filter" aria-label="Filter properties" placeholder="Filter properties" type="search">
+      <input v-model="filter" aria-label="筛选属性" placeholder="筛选属性" type="search">
     </label>
     <div class="values">
       <details v-for="section in sections" :key="section.name" open>
@@ -53,18 +53,18 @@ onUnmounted(() => bridge?.removeEventListener('message', receive))
           <div v-for="[label, value] in section.rows" :key="label"><dt>{{ label }}</dt><dd :title="value">{{ value }}</dd></div>
         </dl>
       </details>
-      <p v-if="!sections.length">{{ selection && Object.keys(selection.data).length ? 'No matching properties' : 'Select an item in Explorer to view its properties.' }}</p>
+      <p v-if="!sections.length">{{ selection && Object.keys(selection.data).length ? '找不到匹配的属性' : '在资源浏览区选择一项即可查看属性。' }}</p>
     </div>
   </main>
 </template>
 
 <style scoped>
 :global(body) { margin: 0; }
-main { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; color: var(--studio-text); background: var(--studio-panel); font: 12px/1.4 "Segoe UI", sans-serif; }
+main { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; color: var(--studio-text); background: var(--studio-panel); font: 12px/1.4 var(--studio-font); }
 header { display: flex; align-items: center; gap: 7px; flex: none; height: 31px; padding: 0 10px; background: var(--studio-raised); border-bottom: 1px solid var(--studio-line); }
 svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 header svg { color: var(--studio-muted); }
-h1 { margin: 0; font: 600 12px/1.3 "Segoe UI", sans-serif; }
+h1 { margin: 0; font: 600 12px/1.3 var(--studio-font); }
 .selection, dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selection { color: var(--studio-muted); margin-left: 4px; }
 .filter { position: relative; display: block; flex: none; padding: 6px 8px; }

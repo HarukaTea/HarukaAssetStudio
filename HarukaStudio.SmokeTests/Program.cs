@@ -173,11 +173,11 @@ internal static class Program
         var imageChoices = (Dictionary<string, HarukaStudio.ImageFormat>)workspace.GetField("ImageChoices", privateStatic).GetValue(null);
         Assert(imageChoices["topng"] == HarukaStudio.ImageFormat.Png, "Saved PNG export format changed.");
         var mapColumns = ((string Name, int Width)[])workspace.GetField("MapColumns", privateStatic).GetValue(null);
-        Assert(mapColumns[0].Name == "Name" && mapColumns[4].Name == "Type", "Asset map column labels changed.");
+        Assert(mapColumns[0].Name == "名称" && mapColumns[4].Name == "类型", "Asset map column labels are not localized.");
 
         var versionType = assembly.GetType("HarukaStudio.Desktop.AssetIndexVersionItem", throwOnError: true);
         var cached = Activator.CreateInstance(versionType, "6.2", true);
-        Assert(cached.ToString() == "6.2 (Cached)" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
+        Assert(cached.ToString() == "6.2（已缓存）" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
             "Cached version labels must not alter download version identifiers.");
     }
 

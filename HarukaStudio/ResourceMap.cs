@@ -24,7 +24,9 @@ namespace HarukaStudio
             }
             return types;
         }
-        public static int FromFile(string path)
+        public static int FromFile(string path) => FromFile(path, reportError: true);
+
+        public static int FromFile(string path, bool reportError)
         {
             if (!string.IsNullOrEmpty(path))
             {
@@ -63,7 +65,8 @@ namespace HarukaStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error("AssetMap was not loaded");
+                    if (reportError) Logger.Error("AssetMap was not loaded");
+                    else Logger.Warning("AssetMap was not loaded");
                     Console.WriteLine(e.ToString());
                     return -1;
                 }

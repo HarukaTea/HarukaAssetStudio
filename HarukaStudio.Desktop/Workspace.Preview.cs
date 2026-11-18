@@ -55,7 +55,7 @@ internal sealed partial class Workspace
                 HandlePreviewKey(message.Int("key"));
                 break;
             case "previewImageMenu" when preview.Mode == "image":
-                ShowContext(message, Action("copyImage", "Copy image"));
+                ShowContext(message, Action("copyImage", "复制图像"));
                 break;
             case "audioCommand" when preview.Mode == "audio":
                 AudioCommand(message.Text("action"), message.Int("value"));
@@ -104,7 +104,7 @@ internal sealed partial class Workspace
         if (!dumpPrepared && currentAsset != null)
         {
             try { dump = TextPreview(Studio.DumpAsset(currentAsset.Asset), "dump"); }
-            catch (Exception ex) { dump = TextPreview("Could not read asset data. " + ex.Message, "dump"); }
+            catch (Exception ex) { dump = TextPreview("无法读取资源数据。" + ex.Message, "dump"); }
             dumpPrepared = true;
         }
         SendDump();
@@ -112,6 +112,30 @@ internal sealed partial class Workspace
 
     private static PreviewContent TextPreview(string text, string mode = "text") =>
         new(mode, Encoding.UTF8.GetBytes(text ?? ""), TextMime);
+
+    private static PreviewContent BinaryPreview(byte[] data)
+    {
+        const int bytesPerRow = 16;
+        const int previewLimit = 32 * 1024;
+        int shown = Math.Min(data.Length, previewLimit);
+        var text = new StringBuilder();
+        text.Append($"二进制数据 · {data.Length:N0} 字节");
+        text.AppendLine(MiHoYoBinData.Encrypted ? " · 已应用当前 XOR 设置" : " · 原始字节");
+        if (shown < data.Length) text.AppendLine($"预览显示前 {shown:N0} 字节。");
+        text.AppendLine();
+
+        for (int offset = 0; offset < shown; offset += bytesPerRow)
+        {
+            var row = data.AsSpan(offset, Math.Min(bytesPerRow, shown - offset));
+            text.Append($"{offset:X8}  ");
+            foreach (byte value in row) text.Append($"{value:X2} ");
+            text.Append(' ', (bytesPerRow - row.Length) * 3);
+            text.Append(" |");
+            foreach (byte value in row) text.Append(value is >= 0x20 and <= 0x7E ? (char)value : '.');
+            text.AppendLine("|");
+        }
+        return TextPreview(text.ToString());
+    }
 
     private static PreviewContent MakePreview(Object asset, int mask)
     {
@@ -122,31 +146,36 @@ internal sealed partial class Workspace
                 {
                     if (image == null) return EmptyPreview;
                     var settings = texture.m_TextureSettings;
-                    string filter = settings.m_FilterMode switch { 0 => "Point", 1 => "Bilinear", 2 => "Trilinear", _ => "" };
-                    string wrap = settings.m_WrapMode switch { 0 => "Repeat", 1 => "Clamp", _ => "" };
+                    string filter = settings.m_FilterMode switch { 0 => "点采样", 1 => "双线性", 2 => "三线性", _ => "" };
+                    string wrap = settings.m_WrapMode switch { 0 => "重复", 1 => "钳制", _ => "" };
                     string channels = string.Concat("RGBA".Where((_, index) => (mask & (1 << index)) != 0));
-                    return EncodeImage(image, mask, $"Width: {image.Width}\nHeight: {image.Height}\nFormat: {texture.m_TextureFormat}\n" +
-                        $"Filter Mode: {filter}\nAnisotropic level: {settings.m_Aniso}\nMip map bias: {settings.m_MipBias}\n" +
-                        $"Wrap mode: {wrap}\nChannels: {(channels.Length == 0 ? "None" : channels)}");
+                    return EncodeImage(image, mask, $"宽度：{image.Width}\n高度：{image.Height}\n格式：{texture.m_TextureFormat}\n" +
+                        $"滤波模式：{filter}\n各向异性级别：{settings.m_Aniso}\nMipmap 偏移：{settings.m_MipBias}\n" +
+                        $"环绕模式：{wrap}\n通道：{(channels.Length == 0 ? "无" : channels)}");
                 }
             case Sprite sprite:
                 using (var image = sprite.GetImage())
-                    return image == null ? EmptyPreview : EncodeImage(image, mask, $"Width: {image.Width}\nHeight: {image.Height}");
+                    return image == null ? EmptyPreview : EncodeImage(image, mask, $"宽度：{image.Width}\n高度：{image.Height}");
             case Font { m_FontData.Length: > 0 } font:
                 return new("font", font.m_FontData, "application/octet-stream");
             case TextAsset textAsset:
                 return TextPreview(Encoding.UTF8.GetString(textAsset.m_Script).Replace("\0", ""));
             case Shader shader:
-                return TextPreview(shader.byteSize > 0xFFFFFFF ? "Shader is too large to parse" :
-                    shader.Convert() ?? "Serialized Shader can't be read");
+                return TextPreview(shader.byteSize > 0xFFFFFFF ? "着色器过大，无法解析。" :
+                    shader.Convert() ?? "无法读取序列化的着色器。");
             case MonoBehaviour behavior:
                 return TextPreview(JsonConvert.SerializeObject(behavior.ToType() ??
                     behavior.ToType(Studio.MonoBehaviourToTypeTree(behavior)), Formatting.Indented));
             case AnimationClip clip:
                 var converted = clip.Convert();
-                return TextPreview(string.IsNullOrEmpty(converted) ? "Legacy animation is not supported" : converted);
+                return TextPreview(string.IsNullOrEmpty(converted) ? "此旧版动画格式不受支持。" : converted);
             case MiHoYoBinData bin:
-                return TextPreview(bin.AsString);
+                return bin.Dump() switch
+                {
+                    string json => TextPreview(json),
+                    byte[] data => BinaryPreview(data),
+                    _ => TextPreview("此条目没有可预览的数据。")
+                };
             case Mesh mesh:
                 return ModelPreview.Encode(mesh);
             case GameObject gameObject when Settings.Default.enableModelPreview:
@@ -269,7 +298,7 @@ internal sealed partial class Workspace
         audioTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background,
             (_, _) => UpdateAudio(), window.Dispatcher);
         audioTimer.Start();
-        return new("audio", null, "", $"Length: {AudioTime(audioLength)}\nFrequency: {audioFrequency} Hz");
+        return new("audio", null, "", $"时长：{AudioTime(audioLength)}\n频率：{audioFrequency} Hz");
     }
 
     private FMOD.MODE AudioLoopMode() => loopAudio ? FMOD.MODE.LOOP_NORMAL : FMOD.MODE.LOOP_OFF;
@@ -283,11 +312,11 @@ internal sealed partial class Workspace
 
     private object ReadAudio() => new
     {
-        status = audioStatus, time = AudioTime(audioPosition) + " / " + AudioTime(audioLength),
+        status = audioStatus switch { "Playing" => "播放中", "Paused" => "已暂停", _ => "已停止" }, time = AudioTime(audioPosition) + " / " + AudioTime(audioLength),
         frequency = audioFrequency + " Hz", position = audioPosition, positionMax = Math.Max(1, audioLength),
         durationMs = audioLength, volume = audioVolume, volumeMax = 100, loop = loopAudio,
-        pauseLabel = audioStatus == "Paused" ? "Resume" : "Pause",
-        attribution = "Audio Engine supplied by FMOD by Firelight Technologies."
+        pauseLabel = audioStatus == "Paused" ? "继续播放" : "暂停",
+        attribution = "音频引擎由 Firelight Technologies 的 FMOD 提供。"
     };
 
     private void AudioCommand(string action, int value)
@@ -413,7 +442,7 @@ internal sealed partial class Workspace
             if (colors != null) WriteArray(colors);
             foreach (int index in indices) writer.Write(index);
             return new("model", stream.ToArray(), "application/octet-stream",
-                $"Vertices: {count:N0}\nTriangles: {indices.Length / 3:N0}");
+                $"顶点：{count:N0}\n三角面：{indices.Length / 3:N0}");
 
             void WriteArray(Func<int, (float, float, float)> read)
             {

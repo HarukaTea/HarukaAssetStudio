@@ -13,7 +13,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
     private readonly Uri page = new(development ? "http://127.0.0.1:5173/" : "https://haruka.example/index.html");
     private CoreWebView2 core;
     private bool ready, busy, disposed;
-    private string status = "Ready";
+    private string status = "就绪";
     private int progress;
     private string[] startupPaths = [];
     private AlacrittyLogWindow logWindow;
@@ -44,8 +44,8 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         core.NavigationCompleted += (_, args) =>
         {
             if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                MessageBox.Show(window, development ? "Start the Vite development server and reopen HarukaStudio." :
-                    "The web interface could not load. Check the web directory.", "HarukaStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(window, development ? "请启动 Vite 开发服务器后重新打开 HarukaStudio。" :
+                    "无法加载工作台。请检查 web 目录。", "HarukaStudio", MessageBoxButton.OK, MessageBoxImage.Error);
         };
         core.WebMessageReceived += OnMessage;
         core.AddWebResourceRequestedFilter(ResourceRoot + "*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.Document);
@@ -92,7 +92,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
                 case "properties": if (type == "inspectorReady") SendInspector(); break;
                 case "preview":
                 case "dump": await HandlePreview(view, type, message); break;
-                case "map": await HandleMap(type, message); break;
+                case "map": await HandleMap(type, message, paths); break;
                 case "export-options": HandleOptions(type, message); break;
                 case "about": HandleAbout(type, message); break;
             }
@@ -125,8 +125,14 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         if (!showErrors || disposed) return;
         window.Dispatcher.BeginInvoke(() =>
         {
-            if (!disposed) MessageBox.Show(window, message, "HarukaStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!disposed) MessageBox.Show(window, message, "HarukaStudio 操作错误", MessageBoxButton.OK, MessageBoxImage.Error);
         });
+    }
+
+    private void SetLogStatus(LoggerEvent level)
+    {
+        if (level == LoggerEvent.Warning) SetStatus("处理时出现警告，请查看日志。");
+        if (level == LoggerEvent.Error) SetStatus("操作出错，请查看日志。");
     }
 
     private async Task RunOperation(Func<Task> action)
@@ -170,6 +176,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
     public void Dispose()
     {
         disposed = true;
+        mapRefresh?.Cancel();
         Studio.assetsManager.tokenSource.Cancel();
         DisposeAudio();
         logWindow?.Dispose();
@@ -181,14 +188,14 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         public void Log(LoggerEvent loggerEvent, string message)
         {
             if (owner.logWindow != null) owner.logWindow.Log(loggerEvent, message);
-            if (loggerEvent != LoggerEvent.Verbose) owner.SetStatus(message);
+            owner.SetLogStatus(loggerEvent);
             if (loggerEvent == LoggerEvent.Error) owner.ShowError(message);
         }
     }
 
     private sealed class StatusLogger(Workspace owner) : ILogger
     {
-        public void Log(LoggerEvent loggerEvent, string message) => owner.SetStatus(message);
+        public void Log(LoggerEvent loggerEvent, string message) => owner.SetLogStatus(loggerEvent);
     }
 }
 

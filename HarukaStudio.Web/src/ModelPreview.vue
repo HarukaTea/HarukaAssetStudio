@@ -56,7 +56,7 @@ function mountModel() {
   const element = canvas.value
   if (!element || !props.bytes) return
   try { release = drawModel(element, props.bytes) }
-  catch (reason) { error.value = reason instanceof Error ? reason.message : 'Could not preview this mesh.' }
+  catch (reason) { error.value = reason instanceof Error ? reason.message : '无法预览此网格。' }
 }
 
 function drawModel(element: HTMLCanvasElement, bytes: ArrayBuffer) {
@@ -68,10 +68,10 @@ function drawModel(element: HTMLCanvasElement, bytes: ArrayBuffer) {
   const colors = colorFlag ? new Float32Array(bytes, 16 + span * (1 + normalFlag), length) : null
   const indices = new Uint32Array(bytes, 16 + span * (1 + normalFlag + colorFlag), indexCount)
   const gl = element.getContext('webgl2')
-  if (!gl) throw new Error('WebGL 2 is unavailable. You can still export this model.')
+  if (!gl) throw new Error('当前环境无法使用 WebGL 2，仍可导出此模型。')
   const program = gl.createProgram()
   const vao = gl.createVertexArray()
-  if (!program || !vao) throw new Error('Could not initialize the model preview.')
+  if (!program || !vao) throw new Error('无法初始化模型预览。')
   const buffers: WebGLBuffer[] = []
   for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]] as const) {
     const shader = gl.createShader(type)!
@@ -84,7 +84,7 @@ function drawModel(element: HTMLCanvasElement, bytes: ArrayBuffer) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program)
     gl.deleteVertexArray(vao)
-    throw new Error('Could not compile the model preview.')
+    throw new Error('无法编译模型预览着色器。')
   }
   gl.useProgram(program)
   gl.bindVertexArray(vao)
@@ -220,9 +220,9 @@ onUnmounted(() => release?.())
 
 <template>
   <div class="model-preview">
-    <canvas ref="canvas" v-show="!error" tabindex="0" aria-label="3D model preview" />
+    <canvas ref="canvas" v-show="!error" tabindex="0" aria-label="三维模型预览" />
     <p v-if="error" role="status">{{ error }}</p>
-    <p v-else class="model-controls">Drag to rotate · Right drag to move · Scroll to zoom · Ctrl+W wireframe</p>
+    <p v-else class="model-controls">左键拖动旋转 · 右键拖动平移 · 滚轮缩放 · Ctrl+W 切换线框</p>
   </div>
 </template>
 

@@ -75,7 +75,7 @@ namespace HarukaStudio.Desktop
         }
         private static int ExtractBundleFile(FileReader reader, string savePath)
         {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+            StatusStripUpdate($"正在解压 {reader.FileName}…");
             try
             {
                 var bundleFile = new BundleFile(reader, Game);
@@ -98,7 +98,7 @@ namespace HarukaStudio.Desktop
         {
             using (reader)
             {
-                StatusStripUpdate($"Decompressing {reader.FileName} ...");
+                StatusStripUpdate($"正在解压 {reader.FileName}…");
                 List<StreamFile> files = null;
                 try
                 {
@@ -122,7 +122,7 @@ namespace HarukaStudio.Desktop
 
         private static int ExtractWebDataFile(FileReader reader, string savePath)
         {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+            StatusStripUpdate($"正在解压 {reader.FileName}…");
             var webFile = new WebFile(reader);
             reader.Dispose();
             if (webFile.fileList != null && webFile.fileList.Count > 0)
@@ -137,7 +137,7 @@ namespace HarukaStudio.Desktop
         {
             using var source = reader;
             int total = 0;
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+            StatusStripUpdate($"正在解压 {reader.FileName}…");
             try
             {
                 var isBlb3 = reader.FileType == FileType.Blb3File;
@@ -175,7 +175,7 @@ namespace HarukaStudio.Desktop
 
         private static int ExtractMhyFile(FileReader reader, string savePath)
         {
-            StatusStripUpdate($"Decompressing {reader.FileName} ...");
+            StatusStripUpdate($"正在解压 {reader.FileName}…");
             try
             {
                 var mhy0File = new MhyFile(reader, (Mhy)Game);
@@ -256,19 +256,49 @@ namespace HarukaStudio.Desktop
 
         public static (string, List<SceneNode>) BuildAssetData()
         {
-            StatusStripUpdate("Building asset list...");
+            StatusStripUpdate("正在生成资源列表…");
 
             int i = 0;
             string productName = null;
             var objectCount = assetsManager.assetsFileList.Sum(x => x.Objects.Count);
             var objectAssetItemDic = new Dictionary<Object, AssetItem>(objectCount);
-            var mihoyoBinDataNames = new List<(PPtr<Object>, string)>();
+            var mihoyoBinDataNames = new Dictionary<MiHoYoBinData, (string Name, int? Hash)>();
             var containers = new List<(PPtr<Object>, string)>();
             Progress.Reset();
             Logger.Info($"Loading {objectCount} objects from {assetsManager.assetsFileList.Count} files.");
             var assetBundleName = "";
 
             var fastAssetItemFilterData = new HashSet<AssetFilterDataItem>(assetsManager.FilterData.Items, new AssetFilterDataItemEqualityComparer());
+            // AssetMap stores the name from IndexObject, which MiHoYoBinData itself lacks.
+            foreach (var indexObject in assetsManager.assetsFileList.SelectMany(file => file.Objects.OfType<IndexObject>()))
+            {
+                foreach (var (name, index) in indexObject.AssetMap)
+                {
+                    if (assetsManager.tokenSource.IsCancellationRequested)
+                    {
+                        Logger.Info("Processing asset names has been cancelled !!");
+                        return (string.Empty, []);
+                    }
+                    if (index.Object.TryGet<MiHoYoBinData>(out var data))
+                    {
+                        mihoyoBinDataNames[data] = int.TryParse(name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
+                            ? (name, hash) : ($"BinFile #{data.m_PathID}", mihoyoBinDataNames.GetValueOrDefault(data).Hash);
+                    }
+                }
+            }
+
+            bool MatchesMapFilter(Object asset)
+            {
+                if (fastAssetItemFilterData.Count == 0) return true;
+                string name = asset.Name;
+                if (asset is MiHoYoBinData data)
+                    name = mihoyoBinDataNames.TryGetValue(data, out var indexed) ? indexed.Name : nameof(MiHoYoBinData);
+                return fastAssetItemFilterData.Contains(new AssetFilterDataItem
+                {
+                    Source = asset.assetsFile.fullName, Name = name, PathID = asset.m_PathID, Type = asset.type
+                });
+            }
+
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
                 foreach (var asset in assetsFile.Objects)
@@ -279,17 +309,13 @@ namespace HarukaStudio.Desktop
                         return (string.Empty, Array.Empty<SceneNode>().ToList());
                     }
 
-                    var assetItem = new AssetItem(asset);
-
-                    if (asset is not AssetBundle && asset is not ResourceManager)
+                    if (asset is not AssetBundle && asset is not ResourceManager && !MatchesMapFilter(asset))
                     {
-                        if (fastAssetItemFilterData.Count > 0 && !fastAssetItemFilterData.Contains(new AssetFilterDataItem { Source = assetItem.SourceFile.fullName, Name = assetItem.Text, PathID = assetItem.m_PathID, Type = assetItem.Type }))
-                        {
-                            Logger.Verbose($"Skipping {(assetItem.Text.Length > 0 ? assetItem.Text : "unnamed asset")}: excluded by the filter.");
-                            continue;
-                        }
+                        Logger.Verbose($"Skipping {(asset.Name.Length > 0 ? asset.Name : "unnamed asset")}: excluded by the filter.");
+                        continue;
                     }
-                    
+
+                    var assetItem = new AssetItem(asset);
                     objectAssetItemDic.Add(asset, assetItem);
                     assetItem.UniqueID = "#" + i;
                     var exportable = false;
@@ -352,12 +378,7 @@ namespace HarukaStudio.Desktop
 
                             exportable = ClassIDType.AssetBundle.CanExport();
                             break;
-                        case IndexObject m_IndexObject:
-                            foreach(var index in m_IndexObject.AssetMap)
-                            {
-                                mihoyoBinDataNames.Add((index.Value.Object, index.Key));
-                            }
-
+                        case IndexObject:
                             exportable = ClassIDType.IndexObject.CanExport();
                             break;
                         case ResourceManager m_ResourceManager:
@@ -393,21 +414,18 @@ namespace HarukaStudio.Desktop
                     Progress.Report(++i, objectCount);
                 }
             }
-            foreach((var pptr, var name) in mihoyoBinDataNames)
+            foreach (var (data, indexed) in mihoyoBinDataNames)
             {
                 if (assetsManager.tokenSource.IsCancellationRequested)
                 {
                     Logger.Info("Processing asset names has been cancelled !!");
                     return (string.Empty, Array.Empty<SceneNode>().ToList());
                 }
-                if (pptr.TryGet<MiHoYoBinData>(out var obj) && objectAssetItemDic.TryGetValue(obj, out var assetItem))
+                if (objectAssetItemDic.TryGetValue(data, out var assetItem))
                 {
-                    if (int.TryParse(name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash))
-                    {
-                        assetItem.Text = name;
+                    assetItem.Text = indexed.Name;
+                    if (indexed.Hash is int hash)
                         assetItem.Container = Properties.Settings.Default.useBundleContainerName ? assetBundleName : hash.ToString();
-                    }
-                    else assetItem.Text = $"BinFile #{assetItem.m_PathID}";
                 }
             }
             if (!SkipContainer)
@@ -433,7 +451,7 @@ namespace HarukaStudio.Desktop
                     UpdateContainers();
                 }
             }
-            StatusStripUpdate("Building tree structure...");
+            StatusStripUpdate("正在构建场景层级…");
 
             var treeNodeCollection = new List<SceneNode>();
             var treeNodeDictionary = new Dictionary<GameObject, GameObjectTreeNode>();
@@ -456,15 +474,10 @@ namespace HarukaStudio.Desktop
                             return (string.Empty, Array.Empty<SceneNode>().ToList());
                         }
 
-                        var assetItem = new AssetItem(obj);
-
-                        if (obj is not GameObject)
+                        if (obj is not GameObject && !MatchesMapFilter(obj))
                         {
-                            if (fastAssetItemFilterData.Count > 0 && !fastAssetItemFilterData.Contains(new AssetFilterDataItem { Source = assetItem.SourceFile.fullName, Name = assetItem.Text, PathID = assetItem.m_PathID, Type = assetItem.Type }))
-                            {
-                                Logger.Verbose($"Skipping {(assetItem.Text.Length > 0 ? assetItem.Text : "unnamed asset")}: excluded by the filter.");
-                                continue;
-                            }
+                            Logger.Verbose($"Skipping {(obj.Name.Length > 0 ? obj.Name : "unnamed asset")}: excluded by the filter.");
+                            continue;
                         }
 
                         if (obj is GameObject m_GameObject)
@@ -642,7 +655,7 @@ namespace HarukaStudio.Desktop
                             break;
                     }
                     exportPath += Path.DirectorySeparatorChar;
-                    StatusStripUpdate($"[{exportedCount}/{toExportCount}] Exporting {UiText.AssetType(asset.Type)}: {asset.Text}");
+                    StatusStripUpdate($"[{exportedCount}/{toExportCount}] 正在导出{UiText.AssetTypeLabel(asset.Type)}：{asset.Text}");
                     try
                     {
 
@@ -682,11 +695,11 @@ namespace HarukaStudio.Desktop
                     Progress.Report(++i, toExportCount);
                 }
 
-                var statusText = exportedCount == 0 ? "Nothing exported." : $"Finished exporting {exportedCount} assets.";
+                var statusText = exportedCount == 0 ? "没有导出资源。" : $"已导出 {exportedCount:N0} 项资源。";
 
                 if (toExportCount > exportedCount)
                 {
-                    statusText += $" {toExportCount - exportedCount} assets skipped (not extractable or files already exist)";
+                    statusText += $"已跳过 {toExportCount - exportedCount:N0} 项无法导出或已存在的资源。";
                 }
 
                 StatusStripUpdate(statusText);
@@ -737,7 +750,7 @@ namespace HarukaStudio.Desktop
                         break;
                 }
 
-                var statusText = $"Finished exporting asset list with {toExportAssets.Count()} items.";
+                var statusText = $"已导出资源列表，共 {toExportAssets.Count:N0} 项。";
 
                 StatusStripUpdate(statusText);
 
@@ -792,7 +805,7 @@ namespace HarukaStudio.Desktop
                         }
                         Directory.CreateDirectory(targetPath);
                         //导出FBX
-                        StatusStripUpdate($"Exporting {filename}.fbx");
+                        StatusStripUpdate($"正在导出 {filename}.fbx");
                         try
                         {
                             ExportGameObject(j.gameObject, targetPath);
@@ -803,14 +816,14 @@ namespace HarukaStudio.Desktop
                         }
 
                         Progress.Report(++k, count);
-                        StatusStripUpdate($"Finished exporting {filename}.fbx");
+                        StatusStripUpdate($"已导出 {filename}.fbx");
                     }
                 }
                 if (Properties.Settings.Default.openAfterExport)
                 {
                     OpenFolderInExplorer(savePath);
                 }
-                StatusStripUpdate("Finished");
+                StatusStripUpdate("已完成");
 
                 IEnumerable<SceneNode> GetNodes(IReadOnlyList<SceneNode> nodes)
                 {
@@ -847,7 +860,7 @@ namespace HarukaStudio.Desktop
             return Task.Run(() =>
             {
                 Progress.Reset();
-                StatusStripUpdate($"Exporting {animator.Text}");
+                StatusStripUpdate($"正在导出 {animator.Text}");
                 try
                 {
                     ExportAnimator(animator, exportPath, animationList);
@@ -856,12 +869,12 @@ namespace HarukaStudio.Desktop
                         OpenFolderInExplorer(exportPath);
                     }
                     Progress.Report(1, 1);
-                    StatusStripUpdate($"Finished exporting {animator.Text}");
+                    StatusStripUpdate($"已导出 {animator.Text}");
                 }
                 catch (Exception ex)
                 {
                     Logger.Error($"Export Animator:{animator.Text} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                    StatusStripUpdate("Error in export");
+                    StatusStripUpdate("导出失败。");
                 }
             });
         }
@@ -879,17 +892,17 @@ namespace HarukaStudio.Desktop
                     Progress.Reset();
                     foreach (var gameObject in gameObjects)
                     {
-                        StatusStripUpdate($"Exporting {gameObject.m_Name}");
+                        StatusStripUpdate($"正在导出 {gameObject.m_Name}");
                         try
                         {
                             var subExportPath = Path.Combine(exportPath, gameObject.m_Name) + Path.DirectorySeparatorChar;
                             ExportGameObject(gameObject, subExportPath, animationList);
-                            StatusStripUpdate($"Finished exporting {gameObject.m_Name}");
+                            StatusStripUpdate($"已导出 {gameObject.m_Name}");
                         }
                         catch (Exception ex)
                         {
                             Logger.Error($"Export GameObject:{gameObject.m_Name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                            StatusStripUpdate("Error in export");
+                            StatusStripUpdate("导出失败。");
                         }
 
                         Progress.Report(++i, count);
@@ -901,7 +914,7 @@ namespace HarukaStudio.Desktop
                 }
                 else
                 {
-                    StatusStripUpdate("No Object selected for export.");
+                    StatusStripUpdate("请勾选要导出的场景对象。");
                 }
             });
         }
@@ -912,17 +925,17 @@ namespace HarukaStudio.Desktop
             {
                 var name = Path.GetFileName(exportPath);
                 Progress.Reset();
-                StatusStripUpdate($"Exporting {name}");
+                StatusStripUpdate($"正在导出 {name}");
                 try
                 {
                     ExportGameObjectMerge(gameObjects, exportPath, animationList);
                     Progress.Report(1, 1);
-                    StatusStripUpdate($"Finished exporting {name}");
+                    StatusStripUpdate($"已导出 {name}");
                 }
                 catch (Exception ex)
                 {
                     Logger.Error($"Export Model:{name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                    StatusStripUpdate("Error in export");
+                    StatusStripUpdate("导出失败。");
                 }
                 if (Properties.Settings.Default.openAfterExport)
                 {
@@ -940,7 +953,7 @@ namespace HarukaStudio.Desktop
                 foreach (var node in nodes)
                 {
                     var name = node.Text;
-                    StatusStripUpdate($"Exporting {name}");
+                    StatusStripUpdate($"正在导出 {name}");
                     var gameObjects = new List<GameObject>();
                     GetSelectedParentNode(node.Nodes, gameObjects);
                     if (gameObjects.Count > 0)
@@ -950,17 +963,17 @@ namespace HarukaStudio.Desktop
                         {
                             ExportGameObjectMerge(gameObjects, subExportPath, animationList);
                             Progress.Report(++i, nodes.Count);
-                            StatusStripUpdate($"Finished exporting {name}");
+                            StatusStripUpdate($"已导出 {name}");
                         }
                         catch (Exception ex)
                         {
                             Logger.Error($"Export Model:{name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
-                            StatusStripUpdate("Error in export");
+                            StatusStripUpdate("导出失败。");
                         }
                     }
                     else
                     {
-                        StatusStripUpdate("Empty node selected for export.");
+                        StatusStripUpdate("选中的节点没有可导出的对象。");
                     }
                 }
                 if (Properties.Settings.Default.openAfterExport)
@@ -989,7 +1002,7 @@ namespace HarukaStudio.Desktop
         {
             if (!assemblyLoader.Loaded)
             {
-                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Select Assembly Folder" };
+                var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择程序集文件夹" };
                 if (System.Windows.Application.Current.Dispatcher.Invoke(() => dialog.ShowDialog()) == true)
                 {
                     assemblyLoader.Load(dialog.FolderName);

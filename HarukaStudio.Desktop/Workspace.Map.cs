@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -8,27 +11,78 @@ namespace HarukaStudio.Desktop;
 
 internal sealed partial class Workspace
 {
-    private static readonly (string Id, string Label, string Property)[] MapFields =
-        [("nameTextBox", "Name", "Name"), ("containerTextBox", "Container", "Container"), ("sourceTextBox", "Source", "Source"),
-         ("pathTextBox", "PathID", "PathID"), ("hashTextBox", "SHA256 Hash", "SHA256Hash")];
     private static readonly (string Name, int Width)[] MapColumns =
-        [("Name", 180), ("Container", 220), ("Source", 190), ("PathID", 140), ("Type", 100), ("SHA256 Hash", 240)];
-    private readonly Dictionary<string, string> mapInputs = [];
-    private readonly HashSet<string> mapTypes = [];
+        [("名称", 160), ("容器路径", 165), ("源文件", 120), ("路径 ID", 135), ("类型", 148), ("SHA-256 哈希", 240)];
+    private static readonly int[] SearchColumns = [0, 1, 2, 3, 5];
+    private static readonly AssetEntryComparer MapIdentity = new();
+
+    private sealed record MapDocument(string Path, List<AssetEntry> Entries, ClassIDType[] Types);
+    private sealed record MapQuery(string Text, string[] Fields, bool Regex, HashSet<ClassIDType> Types)
+    {
+        public static readonly MapQuery Empty = new("", SearchColumns.Select(_ => "").ToArray(), false, []);
+    }
+
+    private sealed record MapComparison(List<AssetEntry> MainOnly, List<AssetEntry> OtherOnly,
+        List<AssetEntry> Changed, Dictionary<AssetEntry, AssetEntry> OtherVersions)
+    {
+        public static MapComparison Create(List<AssetEntry> main, List<AssetEntry> other)
+        {
+            var otherByIdentity = other.ToLookup(entry => entry, MapIdentity);
+            var changed = new List<AssetEntry>();
+            var otherVersions = new Dictionary<AssetEntry, AssetEntry>(ReferenceEqualityComparer.Instance);
+            foreach (var entry in main)
+            {
+                var match = otherByIdentity[entry].FirstOrDefault(otherEntry => otherEntry.Hash != entry.Hash);
+                if (match == null) continue;
+                changed.Add(entry);
+                otherVersions.Add(entry, match);
+            }
+
+            return new(main.Except(other, MapIdentity).ToList(), other.Except(main, MapIdentity).ToList(), changed, otherVersions);
+        }
+    }
+
     private readonly HashSet<int> mapSelection = [];
-    private List<AssetEntry> firstMap = [], secondMap = [], visibleMap = [];
+    private MapDocument mainMap, otherMap;
+    private MapComparison mapComparison;
+    private IReadOnlyList<AssetEntry> visibleMap = [];
+    private MapQuery mapQuery = MapQuery.Empty;
+    private CancellationTokenSource mapRefresh;
     private int compareMode, mapRevision, mapAnchor = -1, mapSort = -1;
-    private bool mapReverse;
+    private bool mapReverse, mapNoticeError;
+    private string mapNotice = "", mapQueryError = "";
 
     private void ClearMapBrowser()
     {
-        firstMap = [];
-        secondMap = [];
+        mapRefresh?.Cancel();
+        mapRefresh = null;
+        mainMap = otherMap = null;
+        mapComparison = null;
         visibleMap = [];
-        mapInputs.Clear();
-        mapTypes.Clear();
+        mapQuery = MapQuery.Empty;
+        compareMode = 0;
+        mapSort = -1;
+        mapReverse = false;
+        mapNotice = mapQueryError = "";
+        mapNoticeError = false;
+        ResetMapSelection();
         ResourceMap.Clear();
-        RefreshMap();
+        PublishMap();
+    }
+
+    private void ResetMapSelection()
+    {
+        mapSelection.Clear();
+        mapAnchor = -1;
+    }
+
+    private void PublishMap()
+    {
+        mapRevision++;
+        if (activeDialog != "map") return;
+        SendMapGrid();
+        SendMapControls();
+        SendMapSelection();
     }
 
     private void SendMapGrid() => Send(new
@@ -39,174 +93,369 @@ internal sealed partial class Workspace
 
     private void SendMapControls()
     {
-        var types = firstMap.Concat(secondMap).Select(x => x.Type.ToString()).Distinct().Order().ToArray();
-        bool loaded = firstMap.Count > 0;
-        object Button(string id, string label, bool enabled = true) => new { id, label, enabled = enabled && !busy };
+        static object Document(MapDocument map) => map == null ? null : new
+        {
+            name = Path.GetFileName(map.Path), path = map.Path, count = map.Entries.Count
+        };
+
         Send(new
         {
-            type = "mapControls",
-            buttons = new[] { Button("loadAssetMap", "Load AssetMap"), Button("clear", "Clear", loaded),
-                Button("loadSelected", "Load Selected", loaded), Button("exportSelected", "Export Selected", loaded),
-                Button("relocateSource", "Relocate source", loaded), Button("loadMapTwoBtn", "Load second map", loaded),
-                Button("clearMapTwoBtn", "Clear second map", secondMap.Count > 0) },
-            fields = MapFields.Select(x => new { id = x.Id, label = x.Label, value = mapInputs.GetValueOrDefault(x.Id, "") }),
-            types = types.Length == 0 ? [] : new[] { "All" }.Concat(types), selectedTypes = mapTypes,
-            comparisons = new[] { "Assets Only in First Map", "Assets Only in Second Map", "Assets with Differences" },
-            compare = compareMode, canFilter = loaded && !busy, canCompare = secondMap.Count > 0 && !busy
+            type = "mapControls", main = Document(mainMap), other = Document(otherMap), busy, updating = mapRefresh != null,
+            compare = compareMode, results = visibleMap.Count, notice = mapNotice, noticeError = mapNoticeError, queryError = mapQueryError,
+            counts = new[] { mainMap?.Entries.Count ?? 0, mapComparison?.MainOnly.Count ?? 0, mapComparison?.OtherOnly.Count ?? 0,
+                mapComparison?.Changed.Count ?? 0 },
+            types = (mainMap?.Types ?? []).Concat(otherMap?.Types ?? []).Concat(mapQuery.Types).Distinct()
+                .OrderBy(value => value.ToString()).Select(value => new { id = value.ToString(), label = UiText.AssetTypeLabel(value) }),
+            query = new { text = mapQuery.Text, fields = mapQuery.Fields, regex = mapQuery.Regex, types = mapQuery.Types.Select(value => value.ToString()) }
         }, "map");
     }
 
-    private void RefreshMap(bool rebuild = true, bool resetSelection = true)
+    private void SendMapSelection()
     {
-        if (rebuild)
+        var entry = mapSelection.Count == 1 ? visibleMap[mapSelection.First()] : null;
+        var other = entry != null && compareMode == 3 ? mapComparison?.OtherVersions.GetValueOrDefault(entry) : null;
+        Send(new
         {
-            IEnumerable<AssetEntry> entries = secondMap.Count == 0 ? firstMap : compareMode switch
+            type = "mapSelection", count = mapSelection.Count,
+            detail = entry == null ? null : new
             {
-                0 => firstMap.Except(secondMap, new AssetEntryComparer()),
-                1 => secondMap.Except(firstMap, new AssetEntryComparer()),
-                _ => firstMap.Join(secondMap, x => (x.Name, x.Container, x.PathID), x => (x.Name, x.Container, x.PathID),
-                    (first, second) => (first, second)).Where(x => x.first.Hash != x.second.Hash).Select(x => x.first)
-            };
-            try
-            {
-                var filters = MapFields.Where(x => !string.IsNullOrEmpty(mapInputs.GetValueOrDefault(x.Id)))
-                    .ToDictionary(x => x.Property, x => new Regex(mapInputs[x.Id], RegexOptions.IgnoreCase, RegexTimeout));
-                if (mapTypes.Count > 0 && !mapTypes.Contains("All")) entries = entries.Where(x => mapTypes.Contains(x.Type.ToString()));
-                visibleMap = entries.Where(x => x.Matches(filters)).ToList();
+                cells = Enumerable.Range(0, MapColumns.Length).Select(column => MapText(entry, column)),
+                typeLabel = UiText.AssetTypeLabel(entry.Type),
+                compared = other == null ? null : new { hash = other.Hash, source = other.Source }
             }
-            catch (ArgumentException ex) { SetStatus("Invalid map filter. " + ex.Message); return; }
-            catch (RegexMatchTimeoutException) { SetStatus("The map filter took too long."); return; }
-            if (mapSort >= 0)
-                visibleMap = (mapReverse ? visibleMap.OrderByDescending(x => MapCell(x, mapSort)) : visibleMap.OrderBy(x => MapCell(x, mapSort))).ToList();
-        }
-        if (resetSelection)
-        {
-            mapSelection.Clear();
-            mapAnchor = -1;
-        }
-        mapRevision++;
-        if (activeDialog == "map") { SendMapGrid(); SendMapControls(); }
+        }, "map");
     }
 
-    private static object MapCell(AssetEntry entry, int index) => index switch
+    private async Task RefreshMap(bool preserveSelection = false)
     {
-        0 => entry.Name, 1 => entry.Container, 2 => entry.Source, 3 => entry.PathID, 4 => entry.Type.ToString(), _ => entry.Hash
-    };
+        mapRefresh?.Cancel();
+        using var refresh = new CancellationTokenSource();
+        mapRefresh = refresh;
+        mapQueryError = "";
+        var selected = preserveSelection
+            ? new HashSet<AssetEntry>(mapSelection.Select(i => visibleMap[i]), ReferenceEqualityComparer.Instance) : null;
+        IReadOnlyList<AssetEntry> entries = compareMode switch
+        {
+            1 => mapComparison?.MainOnly,
+            2 => mapComparison?.OtherOnly,
+            3 => mapComparison?.Changed,
+            _ => mainMap?.Entries
+        } ?? [];
+        var query = mapQuery;
+        int sort = mapSort;
+        bool reverse = mapReverse;
+        SendMapControls();
+        try
+        {
+            var results = await Task.Run(() => FilterMap(entries, query, sort, reverse, refresh.Token), refresh.Token);
+            if (refresh.IsCancellationRequested || disposed) return;
+            visibleMap = results;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
+        {
+            if (refresh.IsCancellationRequested || disposed) return;
+            visibleMap = [];
+            mapQueryError = ex is RegexMatchTimeoutException
+                ? "正则搜索耗时过长，请缩小范围或简化表达式。"
+                : "正则表达式无效，请检查语法。";
+        }
+        finally
+        {
+            if (mapRefresh == refresh) mapRefresh = null;
+        }
 
-    private async Task HandleMap(string type, JsonElement message)
+        ResetMapSelection();
+        if (selected?.Count > 0)
+        {
+            for (int i = 0; i < visibleMap.Count; i++)
+                if (selected.Contains(visibleMap[i])) mapSelection.Add(i);
+            if (mapSelection.Count > 0) mapAnchor = mapSelection.Min();
+        }
+        PublishMap();
+    }
+
+    private static IReadOnlyList<AssetEntry> FilterMap(IReadOnlyList<AssetEntry> entries, MapQuery query, int sort,
+        bool reverse, CancellationToken cancellation)
+    {
+        Func<string, bool> Matcher(string value)
+        {
+            if (!query.Regex) return input => input.Contains(value, StringComparison.OrdinalIgnoreCase);
+            var expression = new Regex(value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
+            return expression.IsMatch;
+        }
+
+        var global = query.Text.Length == 0 ? null : Matcher(query.Text);
+        var fields = query.Fields.Select((value, index) => (value, column: SearchColumns[index]))
+            .Where(field => field.value.Length != 0)
+            .Select(field => (matches: Matcher(field.value), field.column)).ToArray();
+        if (global != null || fields.Length > 0 || query.Types.Count > 0)
+        {
+            var filtered = new List<AssetEntry>();
+            var start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (query.Regex && i % 128 == 0 && Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(5))
+                    throw new RegexMatchTimeoutException();
+                var entry = entries[i];
+                if (query.Types.Count > 0 && !query.Types.Contains(entry.Type)) continue;
+                if (global != null && !SearchColumns.Any(column => global(MapText(entry, column)))) continue;
+                if (fields.All(field => field.matches(MapText(entry, field.column)))) filtered.Add(entry);
+            }
+            entries = filtered;
+        }
+
+        if (sort == 3)
+            return (reverse ? entries.OrderByDescending(entry => entry.PathID) : entries.OrderBy(entry => entry.PathID)).ToList();
+        if (sort >= 0)
+            return (reverse
+                ? entries.OrderByDescending(entry => MapText(entry, sort), StringComparer.OrdinalIgnoreCase)
+                : entries.OrderBy(entry => MapText(entry, sort), StringComparer.OrdinalIgnoreCase)).ToList();
+        return entries;
+    }
+
+    private static string MapText(AssetEntry entry, int column) => (column switch
+    {
+        0 => entry.Name, 1 => entry.Container, 2 => entry.Source, 3 => entry.PathID.ToString(CultureInfo.InvariantCulture),
+        4 => entry.Type.ToString(), _ => entry.Hash
+    }) ?? "";
+
+    private async Task HandleMap(string type, JsonElement message, string[] paths)
     {
         if (activeDialog != "map") return;
-        if (type == "mapReady") { SendMapControls(); return; }
+        if (type == "mapCommand" && message.Text("id") == "close") { CloseDialog(); return; }
+        if (type == "mapReady") { SendMapControls(); SendMapSelection(); return; }
         if (type == "assetReady") { SendMapGrid(); return; }
-        if (busy && type != "assetRows") return;
+        if (type == "assetRows")
+        {
+            if (message.Int("revision") != mapRevision) return;
+            int start = Math.Clamp(message.Int("start", 0), 0, visibleMap.Count);
+            int length = Math.Clamp(message.Int("length", 0), 0, Math.Min(512, visibleMap.Count - start));
+            Send(new { type, revision = mapRevision, start, rows = Enumerable.Range(start, length).Select(i =>
+                new { cells = Enumerable.Range(0, MapColumns.Length).Select(column => MapText(visibleMap[i], column)),
+                    typeLabel = UiText.AssetTypeLabel(visibleMap[i].Type), selected = mapSelection.Contains(i) }) }, "map");
+            return;
+        }
+        if (busy) return;
         switch (type)
         {
             case "mapCommand": await MapCommand(message.Text("id")); return;
-            case "mapField":
-                var id = message.Text("id");
-                if (MapFields.Any(x => x.Id == id)) mapInputs[id] = message.Text("value");
+            case "mapDrop" when paths is { Length: > 0 }:
+                await OpenMapFiles(paths, message.Flag("compare"));
                 return;
-            case "mapTypes":
-                if (message.Field("selected") is { ValueKind: JsonValueKind.Array } selected)
-                {
-                    mapTypes.Clear();
-                    mapTypes.UnionWith(selected.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()));
-                }
+            case "mapFilter" when mainMap != null:
+                static IEnumerable<string> Strings(JsonElement value) => value.ValueKind == JsonValueKind.Array
+                    ? value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()) : [];
+                bool regex = message.Flag("regex");
+                string Normalize(string value) => regex ? value : value.Trim();
+                var query = new MapQuery(Normalize(message.Text("text")), Strings(message.Field("fields")).Take(SearchColumns.Length)
+                    .Select(Normalize).ToArray(), regex,
+                    Strings(message.Field("types")).Select(value => Enum.TryParse<ClassIDType>(value, out var id) ? (ClassIDType?)id : null)
+                        .OfType<ClassIDType>().ToHashSet());
+                if (query.Text == mapQuery.Text && query.Regex == mapQuery.Regex &&
+                    query.Fields.SequenceEqual(mapQuery.Fields) && query.Types.SetEquals(mapQuery.Types)) return;
+                mapQuery = query;
+                await RefreshMap();
                 return;
-            case "mapCompare" when message.Int("index") is >= 0 and <= 2:
+            case "mapCompare" when mapComparison != null && message.Int("index") is >= 0 and <= 3 && message.Int("index") != compareMode:
                 compareMode = message.Int("index");
-                RefreshMap();
+                await RefreshMap();
+                return;
+            case "mapCopyField" when mapRefresh == null && mapSelection.Count == 1:
+                CopyMapField(message.Int("column"), message.Flag("compare"));
                 return;
         }
-        if (message.Int("revision") != mapRevision) return;
-        int count = visibleMap.Count;
+        if (mapRefresh != null || message.Int("revision") != mapRevision) return;
         int index = message.Int("index");
         int column = message.Int("column");
         switch (type)
         {
-            case "assetRows":
-                int start = Math.Clamp(message.Int("start", 0), 0, count);
-                int length = Math.Clamp(message.Int("length", 0), 0, Math.Min(512, count - start));
-                Send(new { type, revision = mapRevision, start, rows = Enumerable.Range(start, length).Select(i =>
-                    new { cells = Enumerable.Range(0, MapColumns.Length).Select(c => MapCell(visibleMap[i], c)?.ToString() ?? ""),
-                        selected = mapSelection.Contains(i) }) }, "map");
-                break;
             case "assetSort" when column >= 0 && column < MapColumns.Length:
                 mapReverse = mapSort == column && !mapReverse;
                 mapSort = column;
-                RefreshMap();
+                await RefreshMap(preserveSelection: true);
                 break;
-            case "assetSelect" when index >= 0 && index < count:
+            case "assetSelect" when index >= 0 && index < visibleMap.Count:
                 SelectRow(mapSelection, ref mapAnchor, index, message.Flag("extend"), message.Flag("toggle"));
+                SendMapSelection();
                 break;
-            case "assetSelectAll": mapSelection.UnionWith(Enumerable.Range(0, count)); break;
-            case "assetCopy" when mapSelection.Count > 0:
-                Clipboard.SetText(string.Join(Environment.NewLine, mapSelection.Order().Select(i =>
-                    string.Join("\t", Enumerable.Range(0, MapColumns.Length).Select(c => MapCell(visibleMap[i], c))))));
-                break;
+            case "assetSelectAll": mapSelection.UnionWith(Enumerable.Range(0, visibleMap.Count)); SendMapSelection(); break;
+            case "assetCopy": CopyMapSelection(); break;
         }
+    }
+
+    private void ReportMap(string notice, bool error = false)
+    {
+        mapNotice = notice;
+        mapNoticeError = error;
+        if (activeDialog == "map") SendMapControls();
+    }
+
+    private async Task OpenMapFiles(string[] paths, bool comparison)
+    {
+        if (comparison && mainMap == null) return;
+        int limit = mainMap == null && !comparison ? 2 : 1;
+        if (paths.Length > limit || paths.Any(path => Path.GetExtension(path).ToLowerInvariant() is not (".map" or ".json")))
+        {
+            ReportMap(limit == 2 ? "请选择一份或两份 .map 或 .json 文件。" : "请将一份 .map 或 .json 文件拖到对应的映射位置。", true);
+            return;
+        }
+
+        await RunOperation(async () =>
+        {
+            for (int i = 0; i < paths.Length; i++)
+            {
+                string path = paths[i];
+                bool isOther = comparison || i > 0;
+                ReportMap("正在读取 " + Path.GetFileName(path) + "…");
+                var document = await Task.Run(() =>
+                {
+                    if (ResourceMap.FromFile(path, reportError: false) == -1) return null;
+                    var entries = ResourceMap.GetEntries();
+                    if (entries.Any(entry => entry == null)) return null;
+                    return new MapDocument(path, entries, entries.Select(entry => entry.Type).Distinct().ToArray());
+                });
+                if (disposed) return;
+                if (document == null)
+                {
+                    ReportMap("无法读取 " + Path.GetFileName(path) + "。请确认文件是有效的正式服资源映射。", true);
+                    return;
+                }
+
+                var main = isOther ? mainMap : document;
+                var other = isOther ? document : otherMap;
+                MapComparison differences = null;
+                if (other != null)
+                {
+                    ReportMap("正在计算两份映射的差异…");
+                    differences = await Task.Run(() => MapComparison.Create(main.Entries, other.Entries));
+                }
+                if (disposed) return;
+                mainMap = main;
+                otherMap = other;
+                mapComparison = differences;
+                compareMode = 0;
+                ReportMap("");
+                await RefreshMap();
+            }
+        });
     }
 
     private async Task MapCommand(string id)
     {
         switch (id)
         {
-            case "loadAssetMap":
-            case "loadMapTwoBtn":
-                if (PickFiles("AssetMap files|*.map;*.json|MessagePack AssetMap|*.map|JSON AssetMap|*.json", false) is not [var path]) return;
-                await RunOperation(async () =>
-                {
-                    SetStatus("Loading AssetMap…");
-                    if (await Task.Run(() => ResourceMap.FromFile(path)) == -1) { SetStatus("Could not read the AssetMap."); return; }
-                    var entries = ResourceMap.GetEntries().ToList();
-                    if (id == "loadAssetMap") firstMap = entries;
-                    else secondMap = entries;
-                    mapInputs.Clear();
-                    mapTypes.Clear();
-                    mapSort = -1;
-                    RefreshMap();
-                    SetStatus($"Loaded {entries.Count:N0} map entries.");
-                });
-                SendMapControls();
+            case "openMain":
+            case "openOther":
+                var paths = PickFiles("资源映射文件|*.map;*.json|MessagePack 资源映射|*.map|JSON 资源映射|*.json",
+                    mainMap == null && id == "openMain");
+                if (paths.Length > 0) await OpenMapFiles(paths, id == "openOther");
                 break;
-            case "clear": ClearMapBrowser(); break;
-            case "clearMapTwoBtn": secondMap = []; compareMode = 0; RefreshMap(); break;
-            case "searchBtn": RefreshMap(); break;
-            case "relocateSource":
-                if (PickFolder("Select the new source folder") is not { } folder) return;
-                await RunOperation(async () =>
-                {
-                    var locations = await Task.Run(() => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
-                        .GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.Last(), StringComparer.OrdinalIgnoreCase));
-                    int changed = 0;
-                    foreach (var entry in visibleMap)
-                    {
-                        if (!string.IsNullOrEmpty(entry.Source) && locations.TryGetValue(Path.GetFileName(entry.Source), out var newPath))
-                        { entry.Source = newPath; changed++; }
-                    }
-                    RefreshMap(rebuild: false, resetSelection: false);
-                    SetStatus($"Relocated {changed:N0} of {visibleMap.Count:N0} entries.");
-                });
-                SendMapControls();
+            case "clearMain": ClearMapBrowser(); break;
+            case "clearOther":
+                otherMap = null;
+                mapComparison = null;
+                compareMode = 0;
+                ReportMap("");
+                await RefreshMap();
                 break;
-            case "loadSelected":
-            case "exportSelected":
-                var entries = mapSelection.Order().Select(i => visibleMap[i]).Where(x => File.Exists(x.Source)).Select(x =>
-                    new AssetFilterDataItem { Source = x.Source, Type = x.Type, Name = x.Name, PathID = x.PathID, Offset = x.Offset }).ToList();
-                if (entries.Count == 0) { SetStatus("Select entries with available source files."); return; }
-                if (id == "loadSelected")
-                {
-                    CloseDialog();
-                    await Load(entries.Select(x => x.Source).Distinct().ToArray(), entries);
-                }
-                else if (PickFolder("Select the export folder", true) is { } output)
-                {
-                    CloseDialog();
-                    await ExportMapEntries(entries, output);
-                }
+            case "clearSelection":
+                ResetMapSelection();
+                SendMapSelection();
+                Send(new { type = "assetSelectionChanged" }, "map");
+                break;
+            case "copySelection" when mapRefresh == null: CopyMapSelection(); break;
+            case "relocateSource" when mapRefresh == null && visibleMap.Count > 0:
+                await RelocateMapSources();
+                break;
+            case "loadSelected" or "exportSelected" when mapRefresh == null && mapSelection.Count > 0:
+                await UseMapSelection(id == "exportSelected");
                 break;
         }
+    }
+
+    private void CopyMapSelection()
+    {
+        if (mapSelection.Count == 0) return;
+        CopyMapText(string.Join(Environment.NewLine, mapSelection.Order().Select(i =>
+            string.Join("\t", Enumerable.Range(0, MapColumns.Length).Select(column => MapText(visibleMap[i], column))))));
+    }
+
+    private void CopyMapField(int column, bool compare)
+    {
+        if (column < 0 || column >= MapColumns.Length) return;
+        var entry = visibleMap[mapSelection.First()];
+        if (compare) entry = mapComparison?.OtherVersions.GetValueOrDefault(entry);
+        if (entry != null) CopyMapText(MapText(entry, column));
+    }
+
+    private void CopyMapText(string value)
+    {
+        if (value.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(value);
+            ReportMap("已复制到剪贴板。");
+        }
+        catch (ExternalException) { ReportMap("剪贴板暂时不可用，请重试。", true); }
+    }
+
+    private async Task RelocateMapSources()
+    {
+        if (PickFolder("选择源文件所在的新文件夹") is not { } folder) return;
+        var entries = visibleMap;
+        await RunOperation(async () =>
+        {
+            ReportMap("正在查找源文件…");
+            try
+            {
+                var locations = await Task.Run(() => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                    .GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(group => group.Key, group => group.Last(), StringComparer.OrdinalIgnoreCase));
+                if (disposed) return;
+                int changed = 0;
+                foreach (var entry in entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Source) || !locations.TryGetValue(Path.GetFileName(entry.Source), out var newPath)) continue;
+                    entry.Source = newPath;
+                    changed++;
+                }
+                ReportMap($"已重新定位 {changed:N0} / {entries.Count:N0} 项源文件。");
+                await RefreshMap(preserveSelection: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Logger.Warning(ex.Message);
+                ReportMap("无法扫描该文件夹，请检查路径和访问权限。", true);
+            }
+        });
+    }
+
+    private async Task UseMapSelection(bool export)
+    {
+        var selected = mapSelection.Order().Select(i => visibleMap[i]).ToArray();
+        List<AssetFilterDataItem> entries = null;
+        await RunOperation(async () =>
+        {
+            ReportMap("正在检查选中项的源文件…");
+            entries = await Task.Run(() =>
+            {
+                var available = selected.Select(entry => entry.Source).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(File.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return selected.Where(entry => entry.Source != null && available.Contains(entry.Source)).Select(entry => new AssetFilterDataItem
+                    { Source = entry.Source, Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset }).ToList();
+            });
+            ReportMap(entries.Count == 0 ? "选中项的源文件无法访问。可通过「管理映射」重新定位源文件。" : "", entries.Count == 0);
+        });
+        if (disposed || activeDialog != "map" || entries is not { Count: > 0 }) return;
+
+        string output = export ? PickFolder("选择导出文件夹", true) : null;
+        if (export && output == null) return;
+        CloseDialog();
+        if (export) await ExportMapEntries(entries, output);
+        else await Load(entries.Select(entry => entry.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), entries);
+        if (entries.Count != selected.Length) SetStatus($"已跳过 {selected.Length - entries.Count:N0} 项无法访问源文件的条目。");
     }
 
     private Task ExportMapEntries(List<AssetFilterDataItem> entries, string output) => RunOperation(async () =>

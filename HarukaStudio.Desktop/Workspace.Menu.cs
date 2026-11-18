@@ -20,7 +20,7 @@ internal sealed partial class Workspace
     private static Menu Separator(string id) => new(id, "", "separator");
 
     private AssetIndexVersionItem[] indexVersions = [];
-    private string indexVersion = "None";
+    private string indexVersion = "无";
     private bool cabLoaded, fetchingVersions;
 
     private Menu[] GetMenus()
@@ -33,61 +33,61 @@ internal sealed partial class Workspace
         var formats = Enum.GetValues<ExportListType>().Where(x => x != 0).Select(x =>
             Check("mapType:" + (int)x, x.ToString(), ((ExportListType)settings.assetMapType).HasFlag(x))).ToArray();
         var logs = Enum.GetValues<LoggerEvent>().Where(x => x != LoggerEvent.None && x != LoggerEvent.All).Select(x =>
-            Check("logLevel:" + (int)x, x.ToString(), Logger.Flags.HasFlag(x))).ToArray();
+            Check("logLevel:" + (int)x, UiText.LogLevelLabel(x), Logger.Flags.HasFlag(x))).ToArray();
         Menu Format(string id, string title, string code) => Group(id, title,
-            Action(code + ":all", "All assets", loaded), Action(code + ":selected", "Selected assets", selected),
-            Action(code + ":filtered", "Filtered assets", filtered));
+            Action(code + ":all", "全部资源", loaded), Action(code + ":selected", "选中的资源", selected),
+            Action(code + ":filtered", "筛选结果", filtered));
         return
         [
-            Group("file", "File", Action("loadFileToolStripMenuItem", "Load file", !busy),
-                Action("loadFolderToolStripMenuItem", "Load folder", !busy),
-                Action("extractFile", "Extract file", !busy), Action("extractFolder", "Extract folder", !busy),
-                Separator("fileDivider"), Action("reset", "Reset", !busy), Action("cancel", "Abort", busy), Action("exit", "Exit")),
-            Group("options", "Options",
-                Group("loading", "Asset loading", Field("unityVersion", "Specify Unity version", unityVersion),
-                    Check("resolve", "Resolve dependencies", settings.enableResolveDependencies),
-                    Check("duplicates", "Allow duplicates", settings.allowDuplicates),
-                    Check("bundleName", "Use bundle container name", settings.useBundleContainerName),
-                    Check("skipContainer", "Skip container", settings.skipContainer)),
-                Action("showExpOpt", "Export options", !busy),
-                Check("displayAll", "Display all assets", settings.displayAll),
-                Check("previewEnabled", "Enable preview", settings.enablePreview),
-                Check("modelPreview", "Enable model preview", settings.enableModelPreview),
-                Check("modelsOnly", "Show models only", settings.modelsOnly),
-                Check("displayInfo", "Display asset information", settings.displayInfo),
-                Group("debug", "Debug", Check("showErrors", "Show error messages", showErrors),
-                    Action("exportTypes", "Export class structures", !busy && classes.Count > 0),
-                    Check("console", "Enable Console", settings.enableConsole), Action("clearConsole", "Clear Console", logWindow != null),
-                    Check("fileLogging", "Enable file logging", settings.enableFileLogging), Group("logLevels", "Logged events", logs))),
-            Group("export", "Export", Action("exportAllAssetsMenuItem", "All assets", loaded),
-                Action("exportSelectedAssetsMenuItem", "Selected assets", selected),
-                Action("exportFilteredAssetsMenuItem", "Filtered assets", filtered), Separator("exportDivider"),
-                Format("raw", "Raw", "Raw"), Format("dump", "Dump", "Dump"), Format("json", "JSON", "JSON"),
-                Format("xml", "Asset list to XML", "XML"), Action("sceneJson", "Scene hierarchy", !busy && sceneRoots.Count > 0),
-                Separator("modelDivider"), Check("includeClips", "Include AnimationClips", includeClips),
-                Check("mergeModels", "Merge (only selected)", mergeModels),
-                Action("exportAllModels", "Export all scene objects", !busy && sceneRoots.Count > 0),
-                Action("exportChecked", "Export checked objects", !busy && sceneRoots.Count > 0),
-                Action("exportNodes", "Export selected nodes", !busy && sceneSelection != null)),
-            Group("filter", "Filter Type", new[] { Check("typeAll", "All", allTypes) }.Concat(types.Select(x =>
-                Check("type:" + x, x.ToString(), !allTypes && filterTypes.Contains(x)))).ToArray()),
-            Group("maps", "Maps", Group("assetMap", "Asset Map", Action("buildAssetMap", "Build", !busy),
-                    Group("mapTypes", "Map Type", formats), Action("assetBrowserToolStripMenuItem", "Open Asset Browser", !busy)),
-                Group("cabMap", "CAB Map", Field("cabName", "Map name", cabName, busy ? [] : AssetsHelper.GetMaps(), true),
-                    Action("buildCab", "Build", !busy), Action("loadCab", "Load", !busy),
-                    Action("deleteCab", "Delete", !busy && ValidMapName(cabName))),
-                Group("both", "Asset Map and CAB Map", Field("bothName", "Map name", bothName),
-                    Action("buildBoth", "Build Both", !busy)),
-                Group("assetIndex", "Asset Index", Group("toolStripMenuItem19", "Load from GitHub",
-                        Field("indexVersion", "Version", indexVersion, ["None", .. indexVersions.Select(x => x.ToString())])),
-                    Action("loadIndex", "Load from file", !busy))),
-            Action("about", "About")
+            Group("file", "文件", Action("loadFileToolStripMenuItem", "加载文件", !busy),
+                Action("loadFolderToolStripMenuItem", "加载文件夹", !busy),
+                Action("extractFile", "解包文件", !busy), Action("extractFolder", "解包文件夹", !busy),
+                Separator("fileDivider"), Action("reset", "重置", !busy), Action("cancel", "中止", busy), Action("exit", "退出")),
+            Group("options", "选项",
+                Group("loading", "资源加载", Field("unityVersion", "指定 Unity 版本", unityVersion),
+                    Check("resolve", "解析依赖项", settings.enableResolveDependencies),
+                    Check("duplicates", "允许重复文件名", settings.allowDuplicates),
+                    Check("bundleName", "使用资源包容器名称", settings.useBundleContainerName),
+                    Check("skipContainer", "跳过容器路径解析", settings.skipContainer)),
+                Action("showExpOpt", "导出选项", !busy),
+                Check("displayAll", "显示所有资源", settings.displayAll),
+                Check("previewEnabled", "启用预览", settings.enablePreview),
+                Check("modelPreview", "启用模型预览", settings.enableModelPreview),
+                Check("modelsOnly", "仅显示含模型的对象", settings.modelsOnly),
+                Check("displayInfo", "显示资源信息", settings.displayInfo),
+                Group("debug", "调试", Check("showErrors", "显示错误消息", showErrors),
+                    Action("exportTypes", "导出类型结构", !busy && classes.Count > 0),
+                    Check("console", "启用调试终端", settings.enableConsole), Action("clearConsole", "清空调试终端", logWindow != null),
+                    Check("fileLogging", "启用文件日志", settings.enableFileLogging), Group("logLevels", "日志级别", logs))),
+            Group("export", "导出", Action("exportAllAssetsMenuItem", "全部资源", loaded),
+                Action("exportSelectedAssetsMenuItem", "选中的资源", selected),
+                Action("exportFilteredAssetsMenuItem", "筛选结果", filtered), Separator("exportDivider"),
+                Format("raw", "原始数据", "Raw"), Format("dump", "序列化数据", "Dump"), Format("json", "JSON", "JSON"),
+                Format("xml", "将资源列表导出为 XML", "XML"), Action("sceneJson", "场景层级", !busy && sceneRoots.Count > 0),
+                Separator("modelDivider"), Check("includeClips", "包含动画剪辑", includeClips),
+                Check("mergeModels", "合并导出（仅限所选对象）", mergeModels),
+                Action("exportAllModels", "导出全部场景对象", !busy && sceneRoots.Count > 0),
+                Action("exportChecked", "导出已勾选的对象", !busy && sceneRoots.Count > 0),
+                Action("exportNodes", "导出选中的节点", !busy && sceneSelection != null)),
+            Group("filter", "类型筛选", new[] { Check("typeAll", "全部", allTypes) }.Concat(types.Select(x =>
+                Check("type:" + x, UiText.AssetTypeLabel(x), !allTypes && filterTypes.Contains(x)))).ToArray()),
+            Group("maps", "映射", Group("assetMap", "资源映射（AssetMap）", Action("buildAssetMap", "生成", !busy),
+                    Group("mapTypes", "映射文件格式", formats), Action("assetBrowserToolStripMenuItem", "打开资源映射浏览器", !busy)),
+                Group("cabMap", "CAB 依赖映射", Field("cabName", "映射名称", cabName, busy ? [] : AssetsHelper.GetMaps(), true),
+                    Action("buildCab", "生成", !busy), Action("loadCab", "加载", !busy),
+                    Action("deleteCab", "删除", !busy && ValidMapName(cabName))),
+                Group("both", "资源映射和 CAB 依赖映射", Field("bothName", "映射名称", bothName),
+                    Action("buildBoth", "同时生成两种映射", !busy)),
+                Group("assetIndex", "资源索引（AssetIndex）", Group("toolStripMenuItem19", "从 GitHub 加载",
+                        Field("indexVersion", "版本", indexVersion, ["无", .. indexVersions.Select(x => x.ToString())])),
+                    Action("loadIndex", "从文件加载", !busy))),
+            Action("about", "关于")
         ];
     }
 
     private void SendMenus()
     {
-        if (ready) Send(new { type = "menus", menus = GetMenus(), version = typeof(Workspace).Assembly.GetName().Version.ToString(3) });
+        if (ready) Send(new { type = "menus", menus = GetMenus(), version = Program.DisplayVersion });
     }
 
     private async Task InvokeMenu(string id, string value)
@@ -105,7 +105,7 @@ internal sealed partial class Workspace
         {
             case "loadFileToolStripMenuItem": await Load(PickFiles()); return;
             case "loadFolderToolStripMenuItem":
-                if (PickFolder("Select a folder") is { } folder) await Load([folder]);
+                if (PickFolder("选择文件夹") is { } folder) await Load([folder]);
                 return;
             case "extractFile":
             case "extractFolder":
@@ -113,7 +113,7 @@ internal sealed partial class Workspace
             case "reset":
                 ClearWorkspace(); AssetsHelper.Clear(); ClearMapBrowser();
                 cabLoaded = false;
-                SetStatus("Ready"); return;
+                SetStatus("就绪"); return;
             case "exportAllAssetsMenuItem": await ExportSelection("all", ExportType.Convert); return;
             case "exportSelectedAssetsMenuItem": await ExportSelection("selected", ExportType.Convert); return;
             case "exportFilteredAssetsMenuItem": await ExportSelection("filtered", ExportType.Convert); return;
@@ -173,11 +173,11 @@ internal sealed partial class Workspace
             case "buildBoth":
             case "buildAssetMap": await BuildMap(id); return;
             case "loadCab":
-                if (PickFiles("CAB Map|*.bin", false) is [var cab])
+                if (PickFiles("CAB 依赖映射|*.bin", false) is [var cab])
                     await RunOperation(async () => cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMap(cab)));
                 return;
             case "deleteCab":
-                if (ValidMapName(cabName) && Confirm($"Delete CAB map \"{cabName}\"?"))
+                if (ValidMapName(cabName) && Confirm($"要删除 CAB 依赖映射「{cabName}」吗？"))
                 {
                     File.Delete(Path.Combine(AssetsHelper.MapName, cabName + ".bin"));
                     settings.selectedCABMapName = cabName = "";
@@ -186,7 +186,7 @@ internal sealed partial class Workspace
                 }
                 break;
             case "loadIndex":
-                if (PickFiles("Asset Index JSON|*.json", false) is [var path]) await LoadIndex(() => Task.FromResult(path));
+                if (PickFiles("资源索引（JSON）|*.json", false) is [var path]) await LoadIndex(() => Task.FromResult(path));
                 return;
             case "indexVersion":
                 if (indexVersions.FirstOrDefault(x => x.ToString() == value) is { } version)
@@ -226,8 +226,8 @@ internal sealed partial class Workspace
         {
             "selected" => Selection(), "filtered" => visibleAssets.ToList(), _ => Studio.exportableAssets.ToList()
         };
-        if (assets.Count == 0) { SetStatus("No exportable assets selected."); return Task.CompletedTask; }
-        if (PickFolder("Select the export folder", true) is not { } folder) return Task.CompletedTask;
+        if (assets.Count == 0) { SetStatus("请选择可导出的资源。"); return Task.CompletedTask; }
+        if (PickFolder("选择导出文件夹", true) is not { } folder) return Task.CompletedTask;
         return RunOperation(() => xml ? Studio.ExportAssetsList(folder, assets, ExportListType.XML) :
             Studio.ExportAssets(folder, assets, type, Settings.Default.openAfterExport));
     }
@@ -238,7 +238,7 @@ internal sealed partial class Workspace
         var clips = (includeClips || action == "exportAnimatorClips") ? selected.Where(a => a.Type == ClassIDType.AnimationClip).ToList() : null;
         if (action == "exportAnimatorClips" && selected.FirstOrDefault(a => a.Type == ClassIDType.Animator) is { } animator)
         {
-            var directory = PickFolder("Select the export folder", true);
+            var directory = PickFolder("选择导出文件夹", true);
             return directory == null ? Task.CompletedTask : RunOperation(() =>
                 Studio.ExportAnimatorWithAnimationClip(animator, clips, Path.Combine(directory, "Animator") + Path.DirectorySeparatorChar));
         }
@@ -246,11 +246,11 @@ internal sealed partial class Workspace
         {
             var roots = new List<GameObject>();
             Studio.GetSelectedParentNode(sceneRoots, roots);
-            if (roots.Count == 0) { SetStatus("Check the scene objects to export."); return Task.CompletedTask; }
-            var save = new SaveFileDialog { Filter = "FBX model|*.fbx", InitialDirectory = saveDirectory };
+            if (roots.Count == 0) { SetStatus("请勾选要导出的场景对象。"); return Task.CompletedTask; }
+            var save = new SaveFileDialog { Filter = "FBX 模型|*.fbx", InitialDirectory = saveDirectory };
             return save.ShowDialog(window) == true ? RunOperation(() => Studio.ExportObjectsMergeWithAnimationClip(save.FileName, roots, clips)) : Task.CompletedTask;
         }
-        if (PickFolder("Select the export folder", true) is not { } folder) return Task.CompletedTask;
+        if (PickFolder("选择导出文件夹", true) is not { } folder) return Task.CompletedTask;
         return action switch
         {
             "exportAllModels" => RunOperation(() => Studio.ExportSplitObjects(folder, sceneRoots)),
@@ -263,7 +263,7 @@ internal sealed partial class Workspace
     {
         if (scene)
         {
-            var dialog = new SaveFileDialog { Filter = "Scene Hierarchy dump|*.json", FileName = "scene.json" };
+            var dialog = new SaveFileDialog { Filter = "场景层级（JSON）|*.json", FileName = "scene.json" };
             if (dialog.ShowDialog(window) != true) return Task.CompletedTask;
             static bool IncludesModel(SceneNode node) => node is GameObjectTreeNode model && model.gameObject.m_Transform?.m_Father.IsNull == false
                 ? model.gameObject.m_Animator != null : node.Nodes.Any(IncludesModel);
@@ -276,9 +276,9 @@ internal sealed partial class Workspace
             var roots = new Dictionary<string, object>();
             foreach (var root in sceneRoots) roots.TryAdd(root.Text, Node(root));
             File.WriteAllText(dialog.FileName, Newtonsoft.Json.JsonConvert.SerializeObject(roots, Newtonsoft.Json.Formatting.Indented));
-            SetStatus("Scene Hierarchy exported.");
+            SetStatus("已导出场景层级。");
         }
-        else if (PickFolder("Select the export folder", true) is { } folder)
+        else if (PickFolder("选择导出文件夹", true) is { } folder)
         {
             foreach (var (item, version) in classes)
             {
@@ -292,12 +292,12 @@ internal sealed partial class Workspace
 
     private async Task Extract(bool folder)
     {
-        string[] paths = folder ? PickFolder("Select a folder") is { } dir ? [dir] : [] : PickFiles();
-        if (paths.Length == 0 || PickFolder("Select the extraction folder", true) is not { } output) return;
+        string[] paths = folder ? PickFolder("选择文件夹") is { } dir ? [dir] : [] : PickFiles();
+        if (paths.Length == 0 || PickFolder("选择解包输出文件夹", true) is not { } output) return;
         await RunOperation(async () =>
         {
             var count = await Task.Run(() => folder ? Studio.ExtractFolder(paths[0], output) : Studio.ExtractFile(paths, output));
-            SetStatus($"Finished extracting {count} files.");
+            SetStatus($"已解包 {count:N0} 个文件。");
         });
     }
 
@@ -309,19 +309,19 @@ internal sealed partial class Workspace
         var name = command == "buildBoth" ? bothName : cabName;
         string output = null;
         var format = (ExportListType)Settings.Default.assetMapType;
-        if (command != "buildCab" && format == 0) { SetStatus("Select at least one map format."); return; }
+        if (command != "buildCab" && format == 0) { SetStatus("请至少选择一种映射文件格式。"); return; }
         if (command == "buildAssetMap")
         {
-            var save = new SaveFileDialog { FileName = "assets_map", Filter = "Asset Map|*.map", InitialDirectory = saveDirectory, OverwritePrompt = true };
+            var save = new SaveFileDialog { FileName = "assets_map", Filter = "资源映射|*.map", InitialDirectory = saveDirectory, OverwritePrompt = true };
             if (save.ShowDialog(window) != true) return;
             name = Path.GetFileNameWithoutExtension(save.FileName);
             saveDirectory = output = Path.GetDirectoryName(save.FileName);
         }
-        if (!ValidMapName(name)) { SetStatus("Enter a valid map name."); return; }
+        if (!ValidMapName(name)) { SetStatus("请输入有效的映射名称。"); return; }
         if (command != "buildAssetMap" && File.Exists(Path.Combine(AssetsHelper.MapName, name + ".bin")) &&
-            !Confirm($"Replace the existing CAB map \"{name}\"?")) return;
-        if (PickFolder("Select game folder") is not { } folder) return;
-        if (command == "buildBoth" && (output = PickFolder("Select the export folder", true)) == null) return;
+            !Confirm($"要替换现有的 CAB 依赖映射「{name}」吗？")) return;
+        if (PickFolder("选择游戏文件夹") is not { } folder) return;
+        if (command == "buildBoth" && (output = PickFolder("选择导出文件夹", true)) == null) return;
         await RunOperation(() => Task.Run(async () =>
         {
             AssetsHelper.SetUnityVersion(unityVersion);
@@ -351,7 +351,7 @@ internal sealed partial class Workspace
 
     private Task LoadIndex(Func<Task<string>> fetch) => RunOperation(async () =>
     {
-        if (Studio.SkipContainer) { SetStatus("Container recovery is disabled."); return; }
+        if (Studio.SkipContainer) { SetStatus("容器路径解析已停用。"); return; }
         var path = await fetch();
         if (string.IsNullOrEmpty(path)) return;
         await Task.Run(() => ResourceIndex.FromFile(path));

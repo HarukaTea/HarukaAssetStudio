@@ -12,11 +12,11 @@ interface ChromeState {
 }
 const state = ref<ChromeState>()
 const panes = computed(() => state.value ? [
-  { name: 'preview', label: 'Preview', tabs: state.value.preview, active: state.value.previewTab },
-  { name: 'resources', label: 'Explorer', tabs: state.value.resources, active: state.value.resourceTab }
+  { name: 'preview', label: '预览', tabs: state.value.preview, active: state.value.previewTab },
+  { name: 'resources', label: '资源浏览', tabs: state.value.resources, active: state.value.resourceTab }
 ] : [])
 const compactLabels: Record<string, string> = {
-  'Scene Hierarchy': 'Scene', 'Asset List': 'Assets', 'Asset Classes': 'Classes'
+  '场景层级': '场景', '资源列表': '资源', '资源类型': '类型'
 }
 
 function receive({ data }: MessageEvent) {
@@ -50,7 +50,7 @@ onUnmounted(() => bridge?.removeEventListener('message', receive))
   <template v-if="state">
     <div class="workspace-tabs">
       <div v-for="pane in panes" :key="pane.name" class="pane-bar" :class="pane.name">
-        <span v-if="pane.name === 'resources'" class="pane-title"><StudioIcon name="explorer" />Explorer</span>
+        <span v-if="pane.name === 'resources'" class="pane-title"><StudioIcon name="explorer" />资源浏览</span>
         <div role="tablist" :aria-label="pane.label">
           <button v-for="(label, index) in pane.tabs" :key="index" role="tab" type="button"
             :aria-label="label" :title="label" :aria-selected="pane.active === index" :tabindex="pane.active === index ? 0 : -1"

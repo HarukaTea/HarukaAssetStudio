@@ -149,14 +149,14 @@ onUnmounted(() => {
           <path fill="var(--cube-left)" d="m6 16.5 22 12.5v26L6 42.5Z"/>
           <path fill="var(--cube-right)" d="M50 16.5v26L28 55V29Z"/>
         </svg>
-        <h1>{{ preview.label || 'Asset preview' }}</h1>
-        <p>{{ preview.label ? 'Inspect this asset’s serialized data in Dump.' : 'Drop files here or select an asset in Explorer.' }}</p>
+        <h1>{{ preview.label || '资源预览' }}</h1>
+        <p>{{ preview.label ? '打开「序列化数据」查看此资源的内容。' : '拖入文件，或在资源浏览区选择资源。' }}</p>
         <button class="viewport-action" type="button"
           @click="bridge?.postMessage({ type: preview.label ? 'previewInspect' : 'previewOpenFiles', revision: preview.revision })">
           <svg v-if="!preview.label" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
             <path d="M2 5.5v-2h4.3l1.6 1.7h5.6v2M2 7h12.5l-1.7 6H2Z" stroke-linejoin="round"/>
           </svg>
-          {{ preview.label ? 'Open Dump' : 'Open files…' }}
+          {{ preview.label ? '查看序列化数据' : '打开文件…' }}
         </button>
       </section>
     </template>
@@ -169,26 +169,26 @@ onUnmounted(() => {
       <p v-for="(line, index) in preview.sample.trim().split(/\r?\n\s*\r?\n/)" :key="index"
         :style="{ fontSize: (fontSizes[index] ?? 16) + 'pt' }">{{ line }}</p>
     </div>
-    <section v-else-if="preview.mode === 'audio' && audio" class="player" aria-label="Audio playback">
+    <section v-else-if="preview.mode === 'audio' && audio" class="player" aria-label="音频播放">
       <div class="audio-state">
         <span role="status">{{ audio.status }}</span>
         <span>{{ audio.frequency }}</span>
         <output>{{ seekDraft === null ? audio.time : timestamp(audio.durationMs * seekDraft / audio.positionMax) + ' / ' + timestamp(audio.durationMs) }}</output>
       </div>
-      <input type="range" aria-label="Playback position" min="0" :max="audio.positionMax" :value="seekDraft ?? audio.position"
+      <input type="range" aria-label="播放进度" min="0" :max="audio.positionMax" :value="seekDraft ?? audio.position"
         @input="seekDraft = ($event.target as HTMLInputElement).valueAsNumber" @change="seek"
         @pointercancel="seekDraft = null" @blur="seekDraft = null">
       <div class="audio-controls">
-        <button type="button" @click="command('play')">Play</button>
+        <button type="button" @click="command('play')">播放</button>
         <button type="button" @click="command('pause')">{{ audio.pauseLabel }}</button>
-        <button type="button" @click="command('stop')">Stop</button>
-        <button type="button" :aria-pressed="audio.loop" @click="command('loop')">Loop</button>
-        <label>Volume <input type="range" min="0" :max="audio.volumeMax" :value="audio.volume"
+        <button type="button" @click="command('stop')">停止</button>
+        <button type="button" :aria-pressed="audio.loop" @click="command('loop')">循环</button>
+        <label>音量 <input type="range" min="0" :max="audio.volumeMax" :value="audio.volume"
           @input="command('volume', ($event.target as HTMLInputElement).valueAsNumber)"></label>
       </div>
       <small>{{ audio.attribution }}</small>
     </section>
-    <textarea v-else readonly spellcheck="false" wrap="off" :aria-label="preview.mode === 'dump' ? 'Asset dump' : 'Preview'"
+    <textarea v-else readonly spellcheck="false" wrap="off" :aria-label="preview.mode === 'dump' ? '资源序列化数据' : '预览'"
       :value="text" />
     <pre v-if="preview.info" class="info">{{ preview.info }}</pre>
   </main>
@@ -196,7 +196,7 @@ onUnmounted(() => {
 
 <style>
 html, body, #app { height: 100%; margin: 0; }
-body { font-family: "Segoe UI", sans-serif; background: var(--studio-bg); color: var(--studio-text); }
+body { font-family: var(--studio-font); background: var(--studio-bg); color: var(--studio-text); }
 .preview { position: relative; height: 100%; overflow: auto; }
 .preview.image, .preview.background {
   display: grid;
@@ -232,7 +232,7 @@ body { font-family: "Segoe UI", sans-serif; background: var(--studio-bg); color:
 .viewport-action, .audio-controls button {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   padding: 5px 11px; border: 1px solid var(--studio-line); border-radius: 4px;
-  font: 500 13px/1.35 "Segoe UI", sans-serif; background: var(--studio-raised); color: var(--studio-text); cursor: pointer;
+  font: 500 13px/1.35 var(--studio-font); background: var(--studio-raised); color: var(--studio-text); cursor: pointer;
 }
 .viewport-action { margin-top: 15px; border-color: color-mix(in srgb, var(--studio-accent) 52%, var(--studio-line)); }
 .viewport-action:hover, .audio-controls button:hover { border-color: var(--studio-accent); }
@@ -249,7 +249,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--studio-acce
   outline-offset: -2px;
   background: var(--studio-bg);
   color: var(--studio-text);
-  font: 13px/1.45 Consolas, monospace;
+  font: 13px/1.45 var(--studio-mono);
 }
 .info {
   position: absolute;
@@ -261,7 +261,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--studio-acce
   white-space: pre-wrap;
   pointer-events: none;
   background: color-mix(in srgb, var(--studio-panel) 90%, transparent);
-  font: 12px/1.4 "Segoe UI", sans-serif;
+  font: 12px/1.4 var(--studio-font);
 }
 .sample { padding: 4px 8px; font-family: AssetPreview; }
 .sample p { margin: 0 0 .6em; line-height: normal; white-space: pre; }

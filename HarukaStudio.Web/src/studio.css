@@ -1,5 +1,13 @@
+@font-face {
+  font-family: "Dream Han Sans SC";
+  src: url("/fonts/DreamHanSansSC-W17.ttf") format("truetype");
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
+  --studio-font: "Dream Han Sans SC", system-ui, sans-serif;
+  --studio-mono: var(--studio-font);
   --studio-bg: #191b1f;
   --studio-panel: #25272c;
   --studio-raised: #303238;
@@ -14,3 +22,4 @@
   scrollbar-width: thin;
 }
 html, body { margin: 0; }
+body { font-family: var(--studio-font); }

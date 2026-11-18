@@ -15,18 +15,18 @@ interface Field {
 
 const fields = ref<Record<string, Field>>({})
 const groups = [
-  { title: 'Export', names: ['assetGroupOptions', 'restoreExtensionName', 'openAfterExport', 'minimalAssetMap',
+  { title: '导出', names: ['assetGroupOptions', 'restoreExtensionName', 'openAfterExport', 'minimalAssetMap',
     'converttexture', 'tobmp', 'topng', 'tojpg', 'totga', 'enableHDR', 'convertAudio', 'encrypted', 'key'] },
-  { title: 'Unity types', names: ['typesComboBox', 'canParseCheckBox', 'canExportCheckBox'] },
-  { title: 'UV mapping', names: ['uvsComboBox', 'uvTypesComboBox', 'uvEnabledCheckBox'] },
-  { title: 'Texture mapping', names: ['texNameComboBox', 'texTypeComboBox'] },
+  { title: 'Unity 资源类型', names: ['typesComboBox', 'canParseCheckBox', 'canExportCheckBox'] },
+  { title: 'UV 映射', names: ['uvsComboBox', 'uvTypesComboBox', 'uvEnabledCheckBox'] },
+  { title: '纹理映射', names: ['texNameComboBox', 'texTypeComboBox'] },
   { title: 'FBX', names: ['fbxFormat', 'fbxVersion', 'exportAllNodes', 'exportMaterials', 'exportSkins', 'exportAnimations',
     'exportBlendShape', 'collectAnimations', 'castToBone', 'eulerFilter', 'filterPrecision', 'boneSize', 'scaleFactor'] }
 ]
 const labels: Record<string, string> = {
-  assetGroupOptions: 'Group exported assets by', typesComboBox: 'Unity type', uvsComboBox: 'UV channel',
-  uvTypesComboBox: 'Mapping', texNameComboBox: 'Texture name', texTypeComboBox: 'Mapping', key: 'Key (hex)',
-  fbxFormat: 'FBX format', fbxVersion: 'FBX version', filterPrecision: 'Filter precision', boneSize: 'Bone size', scaleFactor: 'Scale factor'
+  assetGroupOptions: '导出分组方式', typesComboBox: 'Unity 资源类型', uvsComboBox: 'UV 通道',
+  uvTypesComboBox: '映射类型', texNameComboBox: '纹理名称', texTypeComboBox: '映射类型', key: '密钥（十六进制）',
+  fbxFormat: 'FBX 格式', fbxVersion: 'FBX 版本', filterPrecision: '滤波精度', boneSize: '骨骼尺寸', scaleFactor: '缩放系数'
 }
 const sections = computed(() => groups.map(group => ({
   title: group.title,
@@ -99,16 +99,16 @@ onUnmounted(() => {
               :step="field.step" @change="update(id, field, $event)">
           </template>
         </label>
-        <div v-if="group.title === 'Texture mapping'" class="actions">
-          <button type="button" @click="send('optionsAddTexture')">Add</button>
-          <button type="button" @click="send('optionsRemoveTexture')">Remove</button>
+        <div v-if="group.title === '纹理映射'" class="actions">
+          <button type="button" @click="send('optionsAddTexture')">添加</button>
+          <button type="button" @click="send('optionsRemoveTexture')">移除</button>
         </div>
       </fieldset>
     </div>
     <footer>
-      <button type="button" @click="send('optionsReset')">Reset</button>
-      <button type="submit">OK</button>
-      <button type="button" @click="send('optionsCancel')">Cancel</button>
+      <button type="button" @click="send('optionsReset')">恢复默认</button>
+      <button type="submit">确定</button>
+      <button type="button" @click="send('optionsCancel')">取消</button>
     </footer>
   </form>
 </template>
@@ -116,7 +116,7 @@ onUnmounted(() => {
 <style>
 * { box-sizing: border-box; }
 html, body, #app, form { height: 100%; margin: 0; }
-form { display: flex; flex-direction: column; background: var(--studio-bg); color: var(--studio-text); font: 13px/1.4 "Segoe UI", sans-serif; }
+form { display: flex; flex-direction: column; background: var(--studio-bg); color: var(--studio-text); font: 13px/1.4 var(--studio-font); }
 .settings { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; }
 fieldset { min-width: 0; margin: 0 0 12px; padding: 7px 12px 10px; border: 1px solid var(--studio-line); background: var(--studio-panel); }
 legend { padding: 0 5px; font-weight: 600; }

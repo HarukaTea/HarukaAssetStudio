@@ -1,0 +1,32 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/ACL/">
+    <Project Path="HarukaStudio.ACL/HarukaStudio.ACL.DB/HarukaStudio.ACL.DB.vcxproj" Id="1bb0b5c4-9a2e-4d3f-8c71-2e5a0d6f4a11" />
+    <Project Path="HarukaStudio.ACL/HarukaStudio.ACL.MHY/HarukaStudio.ACL.MHY.vcxproj" Id="4ee3e8f7-cd51-4062-bfa4-518d309c7d44" />
+  </Folder>
+  <Folder Name="/Libraries/">
+    <Project Path="HarukaStudio.FBXNative/HarukaStudio.FBXNative.vcxproj" Id="11ea25a3-ed68-40ee-a9d0-7fde3b583027">
+      <Build Project="false" />
+    </Project>
+    <Project Path="HarukaStudio.FBXWrapper/HarukaStudio.FBXWrapper.csproj" />
+    <Project Path="HarukaStudio.HLSLDecompiler/HarukaStudio.HLSLDecompiler.vcxproj" Id="258d0ad2-b762-41e3-a0c1-cf831d859da4" />
+    <Project Path="HarukaStudio.Ooz/HarukaStudio.Ooz.vcxproj" Id="b6748219-a0e7-46bb-ae38-5343961cb36a">
+      <Build Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/Misc/">
+    <Project Path="HarukaStudio.Patcher/HarukaStudio.Patcher.csproj" />
+    <Project Path="HarukaStudio.PInvoke/HarukaStudio.PInvoke.csproj" />
+  </Folder>
+  <Project Path="HarukaStudio.CLI/HarukaStudio.CLI.csproj" />
+  <Project Path="HarukaStudio.GUI/HarukaStudio.GUI.csproj" />
+  <Project Path="HarukaStudio.Utility/HarukaStudio.Utility.csproj" />
+  <Project Path="HarukaStudio/HarukaStudio.csproj" />
+  <Folder Name="/Tests/">
+    <Project Path="HarukaStudio.SmokeTests/HarukaStudio.SmokeTests.csproj" />
+  </Folder>
+</Solution>

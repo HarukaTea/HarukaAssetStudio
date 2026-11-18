@@ -1,17 +1,8 @@
-# Anime Studio - Genshin Impact fork
+# HarukaStudio
 
 A Windows resource browser and exporter for Genshin Impact, based on Anime Studio / AssetStudio.
 
-This fork retains these Genshin formats only:
-
-| CLI name | Format |
-| --- | --- |
-| `GI` | Live / release (default) |
-| `GI_Pack` | Pack |
-| `GI_CB1` | CBT 1 |
-| `GI_CB2` | CBT 2 |
-| `GI_CB3` | CBT 3 |
-| `GI_CB3Pre` | CBT 3 Pre |
+Only Genshin Impact Live (release) resources are supported. The CLI name is `GI`.
 
 ## Features
 
@@ -25,41 +16,42 @@ Other game adapters, UnityCN key management, and Star Rail / Zenless Zone Zero a
 
 ## Usage
 
-The GUI defaults to Genshin Live. Use **Options > Genshin Version** for Pack or a historical CBT format, then open a file or folder.
+The GUI always uses Genshin Live. Open a file or folder to browse its resources.
 
 The CLI defaults to `GI`; existing `--game GI` scripts remain valid:
 
 ```powershell
-AnimeStudio.CLI.exe <input> <output> --types Texture2D Sprite --export_type Convert
-AnimeStudio.CLI.exe <input> <output> --game GI_CB3
+HarukaStudio.CLI.exe <input> <output> --types Texture2D Sprite --export_type Convert
+HarukaStudio.CLI.exe <input> <output> --game GI
 ```
 
-Run `AnimeStudio.CLI.exe --help` for filters, grouping and map options.
+Run `HarukaStudio.CLI.exe --help` for filters, grouping and map options.
 
-Genshin game IDs remain 2-7 for compatibility with existing AssetMaps and GUI settings. Settings selecting a removed game fall back to Genshin Live. Removed resource-type preferences are ignored while preserving supported preferences. The Asset Browser rejects maps for other games.
+Genshin Live keeps ID 2 for existing Live AssetMaps and GUI settings. Settings for removed formats revert to Live. Non-Live maps and CLI format names are rejected rather than interpreted as Live.
 
 ## Building
 
-Install the .NET 9 and 10 SDKs. The GUI and CLI target Windows x64:
+Install the .NET 11 SDK to build. The GUI and CLI target Windows x64; to run the packaged apps, install the x64 .NET 11 Desktop Runtime. From the repository root:
 
 ```powershell
-dotnet build AnimeStudio.GUI -c Release -f net10.0-windows
-dotnet build AnimeStudio.CLI -c Release -f net10.0-windows
+dotnet build HarukaStudio.GUI -c Release
+dotnet build HarukaStudio.CLI -c Release
 ./build.ps1
 ```
 
-`build.ps1` packages both frameworks into `dist`. Prebuilt native libraries are included in `AnimeStudio.Libraries`, so normal GUI/CLI builds do not compile C++ projects.
+`build.ps1` creates the framework-dependent package in `dist/net11.0-windows`. Launch `HarukaStudio.GUI.exe` or `HarukaStudio.CLI.exe` from that directory and keep the adjacent `bin` folder intact. Release publishing excludes standalone `.pdb` debugging symbols; `Mono.Cecil.Pdb.dll` is an assembly, not a symbol file. Prebuilt native libraries are included in `HarukaStudio.Libraries`, so normal GUI/CLI builds do not compile C++ projects.
 
-Rebuilding native code requires the Visual Studio C++ v143 toolset and a Windows SDK. Rebuilding `AnimeStudio.FBXNative` additionally requires Autodesk FBX SDK 2020.3.7. Genshin animation decoding uses `AnimeStudio.ACL.MHY` and `AnimeStudio.ACL.DB`.
+The supported command-line build uses the standalone .NET 11 SDK; Visual Studio is not required for packaging.
+
+Rebuilding native code requires the Visual Studio C++ v143 toolset and a Windows SDK. Rebuilding `HarukaStudio.FBXNative` additionally requires Autodesk FBX SDK 2020.3.7. Genshin animation decoding uses `HarukaStudio.ACL.MHY` and `HarukaStudio.ACL.DB`.
 
 ## Validation
 
 ```powershell
-dotnet run --project AnimeStudio.SmokeTests -c Release -f net10.0-windows
-dotnet run --project AnimeStudio.SmokeTests -c Release -f net9.0-windows
+dotnet run --project HarukaStudio.SmokeTests -c Release
 ```
 
-The smoke tests exercise legacy map IDs, rejection of removed formats, settings migration, uncompressed UnityFS extraction for each retained format, command-line defaults and native animation library initialization. Actual encrypted game files and animation exports still need verification with matching Genshin resource samples.
+The smoke tests exercise legacy map IDs, rejection of removed formats, settings migration, uncompressed UnityFS extraction for Live, command-line defaults and native animation library initialization. Actual encrypted game files and animation exports still need verification with matching Genshin resource samples.
 
 ---
 

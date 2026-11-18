@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+	<TargetFramework>net11.0-windows</TargetFramework>
+	<ApplicationIcon>Resources\as.ico</ApplicationIcon>
+	<Copyright>Copyright © Escartem 2024-2026; Copyright © Razmoth 2022-2024; Copyright © Perfare 2018-2022</Copyright>
+	<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.CommandLine" Version="2.0.9" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="10.0.9" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<ProjectReference Include="..\HarukaStudio.Utility\HarukaStudio.Utility.csproj" />
+    <ProjectReference Include="..\HarukaStudio\HarukaStudio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+		<ContentWithTargetPath Include="..\LICENSE">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<TargetPath>LICENSE</TargetPath>
+		</ContentWithTargetPath>
+	</ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Settings.cs">
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+      <AutoGen>True</AutoGen>
+    </Compile>
+  </ItemGroup>
+
+</Project>

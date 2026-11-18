@@ -1,5 +1,5 @@
 dist/*
-/AnimeStudio.GUI.exe
+/HarukaStudio.GUI.exe
 saved_transformation_options.xml
 
 ## Ignore Visual Studio temporary files, build results, and

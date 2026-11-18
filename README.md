@@ -1,26 +1,26 @@
 # HarukaStudio
 
-HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows《原神》资源浏览与导出工具。
+HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资源浏览与导出工具。
 
-项目在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护，支持《原神》正式服（Live）资源。命令行中的格式名为 `GI`。
+项目在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护，支持原神正式服（Live）资源。命令行中的格式名为 `GI`。
 
 面向使用者的改动见[更新日志](Changelog.md)，验证结果和待办事项见[项目进度](PROGRESS.md)，维护方式见[仓库约定](AGENTS.md)。
 
 ## 功能
 
-- 加载 Unity 资源包、《原神》加密容器和分片资源。
+- 加载 Unity 资源包、原神加密容器和分片资源。
 - 浏览和筛选资源，预览纹理、模型、音频和文本。
 - 导出纹理、网格、带动画的 FBX 模型、音频、着色器和结构化数据。
-- 生成 CAB 依赖映射和资源映射（AssetMap），用 AssetIndex 还原《原神》资源路径，并比较不同版本的资源。
+- 生成 CAB 依赖映射和资源映射（AssetMap），用 AssetIndex 还原原神资源路径，并比较不同版本的资源。
 - 在图形界面中交互式导出，或通过命令行批量导出。
 
-项目已移除其他游戏的适配、UnityCN 密钥管理以及《崩坏：星穹铁道》和《绝区零》的动画库。《原神》仍使用共用的 Unity 读取器和编解码器，因此继续保留这些组件。
+项目已移除其他游戏的适配、UnityCN 密钥管理以及《崩坏：星穹铁道》和《绝区零》的动画库。原神仍使用共用的 Unity 读取器和编解码器，因此继续保留这些组件。
 
 ## 使用方法
 
 在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时，并将启动程序与 `bin` 文件夹放在同一目录下。运行 `HarukaStudio.GUI.exe`，选择文件或文件夹即可浏览资源。双击 `HarukaStudio.GUI-Web.exe` 可单独测试 Web 界面。
 
-启用「显示控制台」时，原生 GUI 会用随包的 WezTerm 显示加载和导出日志，日志级别以颜色区分。关闭 WezTerm 日志窗口后，GUI 仍可继续使用。
+启用原生 GUI 的控制台选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示彩色加载和导出日志。手动关闭日志窗口会让主 GUI 正常退出。
 
 批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 
@@ -33,9 +33,9 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows《原神�
 
 ### CLI 便携包
 
-将 `HarukaStudio.CLI-win-x64.zip` 完整解压后，双击 `HarukaStudio.Terminal.cmd`。包内自带 .NET 11、WezTerm 和 Clink。窗口会显示帮助，随后可以输入导出命令。批量脚本也可以直接调用 `HarukaStudio.CLI.exe`。
+将 `HarukaStudio.CLI-win-x64.zip` 完整解压后，双击 `HarukaStudio.Terminal.cmd`。包内自带 .NET 11、Alacritty 和 Clink。窗口会显示帮助，随后可输入导出命令。批量脚本也可以直接调用 `HarukaStudio.CLI.exe`。
 
-编辑包内的 `HarukaStudio.WezTerm.lua` 可调整终端外观，也可以用 `WEZTERM_CONFIG_FILE` 指向自己的配置。Clink 的默认用户目录是 `%LOCALAPPDATA%\HarukaStudio\Clink`。常规发行包中的终端入口也支持调用本机已安装的工具。
+编辑包内的 `HarukaStudio.Alacritty.toml` 可调整终端外观，或者用 `HARUKA_ALACRITTY_CONFIG` 指向自己的 Alacritty 配置。缺少 JetBrainsMono Nerd Font 时，可安装 `terminal/fonts` 中附带的字体。Clink 的默认用户目录是 `%LOCALAPPDATA%\HarukaStudio\Clink`。
 
 在交互式终端中，帮助标题和日志级别会以颜色区分。设置 `NO_COLOR` 可关闭颜色，重定向输出也会自动使用纯文本。
 
@@ -57,11 +57,11 @@ dotnet build HarukaStudio.CLI -c Release
 .\build.ps1
 ```
 
-脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，将依赖 .NET 运行时的发行包输出到 `dist/net11.0-windows`。
+脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，生成依赖 .NET 运行时的发行目录 `dist/net11.0-windows` 和分发 ZIP `dist/net11.0-windows.zip`。ZIP 包含完整的 x64 发行文件和 `sources/` 下的 Clink 源码归档。
 
 要制作可直接分发的 CLI 便携包，运行 `.\build-cli.ps1`。脚本会验证官方终端组件的校验值，并生成 `dist/HarukaStudio.CLI-win-x64.zip`。
 
-重新编译原生代码需要 Visual Studio C++ v143 工具集和 Windows SDK。重新编译 `HarukaStudio.FBXNative` 还需要 Autodesk FBX SDK 2020.3.7。《原神》的动画解码使用 `HarukaStudio.ACL.MHY` 和 `HarukaStudio.ACL.DB`。
+重新编译原生代码需要 Visual Studio C++ v143 工具集和 Windows SDK。重新编译 `HarukaStudio.FBXNative` 还需要 Autodesk FBX SDK 2020.3.7。原神的动画解码使用 `HarukaStudio.ACL.MHY` 和 `HarukaStudio.ACL.DB`。
 
 ### 开发 WebView 界面
 
@@ -86,7 +86,7 @@ dotnet run --project HarukaStudio.GUI-Web -- --web-dev
 dotnet run --project HarukaStudio.SmokeTests -c Release
 ```
 
-冒烟测试覆盖旧版映射 ID、已移除格式的拒绝处理、设置迁移、正式服未压缩 UnityFS 资源提取、命令行默认值以及原生动画库初始化。加密游戏文件的读取和动画导出仍需使用对应版本的《原神》资源样本验证。
+冒烟测试覆盖旧版映射 ID、已移除格式的拒绝处理、设置迁移、正式服未压缩 UnityFS 资源提取、命令行默认值以及原生动画库初始化。加密游戏文件的读取和动画导出仍需使用对应版本的原神资源样本验证。
 
 ---
 

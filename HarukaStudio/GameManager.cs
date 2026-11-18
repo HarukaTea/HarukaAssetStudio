@@ -9,7 +9,7 @@ namespace HarukaStudio
 
         public static Game GetGameByType(GameType gameType) => gameType.IsGI() ? Live : null;
         public static Game GetGame(GameType gameType) => GetGameByType(gameType);
-        public static Game GetGame(int index) => GetGame((GameType)index) ?? throw new ArgumentException("仅支持原神正式服资源。", nameof(index));
+        public static Game GetGame(int index) => GetGame((GameType)index) ?? throw new ArgumentException("Only Genshin Impact Live assets are supported.", nameof(index));
         public static Game GetGame(string name) => name == nameof(GameType.GI) ? Live : null;
         public static int GetGameIndex(Game game) => (int)game.Type;
         public static string[] GetGameNames() => [nameof(GameType.GI)];
@@ -25,7 +25,7 @@ namespace HarukaStudio
         public Game(GameType type, string displayName)
         {
             if (!type.IsGI())
-                throw new ArgumentOutOfRangeException(nameof(type), "仅支持原神资源。");
+                throw new ArgumentOutOfRangeException(nameof(type), "Only Genshin Impact assets are supported.");
             Name = type.ToString();
             Type = type;
             DisplayName = displayName;

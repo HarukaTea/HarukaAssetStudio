@@ -19,11 +19,11 @@ namespace HarukaStudio
             }
             if (!baseStream.CanRead || !baseStream.CanSeek)
             {
-                throw new ArgumentException("基础数据流必须支持读取和定位。", nameof(baseStream));
+                throw new ArgumentException("Base stream must be readable and seekable.", nameof(baseStream));
             }
             if (start < 0 || length < 0 || start > baseStream.Length || length > baseStream.Length - start)
             {
-                throw new ArgumentOutOfRangeException(nameof(start), "限定数据流的范围超出基础数据流。");
+                throw new ArgumentOutOfRangeException(nameof(start), "Bounded stream range is outside the base stream.");
             }
 
             this.baseStream = baseStream;
@@ -54,7 +54,7 @@ namespace HarukaStudio
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (offset > buffer.Length || count > buffer.Length - offset)
             {
-                throw new ArgumentException("偏移量与数据长度超出缓冲区范围。");
+                throw new ArgumentException("Offset and count exceed buffer length.");
             }
 
             if (position >= length)
@@ -95,7 +95,7 @@ namespace HarukaStudio
 
             if (target < 0 || target > length)
             {
-                throw new IOException("无法定位到限定数据流范围之外。");
+                throw new IOException("Unable to seek outside the bounded stream range.");
             }
 
             position = target;

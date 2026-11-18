@@ -1,0 +1,64 @@
+# Appearance adapted from the supplied WezTerm configuration.
+# See terminal/alacritty/THEME-LICENSE.
+
+[window]
+dimensions = { columns = 200, lines = 50 }
+padding = { x = 0, y = 9 }
+
+[font]
+size = 9.75
+normal = { family = "JetBrainsMono Nerd Font", style = "Medium" }
+
+[scrolling]
+history = 20000
+
+[cursor]
+style = { shape = "Block", blinking = "On" }
+blink_interval = 650
+
+[colors.primary]
+background = "#1f1f28"
+foreground = "#cdd6f4"
+
+[colors.cursor]
+text = "#11111b"
+cursor = "#f5e0dc"
+
+[colors.selection]
+text = "#cdd6f4"
+background = "#585b70"
+
+[colors.normal]
+black = "#0c0c0c"
+red = "#c50f1f"
+green = "#13a10e"
+yellow = "#c19c00"
+blue = "#0037da"
+magenta = "#881798"
+cyan = "#3a96dd"
+white = "#cccccc"
+
+[colors.bright]
+black = "#767676"
+red = "#e74856"
+green = "#16c60c"
+yellow = "#f9f1a5"
+blue = "#3b78ff"
+magenta = "#b4009e"
+cyan = "#61d6d6"
+white = "#f2f2f2"
+
+[[colors.indexed_colors]]
+index = 16
+color = "#fab387"
+
+[[colors.indexed_colors]]
+index = 17
+color = "#f5e0dc"
+
+[keyboard]
+bindings = [
+  { key = "F1", action = "ToggleViMode" },
+  { key = "F11", action = "ToggleFullscreen" },
+  { key = "F", mods = "Alt", action = "SearchForward" },
+]

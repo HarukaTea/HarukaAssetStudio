@@ -223,10 +223,10 @@ namespace HarukaStudio.GUI
             var sb = new StringBuilder();
             foreach (var type in types)
             {
-                sb.Append($"{UiText.AssetType(type.Key)}：解析 {(type.Value.Item1 ? '\x2713' : '\x2717')}，导出 {(type.Value.Item2 ? '\x2713' : '\x2717')}\n");
+                sb.Append($"{UiText.AssetType(type.Key)}: Parse {(type.Value.Item1 ? '\x2713' : '\x2717')}, Export {(type.Value.Item2 ? '\x2713' : '\x2717')}\n");
             }
 
-            toolTip.ToolTipTitle = "资源类型设置：";
+            toolTip.ToolTipTitle = "Type options status:";
             toolTip.SetToolTip(typesComboBox, sb.ToString());
         }
 
@@ -238,7 +238,7 @@ namespace HarukaStudio.GUI
                 sb.Append($"{uv.Key}: {uvTypesComboBox.Items[uv.Value.Item2]}, {(uv.Value.Item1 ? '\x2713' : '\x2717')}\n");
             }
 
-            toolTip.ToolTipTitle = "UV 映射设置：";
+            toolTip.ToolTipTitle = "UVs options status:";
             toolTip.SetToolTip(uvsComboBox, sb.ToString());
         }
 
@@ -250,14 +250,14 @@ namespace HarukaStudio.GUI
                 sb.Append($"{tex.Key}: {texTypeComboBox.Items[tex.Value]}\n");
             }
 
-            toolTip.ToolTipTitle = "贴图映射设置：";
+            toolTip.ToolTipTitle = "Texture options status:";
             toolTip.SetToolTip(texTypeComboBox, sb.ToString());
         }
 
         private void Key_MouseHover(object sender, EventArgs e)
         {
-            toolTip.ToolTipTitle = "数值";
-            toolTip.SetToolTip(key, "十六进制密钥");
+            toolTip.ToolTipTitle = "Value";
+            toolTip.SetToolTip(key, "Key in Hex");
         }
 
         private void Reset_Click(object sender, EventArgs e)

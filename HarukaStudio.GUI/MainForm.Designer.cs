@@ -228,20 +228,20 @@ namespace HarukaStudio.GUI
             fileToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { loadFileToolStripMenuItem, loadFolderToolStripMenuItem, toolStripMenuItem1, extractFileToolStripMenuItem, extractFolderToolStripMenuItem, toolStripSeparator6, resetToolStripMenuItem, abortStripMenuItem, toolStripSeparator4, exitToolStripMenuItem });
             fileToolStripMenuItem.Name = "fileToolStripMenuItem";
             fileToolStripMenuItem.Size = new System.Drawing.Size(71, 38);
-            fileToolStripMenuItem.Text = "文件";
+            fileToolStripMenuItem.Text = "File";
             // 
             // loadFileToolStripMenuItem
             // 
             loadFileToolStripMenuItem.Name = "loadFileToolStripMenuItem";
             loadFileToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            loadFileToolStripMenuItem.Text = "加载文件";
+            loadFileToolStripMenuItem.Text = "Load file";
             loadFileToolStripMenuItem.Click += loadFile_Click;
             // 
             // loadFolderToolStripMenuItem
             // 
             loadFolderToolStripMenuItem.Name = "loadFolderToolStripMenuItem";
             loadFolderToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            loadFolderToolStripMenuItem.Text = "加载文件夹";
+            loadFolderToolStripMenuItem.Text = "Load folder";
             loadFolderToolStripMenuItem.Click += loadFolder_Click;
             // 
             // toolStripMenuItem1
@@ -253,14 +253,14 @@ namespace HarukaStudio.GUI
             // 
             extractFileToolStripMenuItem.Name = "extractFileToolStripMenuItem";
             extractFileToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            extractFileToolStripMenuItem.Text = "解包文件";
+            extractFileToolStripMenuItem.Text = "Extract file";
             extractFileToolStripMenuItem.Click += extractFileToolStripMenuItem_Click;
             // 
             // extractFolderToolStripMenuItem
             // 
             extractFolderToolStripMenuItem.Name = "extractFolderToolStripMenuItem";
             extractFolderToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            extractFolderToolStripMenuItem.Text = "解包文件夹";
+            extractFolderToolStripMenuItem.Text = "Extract folder";
             extractFolderToolStripMenuItem.Click += extractFolderToolStripMenuItem_Click;
             // 
             // toolStripSeparator6
@@ -272,14 +272,14 @@ namespace HarukaStudio.GUI
             // 
             resetToolStripMenuItem.Name = "resetToolStripMenuItem";
             resetToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            resetToolStripMenuItem.Text = "重置";
+            resetToolStripMenuItem.Text = "Reset";
             resetToolStripMenuItem.Click += resetToolStripMenuItem_Click;
             // 
             // abortStripMenuItem
             // 
             abortStripMenuItem.Name = "abortStripMenuItem";
             abortStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            abortStripMenuItem.Text = "中止";
+            abortStripMenuItem.Text = "Abort";
             abortStripMenuItem.Click += abortStripMenuItem_Click;
             // 
             // toolStripSeparator4
@@ -291,7 +291,7 @@ namespace HarukaStudio.GUI
             // 
             exitToolStripMenuItem.Name = "exitToolStripMenuItem";
             exitToolStripMenuItem.Size = new System.Drawing.Size(287, 44);
-            exitToolStripMenuItem.Text = "退出";
+            exitToolStripMenuItem.Text = "Exit";
             exitToolStripMenuItem.Click += exitToolStripMenuItem_Click;
             // 
             // optionsToolStripMenuItem
@@ -299,21 +299,21 @@ namespace HarukaStudio.GUI
             optionsToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { gameToolStripMenuItem, toolStripMenuItem14, toolStripSeparator13, assetLoadingToolStripMenuItem, enableResolveDependencies, allowDuplicates, useBundleContainerNameToolStripMenuItem, skipContainer, toolStripSeparator12, generalToolStripMenuItem1, showExpOpt, appThemeToolStripMenuItem, toolStripSeparator1, miscToolStripMenuItem1, toolStripMenuItem21, debugToolStripMenuItem });
             optionsToolStripMenuItem.Name = "optionsToolStripMenuItem";
             optionsToolStripMenuItem.Size = new System.Drawing.Size(118, 38);
-            optionsToolStripMenuItem.Text = "选项";
+            optionsToolStripMenuItem.Text = "Options";
             // 
             // gameToolStripMenuItem
             // 
             gameToolStripMenuItem.Enabled = false;
             gameToolStripMenuItem.Name = "gameToolStripMenuItem";
             gameToolStripMenuItem.Size = new System.Drawing.Size(442, 44);
-            gameToolStripMenuItem.Text = "原神正式服（Live）";
+            gameToolStripMenuItem.Text = "Game";
             // 
             // toolStripMenuItem14
             // 
             toolStripMenuItem14.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { specifyUnityVersion });
             toolStripMenuItem14.Name = "toolStripMenuItem14";
             toolStripMenuItem14.Size = new System.Drawing.Size(442, 44);
-            toolStripMenuItem14.Text = "指定 Unity 版本";
+            toolStripMenuItem14.Text = "Specify Unity version";
             // 
             // specifyUnityVersion
             // 
@@ -333,7 +333,7 @@ namespace HarukaStudio.GUI
             assetLoadingToolStripMenuItem.Enabled = false;
             assetLoadingToolStripMenuItem.Name = "assetLoadingToolStripMenuItem";
             assetLoadingToolStripMenuItem.Size = new System.Drawing.Size(442, 44);
-            assetLoadingToolStripMenuItem.Text = "资源加载";
+            assetLoadingToolStripMenuItem.Text = "Asset loading";
             // 
             // enableResolveDependencies
             // 
@@ -342,8 +342,8 @@ namespace HarukaStudio.GUI
             enableResolveDependencies.CheckState = System.Windows.Forms.CheckState.Checked;
             enableResolveDependencies.Name = "enableResolveDependencies";
             enableResolveDependencies.Size = new System.Drawing.Size(442, 44);
-            enableResolveDependencies.Text = "加载依赖资源";
-            enableResolveDependencies.ToolTipText = "控制资源加载方式。\r\n关闭后仅加载所选文件，不加载其依赖资源。";
+            enableResolveDependencies.Text = "Resolve dependencies";
+            enableResolveDependencies.ToolTipText = "Toggle the behaviour of loading assets.\r\nDisable to load file(s) without its dependencies.";
             enableResolveDependencies.CheckedChanged += enableResolveDependencies_CheckedChanged;
             // 
             // allowDuplicates
@@ -351,8 +351,8 @@ namespace HarukaStudio.GUI
             allowDuplicates.CheckOnClick = true;
             allowDuplicates.Name = "allowDuplicates";
             allowDuplicates.Size = new System.Drawing.Size(442, 44);
-            allowDuplicates.Text = "允许重名资源";
-            allowDuplicates.ToolTipText = "控制资源导出方式。\r\n开启后允许导出名称重复的资源。";
+            allowDuplicates.Text = "Allow duplicates";
+            allowDuplicates.ToolTipText = "Toggle the behaviour of exporting assets.\r\nEnable to allow assets with duplicate names to be exported.";
             allowDuplicates.CheckedChanged += allowDuplicates_CheckedChanged;
             // 
             // useBundleContainerNameToolStripMenuItem
@@ -360,7 +360,7 @@ namespace HarukaStudio.GUI
             useBundleContainerNameToolStripMenuItem.CheckOnClick = true;
             useBundleContainerNameToolStripMenuItem.Name = "useBundleContainerNameToolStripMenuItem";
             useBundleContainerNameToolStripMenuItem.Size = new System.Drawing.Size(442, 44);
-            useBundleContainerNameToolStripMenuItem.Text = "使用资源包的容器名称";
+            useBundleContainerNameToolStripMenuItem.Text = "Use bundle container name";
             useBundleContainerNameToolStripMenuItem.CheckedChanged += UseBundleContainerNameToolStripMenuItem_CheckedChanged;
             // 
             // skipContainer
@@ -368,8 +368,8 @@ namespace HarukaStudio.GUI
             skipContainer.CheckOnClick = true;
             skipContainer.Name = "skipContainer";
             skipContainer.Size = new System.Drawing.Size(442, 44);
-            skipContainer.Text = "跳过容器路径恢复";
-            skipContainer.ToolTipText = "跳过恢复容器路径的步骤。\n处理大量文件时可加快加载速度。";
+            skipContainer.Text = "Skip container recovery";
+            skipContainer.ToolTipText = "Skips the container recovery step.\nImproves loading when dealing with a large number of files.";
             skipContainer.CheckedChanged += skipContainer_CheckedChanged;
             // 
             // toolStripSeparator12
@@ -382,13 +382,13 @@ namespace HarukaStudio.GUI
             generalToolStripMenuItem1.Enabled = false;
             generalToolStripMenuItem1.Name = "generalToolStripMenuItem1";
             generalToolStripMenuItem1.Size = new System.Drawing.Size(442, 44);
-            generalToolStripMenuItem1.Text = "常规";
+            generalToolStripMenuItem1.Text = "General";
             // 
             // showExpOpt
             // 
             showExpOpt.Name = "showExpOpt";
             showExpOpt.Size = new System.Drawing.Size(442, 44);
-            showExpOpt.Text = "导出设置";
+            showExpOpt.Text = "Export options";
             showExpOpt.Click += showExpOpt_Click;
             // 
             // appThemeToolStripMenuItem
@@ -396,12 +396,12 @@ namespace HarukaStudio.GUI
             appThemeToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { specifyTheme });
             appThemeToolStripMenuItem.Name = "appThemeToolStripMenuItem";
             appThemeToolStripMenuItem.Size = new System.Drawing.Size(442, 44);
-            appThemeToolStripMenuItem.Text = "界面主题";
+            appThemeToolStripMenuItem.Text = "App Theme";
             // 
             // specifyTheme
             // 
             specifyTheme.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            specifyTheme.Items.AddRange(new object[] { "跟随系统", "深色", "浅色" });
+            specifyTheme.Items.AddRange(new object[] { "System", "Dark", "Light" });
             specifyTheme.Name = "specifyTheme";
             specifyTheme.Size = new System.Drawing.Size(121, 40);
             specifyTheme.SelectedIndexChanged += specifyTheme_SelectedIndexChanged;
@@ -416,22 +416,22 @@ namespace HarukaStudio.GUI
             miscToolStripMenuItem1.Enabled = false;
             miscToolStripMenuItem1.Name = "miscToolStripMenuItem1";
             miscToolStripMenuItem1.Size = new System.Drawing.Size(442, 44);
-            miscToolStripMenuItem1.Text = "其他";
+            miscToolStripMenuItem1.Text = "Misc.";
             // 
             // toolStripMenuItem21
             // 
             toolStripMenuItem21.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { displayAll, enablePreview, enableModelPreview, modelsOnly, displayInfo });
             toolStripMenuItem21.Name = "toolStripMenuItem21";
             toolStripMenuItem21.Size = new System.Drawing.Size(442, 44);
-            toolStripMenuItem21.Text = "高级";
+            toolStripMenuItem21.Text = "Advanced";
             // 
             // displayAll
             // 
             displayAll.CheckOnClick = true;
             displayAll.Name = "displayAll";
             displayAll.Size = new System.Drawing.Size(416, 44);
-            displayAll.Text = "显示隐藏资源";
-            displayAll.ToolTipText = "显示所有类型的资源。无法转换的资源仍可导出为原始数据。";
+            displayAll.Text = "Show hidden assets";
+            displayAll.ToolTipText = "Check this option will display all types assets. Not extractable assets can export the RAW file.";
             displayAll.CheckedChanged += displayAll_CheckedChanged;
             // 
             // enablePreview
@@ -441,15 +441,15 @@ namespace HarukaStudio.GUI
             enablePreview.CheckState = System.Windows.Forms.CheckState.Checked;
             enablePreview.Name = "enablePreview";
             enablePreview.Size = new System.Drawing.Size(416, 44);
-            enablePreview.Text = "启用资源预览";
-            enablePreview.ToolTipText = "加载并预览图像、音频、文本等资源。\r\n遇到性能或兼容性问题时可关闭预览。";
+            enablePreview.Text = "Preview enabled";
+            enablePreview.ToolTipText = "Toggle the loading and preview of readable assets, such as images, sounds, text, etc.\r\nDisable preview if you have performance or compatibility issues.";
             // 
             // enableModelPreview
             // 
             enableModelPreview.CheckOnClick = true;
             enableModelPreview.Name = "enableModelPreview";
             enableModelPreview.Size = new System.Drawing.Size(416, 44);
-            enableModelPreview.Text = "启用模型预览";
+            enableModelPreview.Text = "Model preview enabled";
             enableModelPreview.CheckedChanged += enableModelPreview_CheckedChanged;
             // 
             // modelsOnly
@@ -457,7 +457,7 @@ namespace HarukaStudio.GUI
             modelsOnly.CheckOnClick = true;
             modelsOnly.Name = "modelsOnly";
             modelsOnly.Size = new System.Drawing.Size(416, 44);
-            modelsOnly.Text = "仅显示模型";
+            modelsOnly.Text = "Filter models only";
             // 
             // displayInfo
             // 
@@ -466,15 +466,15 @@ namespace HarukaStudio.GUI
             displayInfo.CheckState = System.Windows.Forms.CheckState.Checked;
             displayInfo.Name = "displayInfo";
             displayInfo.Size = new System.Drawing.Size(416, 44);
-            displayInfo.Text = "显示资源信息";
-            displayInfo.ToolTipText = "显示资源信息浮层，包括图像尺寸、格式、音频比特率等。";
+            displayInfo.Text = "Display asset information";
+            displayInfo.ToolTipText = "Toggle the overlay that shows information about each asset, eg. image size, format, audio bitrate, etc.";
             // 
             // debugToolStripMenuItem
             // 
             debugToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { toolStripMenuItem15, exportClassStructuresMenuItem, enableConsole, clearConsoleToolStripMenuItem, enableFileLogging, loggedEventsMenuItem });
             debugToolStripMenuItem.Name = "debugToolStripMenuItem";
             debugToolStripMenuItem.Size = new System.Drawing.Size(442, 44);
-            debugToolStripMenuItem.Text = "调试";
+            debugToolStripMenuItem.Text = "Debug";
             // 
             // toolStripMenuItem15
             // 
@@ -483,14 +483,14 @@ namespace HarukaStudio.GUI
             toolStripMenuItem15.CheckState = System.Windows.Forms.CheckState.Checked;
             toolStripMenuItem15.Name = "toolStripMenuItem15";
             toolStripMenuItem15.Size = new System.Drawing.Size(381, 44);
-            toolStripMenuItem15.Text = "显示错误信息";
+            toolStripMenuItem15.Text = "Show error messages";
             toolStripMenuItem15.Click += toolStripMenuItem15_Click;
             // 
             // exportClassStructuresMenuItem
             // 
             exportClassStructuresMenuItem.Name = "exportClassStructuresMenuItem";
             exportClassStructuresMenuItem.Size = new System.Drawing.Size(381, 44);
-            exportClassStructuresMenuItem.Text = "导出类型结构";
+            exportClassStructuresMenuItem.Text = "Export class structures";
             exportClassStructuresMenuItem.Click += exportClassStructuresMenuItem_Click;
             // 
             // enableConsole
@@ -500,14 +500,14 @@ namespace HarukaStudio.GUI
             enableConsole.CheckState = System.Windows.Forms.CheckState.Checked;
             enableConsole.Name = "enableConsole";
             enableConsole.Size = new System.Drawing.Size(381, 44);
-            enableConsole.Text = "显示控制台";
+            enableConsole.Text = "Enable Console";
             enableConsole.CheckedChanged += enableConsole_CheckedChanged;
             // 
             // clearConsoleToolStripMenuItem
             // 
             clearConsoleToolStripMenuItem.Name = "clearConsoleToolStripMenuItem";
             clearConsoleToolStripMenuItem.Size = new System.Drawing.Size(381, 44);
-            clearConsoleToolStripMenuItem.Text = "清空控制台";
+            clearConsoleToolStripMenuItem.Text = "Clear Console";
             clearConsoleToolStripMenuItem.Click += clearConsoleToolStripMenuItem_Click;
             // 
             // enableFileLogging
@@ -517,14 +517,14 @@ namespace HarukaStudio.GUI
             enableFileLogging.CheckState = System.Windows.Forms.CheckState.Checked;
             enableFileLogging.Name = "enableFileLogging";
             enableFileLogging.Size = new System.Drawing.Size(381, 44);
-            enableFileLogging.Text = "记录日志文件";
+            enableFileLogging.Text = "Enable file logging";
             enableFileLogging.CheckedChanged += enableFileLogging_CheckedChanged;
             // 
             // loggedEventsMenuItem
             // 
             loggedEventsMenuItem.Name = "loggedEventsMenuItem";
             loggedEventsMenuItem.Size = new System.Drawing.Size(381, 44);
-            loggedEventsMenuItem.Text = "日志级别";
+            loggedEventsMenuItem.Text = "Logged events";
             loggedEventsMenuItem.DropDownClosed += loggedEventsMenuItem_DropDownClosed;
             // 
             // exportToolStripMenuItem
@@ -532,34 +532,34 @@ namespace HarukaStudio.GUI
             exportToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { generalToolStripMenuItem, exportAllAssetsMenuItem, exportSelectedAssetsMenuItem, exportFilteredAssetsMenuItem, toolStripSeparator3, formatSpecificToolStripMenuItem, toolStripMenuItem2, toolStripMenuItem3, toolStripMenuItem16, toolStripSeparator2, assetsStructureToolStripMenuItem, toolStripMenuItem10, sceneHierarchy, toolStripSeparator7, toolStripMenuItem30, modelsIncludeAnimationClips, toolStripMenuItem29, modelsMerge, modelsObjectsExportAll, modelsObjectsExportSelected, toolStripMenuItem28, modelsNodesExportSelected });
             exportToolStripMenuItem.Name = "exportToolStripMenuItem";
             exportToolStripMenuItem.Size = new System.Drawing.Size(101, 38);
-            exportToolStripMenuItem.Text = "导出";
+            exportToolStripMenuItem.Text = "Export";
             // 
             // generalToolStripMenuItem
             // 
             generalToolStripMenuItem.Enabled = false;
             generalToolStripMenuItem.Name = "generalToolStripMenuItem";
             generalToolStripMenuItem.Size = new System.Drawing.Size(400, 44);
-            generalToolStripMenuItem.Text = "常规";
+            generalToolStripMenuItem.Text = "General";
             // 
             // exportAllAssetsMenuItem
             // 
             exportAllAssetsMenuItem.Name = "exportAllAssetsMenuItem";
             exportAllAssetsMenuItem.Size = new System.Drawing.Size(400, 44);
-            exportAllAssetsMenuItem.Text = "全部资源";
+            exportAllAssetsMenuItem.Text = "All assets";
             exportAllAssetsMenuItem.Click += exportAllAssetsMenuItem_Click;
             // 
             // exportSelectedAssetsMenuItem
             // 
             exportSelectedAssetsMenuItem.Name = "exportSelectedAssetsMenuItem";
             exportSelectedAssetsMenuItem.Size = new System.Drawing.Size(400, 44);
-            exportSelectedAssetsMenuItem.Text = "选中资源";
+            exportSelectedAssetsMenuItem.Text = "Selected assets";
             exportSelectedAssetsMenuItem.Click += exportSelectedAssetsMenuItem_Click;
             // 
             // exportFilteredAssetsMenuItem
             // 
             exportFilteredAssetsMenuItem.Name = "exportFilteredAssetsMenuItem";
             exportFilteredAssetsMenuItem.Size = new System.Drawing.Size(400, 44);
-            exportFilteredAssetsMenuItem.Text = "筛选结果";
+            exportFilteredAssetsMenuItem.Text = "Filtered assets";
             exportFilteredAssetsMenuItem.Click += exportFilteredAssetsMenuItem_Click;
             // 
             // toolStripSeparator3
@@ -572,34 +572,34 @@ namespace HarukaStudio.GUI
             formatSpecificToolStripMenuItem.Enabled = false;
             formatSpecificToolStripMenuItem.Name = "formatSpecificToolStripMenuItem";
             formatSpecificToolStripMenuItem.Size = new System.Drawing.Size(400, 44);
-            formatSpecificToolStripMenuItem.Text = "指定导出格式";
+            formatSpecificToolStripMenuItem.Text = "Format specific";
             // 
             // toolStripMenuItem2
             // 
             toolStripMenuItem2.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { toolStripMenuItem4, toolStripMenuItem5, toolStripMenuItem6 });
             toolStripMenuItem2.Name = "toolStripMenuItem2";
             toolStripMenuItem2.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem2.Text = "原始数据";
+            toolStripMenuItem2.Text = "Raw";
             // 
             // toolStripMenuItem4
             // 
             toolStripMenuItem4.Name = "toolStripMenuItem4";
             toolStripMenuItem4.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem4.Text = "全部资源";
+            toolStripMenuItem4.Text = "All assets";
             toolStripMenuItem4.Click += toolStripMenuItem4_Click;
             // 
             // toolStripMenuItem5
             // 
             toolStripMenuItem5.Name = "toolStripMenuItem5";
             toolStripMenuItem5.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem5.Text = "选中资源";
+            toolStripMenuItem5.Text = "Selected assets";
             toolStripMenuItem5.Click += toolStripMenuItem5_Click;
             // 
             // toolStripMenuItem6
             // 
             toolStripMenuItem6.Name = "toolStripMenuItem6";
             toolStripMenuItem6.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem6.Text = "筛选结果";
+            toolStripMenuItem6.Text = "Filtered assets";
             toolStripMenuItem6.Click += toolStripMenuItem6_Click;
             // 
             // toolStripMenuItem3
@@ -607,27 +607,27 @@ namespace HarukaStudio.GUI
             toolStripMenuItem3.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { toolStripMenuItem7, toolStripMenuItem8, toolStripMenuItem9 });
             toolStripMenuItem3.Name = "toolStripMenuItem3";
             toolStripMenuItem3.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem3.Text = "文本转储";
+            toolStripMenuItem3.Text = "Dump";
             // 
             // toolStripMenuItem7
             // 
             toolStripMenuItem7.Name = "toolStripMenuItem7";
             toolStripMenuItem7.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem7.Text = "全部资源";
+            toolStripMenuItem7.Text = "All assets";
             toolStripMenuItem7.Click += toolStripMenuItem7_Click;
             // 
             // toolStripMenuItem8
             // 
             toolStripMenuItem8.Name = "toolStripMenuItem8";
             toolStripMenuItem8.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem8.Text = "选中资源";
+            toolStripMenuItem8.Text = "Selected assets";
             toolStripMenuItem8.Click += toolStripMenuItem8_Click;
             // 
             // toolStripMenuItem9
             // 
             toolStripMenuItem9.Name = "toolStripMenuItem9";
             toolStripMenuItem9.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem9.Text = "筛选结果";
+            toolStripMenuItem9.Text = "Filtered assets";
             toolStripMenuItem9.Click += toolStripMenuItem9_Click;
             // 
             // toolStripMenuItem16
@@ -641,21 +641,21 @@ namespace HarukaStudio.GUI
             // 
             toolStripMenuItem17.Name = "toolStripMenuItem17";
             toolStripMenuItem17.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem17.Text = "全部资源";
+            toolStripMenuItem17.Text = "All assets";
             toolStripMenuItem17.Click += toolStripMenuItem17_Click;
             // 
             // toolStripMenuItem24
             // 
             toolStripMenuItem24.Name = "toolStripMenuItem24";
             toolStripMenuItem24.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem24.Text = "选中资源";
+            toolStripMenuItem24.Text = "Selected assets";
             toolStripMenuItem24.Click += toolStripMenuItem24_Click;
             // 
             // toolStripMenuItem25
             // 
             toolStripMenuItem25.Name = "toolStripMenuItem25";
             toolStripMenuItem25.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem25.Text = "筛选结果";
+            toolStripMenuItem25.Text = "Filtered assets";
             toolStripMenuItem25.Click += toolStripMenuItem25_Click;
             // 
             // toolStripSeparator2
@@ -668,41 +668,41 @@ namespace HarukaStudio.GUI
             assetsStructureToolStripMenuItem.Enabled = false;
             assetsStructureToolStripMenuItem.Name = "assetsStructureToolStripMenuItem";
             assetsStructureToolStripMenuItem.Size = new System.Drawing.Size(400, 44);
-            assetsStructureToolStripMenuItem.Text = "资源结构";
+            assetsStructureToolStripMenuItem.Text = "Assets structure";
             // 
             // toolStripMenuItem10
             // 
             toolStripMenuItem10.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { toolStripMenuItem11, toolStripMenuItem12, toolStripMenuItem13 });
             toolStripMenuItem10.Name = "toolStripMenuItem10";
             toolStripMenuItem10.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem10.Text = "资源列表（XML）";
+            toolStripMenuItem10.Text = "Asset list to XML";
             // 
             // toolStripMenuItem11
             // 
             toolStripMenuItem11.Name = "toolStripMenuItem11";
             toolStripMenuItem11.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem11.Text = "全部资源";
+            toolStripMenuItem11.Text = "All assets";
             toolStripMenuItem11.Click += toolStripMenuItem11_Click;
             // 
             // toolStripMenuItem12
             // 
             toolStripMenuItem12.Name = "toolStripMenuItem12";
             toolStripMenuItem12.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem12.Text = "选中资源";
+            toolStripMenuItem12.Text = "Selected assets";
             toolStripMenuItem12.Click += toolStripMenuItem12_Click;
             // 
             // toolStripMenuItem13
             // 
             toolStripMenuItem13.Name = "toolStripMenuItem13";
             toolStripMenuItem13.Size = new System.Drawing.Size(308, 44);
-            toolStripMenuItem13.Text = "筛选结果";
+            toolStripMenuItem13.Text = "Filtered assets";
             toolStripMenuItem13.Click += toolStripMenuItem13_Click;
             // 
             // sceneHierarchy
             // 
             sceneHierarchy.Name = "sceneHierarchy";
             sceneHierarchy.Size = new System.Drawing.Size(400, 44);
-            sceneHierarchy.Text = "场景层级";
+            sceneHierarchy.Text = "Scene hierarchy";
             sceneHierarchy.Click += sceneHierarchy_Click;
             // 
             // toolStripSeparator7
@@ -715,41 +715,41 @@ namespace HarukaStudio.GUI
             toolStripMenuItem30.Enabled = false;
             toolStripMenuItem30.Name = "toolStripMenuItem30";
             toolStripMenuItem30.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem30.Text = "模型";
+            toolStripMenuItem30.Text = "Models";
             // 
             // modelsIncludeAnimationClips
             // 
             modelsIncludeAnimationClips.CheckOnClick = true;
             modelsIncludeAnimationClips.Name = "modelsIncludeAnimationClips";
             modelsIncludeAnimationClips.Size = new System.Drawing.Size(400, 44);
-            modelsIncludeAnimationClips.Text = "包含动画片段";
+            modelsIncludeAnimationClips.Text = "Include AnimationClips ";
             // 
             // toolStripMenuItem29
             // 
             toolStripMenuItem29.Enabled = false;
             toolStripMenuItem29.Name = "toolStripMenuItem29";
             toolStripMenuItem29.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem29.Text = "模型对象";
+            toolStripMenuItem29.Text = "Models - Objects";
             // 
             // modelsMerge
             // 
             modelsMerge.CheckOnClick = true;
             modelsMerge.Name = "modelsMerge";
             modelsMerge.Size = new System.Drawing.Size(400, 44);
-            modelsMerge.Text = "合并导出选中对象";
+            modelsMerge.Text = "Merge (only selected)";
             // 
             // modelsObjectsExportAll
             // 
             modelsObjectsExportAll.Name = "modelsObjectsExportAll";
             modelsObjectsExportAll.Size = new System.Drawing.Size(400, 44);
-            modelsObjectsExportAll.Text = "导出全部";
+            modelsObjectsExportAll.Text = "Export all";
             modelsObjectsExportAll.Click += modelsObjectsExportAll_Click;
             // 
             // modelsObjectsExportSelected
             // 
             modelsObjectsExportSelected.Name = "modelsObjectsExportSelected";
             modelsObjectsExportSelected.Size = new System.Drawing.Size(400, 44);
-            modelsObjectsExportSelected.Text = "导出选中项";
+            modelsObjectsExportSelected.Text = "Export selected";
             modelsObjectsExportSelected.Click += modelsObjectsExportSelected_Click;
             // 
             // toolStripMenuItem28
@@ -757,13 +757,13 @@ namespace HarukaStudio.GUI
             toolStripMenuItem28.Enabled = false;
             toolStripMenuItem28.Name = "toolStripMenuItem28";
             toolStripMenuItem28.Size = new System.Drawing.Size(400, 44);
-            toolStripMenuItem28.Text = "模型节点";
+            toolStripMenuItem28.Text = "Models - Nodes";
             // 
             // modelsNodesExportSelected
             // 
             modelsNodesExportSelected.Name = "modelsNodesExportSelected";
             modelsNodesExportSelected.Size = new System.Drawing.Size(400, 44);
-            modelsNodesExportSelected.Text = "导出选中项";
+            modelsNodesExportSelected.Text = "Export selected";
             modelsNodesExportSelected.Click += modelsNodesExportSelected_Click;
             // 
             // filterTypeToolStripMenuItem
@@ -771,7 +771,7 @@ namespace HarukaStudio.GUI
             filterTypeToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { allToolStripMenuItem });
             filterTypeToolStripMenuItem.Name = "filterTypeToolStripMenuItem";
             filterTypeToolStripMenuItem.Size = new System.Drawing.Size(145, 38);
-            filterTypeToolStripMenuItem.Text = "类型筛选";
+            filterTypeToolStripMenuItem.Text = "Filter Type";
             // 
             // allToolStripMenuItem
             // 
@@ -780,7 +780,7 @@ namespace HarukaStudio.GUI
             allToolStripMenuItem.CheckState = System.Windows.Forms.CheckState.Checked;
             allToolStripMenuItem.Name = "allToolStripMenuItem";
             allToolStripMenuItem.Size = new System.Drawing.Size(174, 44);
-            allToolStripMenuItem.Text = "全部";
+            allToolStripMenuItem.Text = "All";
             allToolStripMenuItem.Click += typeToolStripMenuItem_Click;
             // 
             // miscToolStripMenuItem
@@ -788,7 +788,7 @@ namespace HarukaStudio.GUI
             miscToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { assetMapToolStripMenuItem1, buildAssetMapToolStripMenuItem, assetMapTypeMenuItem, assetBrowserToolStripMenuItem, toolStripSeparator8, cABMapToolStripMenuItem, MapNameComboBox, buildMapToolStripMenuItem, loadCABMapToolStripMenuItem, clearMapToolStripMenuItem, toolStripSeparator15, assetMapCABMapToolStripMenuItem, toolStripTextBox1, buildBothToolStripMenuItem, toolStripSeparator14, toolStripMenuItem20, toolStripMenuItem19, loadAIToolStripMenuItem });
             miscToolStripMenuItem.Name = "miscToolStripMenuItem";
             miscToolStripMenuItem.Size = new System.Drawing.Size(92, 38);
-            miscToolStripMenuItem.Text = "索引";
+            miscToolStripMenuItem.Text = "Maps";
             miscToolStripMenuItem.DropDownOpening += miscToolStripMenuItem_DropDownOpening;
             // 
             // assetMapToolStripMenuItem1
@@ -796,27 +796,27 @@ namespace HarukaStudio.GUI
             assetMapToolStripMenuItem1.Enabled = false;
             assetMapToolStripMenuItem1.Name = "assetMapToolStripMenuItem1";
             assetMapToolStripMenuItem1.Size = new System.Drawing.Size(411, 44);
-            assetMapToolStripMenuItem1.Text = "资源索引";
+            assetMapToolStripMenuItem1.Text = "Asset Map";
             // 
             // buildAssetMapToolStripMenuItem
             // 
             buildAssetMapToolStripMenuItem.Name = "buildAssetMapToolStripMenuItem";
             buildAssetMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            buildAssetMapToolStripMenuItem.Text = "生成";
+            buildAssetMapToolStripMenuItem.Text = "Build";
             buildAssetMapToolStripMenuItem.Click += buildAssetMapToolStripMenuItem_Click;
             // 
             // assetMapTypeMenuItem
             // 
             assetMapTypeMenuItem.Name = "assetMapTypeMenuItem";
             assetMapTypeMenuItem.Size = new System.Drawing.Size(411, 44);
-            assetMapTypeMenuItem.Text = "索引格式";
+            assetMapTypeMenuItem.Text = "Map Type";
             assetMapTypeMenuItem.DropDownItemClicked += assetMapTypeMenuItem_DropDownItemClicked;
             // 
             // assetBrowserToolStripMenuItem
             // 
             assetBrowserToolStripMenuItem.Name = "assetBrowserToolStripMenuItem";
             assetBrowserToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            assetBrowserToolStripMenuItem.Text = "打开资源浏览器";
+            assetBrowserToolStripMenuItem.Text = "Open Asset Browser";
             assetBrowserToolStripMenuItem.Click += loadAssetMapToolStripMenuItem_Click;
             // 
             // toolStripSeparator8
@@ -829,33 +829,33 @@ namespace HarukaStudio.GUI
             cABMapToolStripMenuItem.Enabled = false;
             cABMapToolStripMenuItem.Name = "cABMapToolStripMenuItem";
             cABMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            cABMapToolStripMenuItem.Text = "CAB 依赖索引";
+            cABMapToolStripMenuItem.Text = "CAB Map";
             // 
             // MapNameComboBox
             // 
             MapNameComboBox.Name = "MapNameComboBox";
             MapNameComboBox.Size = new System.Drawing.Size(121, 40);
-            MapNameComboBox.ToolTipText = "在此输入索引名称";
+            MapNameComboBox.ToolTipText = "Enter name of Map here";
             // 
             // buildMapToolStripMenuItem
             // 
             buildMapToolStripMenuItem.Name = "buildMapToolStripMenuItem";
             buildMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            buildMapToolStripMenuItem.Text = "生成";
+            buildMapToolStripMenuItem.Text = "Build";
             buildMapToolStripMenuItem.Click += buildMapToolStripMenuItem_Click;
             // 
             // loadCABMapToolStripMenuItem
             // 
             loadCABMapToolStripMenuItem.Name = "loadCABMapToolStripMenuItem";
             loadCABMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            loadCABMapToolStripMenuItem.Text = "加载";
+            loadCABMapToolStripMenuItem.Text = "Load";
             loadCABMapToolStripMenuItem.Click += loadCABMapToolStripMenuItem_Click;
             // 
             // clearMapToolStripMenuItem
             // 
             clearMapToolStripMenuItem.Name = "clearMapToolStripMenuItem";
             clearMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            clearMapToolStripMenuItem.Text = "删除";
+            clearMapToolStripMenuItem.Text = "Delete";
             clearMapToolStripMenuItem.Click += clearMapToolStripMenuItem_Click;
             // 
             // toolStripSeparator15
@@ -868,19 +868,19 @@ namespace HarukaStudio.GUI
             assetMapCABMapToolStripMenuItem.Enabled = false;
             assetMapCABMapToolStripMenuItem.Name = "assetMapCABMapToolStripMenuItem";
             assetMapCABMapToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            assetMapCABMapToolStripMenuItem.Text = "资源索引与 CAB 依赖索引";
+            assetMapCABMapToolStripMenuItem.Text = "Asset Map and CAB Map";
             // 
             // toolStripTextBox1
             // 
             toolStripTextBox1.Name = "toolStripTextBox1";
             toolStripTextBox1.Size = new System.Drawing.Size(100, 39);
-            toolStripTextBox1.ToolTipText = "在此输入索引名称";
+            toolStripTextBox1.ToolTipText = "Enter name of map here";
             // 
             // buildBothToolStripMenuItem
             // 
             buildBothToolStripMenuItem.Name = "buildBothToolStripMenuItem";
             buildBothToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            buildBothToolStripMenuItem.Text = "同时生成两种索引";
+            buildBothToolStripMenuItem.Text = "Build Both";
             buildBothToolStripMenuItem.Click += buildBothToolStripMenuItem_Click;
             // 
             // toolStripSeparator14
@@ -893,19 +893,19 @@ namespace HarukaStudio.GUI
             toolStripMenuItem20.Enabled = false;
             toolStripMenuItem20.Name = "toolStripMenuItem20";
             toolStripMenuItem20.Size = new System.Drawing.Size(411, 44);
-            toolStripMenuItem20.Text = "资源路径索引";
+            toolStripMenuItem20.Text = "Asset Index";
             // 
             // toolStripMenuItem19
             // 
             toolStripMenuItem19.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] { specifyAIVersion });
             toolStripMenuItem19.Name = "toolStripMenuItem19";
             toolStripMenuItem19.Size = new System.Drawing.Size(411, 44);
-            toolStripMenuItem19.Text = "从 GitHub 加载";
+            toolStripMenuItem19.Text = "Load from GitHub";
             // 
             // specifyAIVersion
             // 
             specifyAIVersion.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            specifyAIVersion.Items.AddRange(new object[] { "无" });
+            specifyAIVersion.Items.AddRange(new object[] { "None" });
             specifyAIVersion.Name = "specifyAIVersion";
             specifyAIVersion.Size = new System.Drawing.Size(121, 40);
             // 
@@ -913,14 +913,14 @@ namespace HarukaStudio.GUI
             // 
             loadAIToolStripMenuItem.Name = "loadAIToolStripMenuItem";
             loadAIToolStripMenuItem.Size = new System.Drawing.Size(411, 44);
-            loadAIToolStripMenuItem.Text = "从文件加载";
+            loadAIToolStripMenuItem.Text = "Load from file";
             loadAIToolStripMenuItem.Click += loadAIToolStripMenuItem_Click;
             // 
             // aboutToolStripMenuItem
             // 
             aboutToolStripMenuItem.Name = "aboutToolStripMenuItem";
             aboutToolStripMenuItem.Size = new System.Drawing.Size(99, 38);
-            aboutToolStripMenuItem.Text = "关于";
+            aboutToolStripMenuItem.Text = "About";
             aboutToolStripMenuItem.Click += aboutToolStripMenuItem_Click;
             // 
             // assetHelpersToolStripMenuItem
@@ -989,7 +989,7 @@ namespace HarukaStudio.GUI
             tabPage1.Name = "tabPage1";
             tabPage1.Size = new System.Drawing.Size(585, 735);
             tabPage1.TabIndex = 0;
-            tabPage1.Text = "场景层级";
+            tabPage1.Text = "Scene Hierarchy";
             tabPage1.UseVisualStyleBackColor = true;
             // 
             // sceneTreeView
@@ -1011,7 +1011,7 @@ namespace HarukaStudio.GUI
             treeSearch.ForeColor = System.Drawing.SystemColors.WindowText;
             treeSearch.Location = new System.Drawing.Point(0, 0);
             treeSearch.Name = "treeSearch";
-            treeSearch.PlaceholderText = "搜索（Ctrl：勾选结果；Shift：勾选全部结果；Alt：勾选父节点）";
+            treeSearch.PlaceholderText = "Search (with Ctrl to check result, with Shift for all, alt for parent nodes)";
             treeSearch.Size = new System.Drawing.Size(585, 39);
             treeSearch.TabIndex = 0;
             treeSearch.TextChanged += treeSearch_TextChanged;
@@ -1025,7 +1025,7 @@ namespace HarukaStudio.GUI
             tabPage2.Name = "tabPage2";
             tabPage2.Size = new System.Drawing.Size(585, 735);
             tabPage2.TabIndex = 1;
-            tabPage2.Text = "资源列表";
+            tabPage2.Text = "Asset List";
             tabPage2.UseVisualStyleBackColor = true;
             // 
             // assetListView
@@ -1049,31 +1049,31 @@ namespace HarukaStudio.GUI
             // 
             // columnHeaderName
             // 
-            columnHeaderName.Text = "名称";
+            columnHeaderName.Text = "Name";
             columnHeaderName.Width = 180;
             // 
             // columnHeaderContainer
             // 
-            columnHeaderContainer.Text = "容器路径";
+            columnHeaderContainer.Text = "Container";
             columnHeaderContainer.Width = 80;
             // 
             // columnHeaderType
             // 
-            columnHeaderType.Text = "类型";
+            columnHeaderType.Text = "Type";
             columnHeaderType.Width = 90;
             // 
             // columnHeaderPathID
             // 
-            columnHeaderPathID.Text = "路径 ID";
+            columnHeaderPathID.Text = "PathID";
             // 
             // columnHeaderSize
             // 
-            columnHeaderSize.Text = "大小";
+            columnHeaderSize.Text = "Size";
             columnHeaderSize.Width = 50;
             // 
             // columnHeaderSHA256
             // 
-            columnHeaderSHA256.Text = "SHA256 哈希";
+            columnHeaderSHA256.Text = "SHA256";
             columnHeaderSHA256.Width = 100;
             // 
             // listSearch
@@ -1082,7 +1082,7 @@ namespace HarukaStudio.GUI
             listSearch.ForeColor = System.Drawing.SystemColors.WindowText;
             listSearch.Location = new System.Drawing.Point(0, 0);
             listSearch.Name = "listSearch";
-            listSearch.PlaceholderText = "搜索";
+            listSearch.PlaceholderText = "Search";
             listSearch.Size = new System.Drawing.Size(585, 39);
             listSearch.TabIndex = 0;
             listSearch.KeyPress += listSearch_KeyPress;
@@ -1094,7 +1094,7 @@ namespace HarukaStudio.GUI
             tabPage3.Name = "tabPage3";
             tabPage3.Size = new System.Drawing.Size(585, 735);
             tabPage3.TabIndex = 2;
-            tabPage3.Text = "资源类型结构";
+            tabPage3.Text = "Asset Classes";
             tabPage3.UseVisualStyleBackColor = true;
             // 
             // classesListView
@@ -1114,13 +1114,13 @@ namespace HarukaStudio.GUI
             // columnHeader1
             // 
             columnHeader1.DisplayIndex = 1;
-            columnHeader1.Text = "名称";
+            columnHeader1.Text = "Name";
             columnHeader1.Width = 300;
             // 
             // columnHeader2
             // 
             columnHeader2.DisplayIndex = 0;
-            columnHeader2.Text = "编号";
+            columnHeader2.Text = "ID";
             columnHeader2.Width = 70;
             // 
             // progressbarPanel
@@ -1162,7 +1162,7 @@ namespace HarukaStudio.GUI
             tabPage4.Name = "tabPage4";
             tabPage4.Size = new System.Drawing.Size(957, 713);
             tabPage4.TabIndex = 0;
-            tabPage4.Text = "预览";
+            tabPage4.Text = "Preview";
             tabPage4.UseVisualStyleBackColor = true;
             // 
             // previewPanel
@@ -1222,7 +1222,7 @@ namespace HarukaStudio.GUI
             FMODcopyright.Name = "FMODcopyright";
             FMODcopyright.Size = new System.Drawing.Size(643, 32);
             FMODcopyright.TabIndex = 9;
-            FMODcopyright.Text = "音频引擎：Firelight Technologies 的 FMOD。";
+            FMODcopyright.Text = "Audio Engine supplied by FMOD by Firelight Technologies.";
             // 
             // FMODinfoLabel
             // 
@@ -1254,7 +1254,7 @@ namespace HarukaStudio.GUI
             FMODstatusLabel.Name = "FMODstatusLabel";
             FMODstatusLabel.Size = new System.Drawing.Size(103, 32);
             FMODstatusLabel.TabIndex = 6;
-            FMODstatusLabel.Text = "已停止";
+            FMODstatusLabel.Text = "Stopped";
             // 
             // FMODprogressBar
             // 
@@ -1288,7 +1288,7 @@ namespace HarukaStudio.GUI
             FMODloopButton.Name = "FMODloopButton";
             FMODloopButton.Size = new System.Drawing.Size(55, 42);
             FMODloopButton.TabIndex = 3;
-            FMODloopButton.Text = "循环";
+            FMODloopButton.Text = "Loop";
             FMODloopButton.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             FMODloopButton.UseVisualStyleBackColor = false;
             FMODloopButton.CheckedChanged += FMODloopButton_CheckedChanged;
@@ -1300,7 +1300,7 @@ namespace HarukaStudio.GUI
             FMODstopButton.Name = "FMODstopButton";
             FMODstopButton.Size = new System.Drawing.Size(55, 42);
             FMODstopButton.TabIndex = 2;
-            FMODstopButton.Text = "停止";
+            FMODstopButton.Text = "Stop";
             FMODstopButton.UseVisualStyleBackColor = false;
             FMODstopButton.Click += FMODstopButton_Click;
             // 
@@ -1311,7 +1311,7 @@ namespace HarukaStudio.GUI
             FMODpauseButton.Name = "FMODpauseButton";
             FMODpauseButton.Size = new System.Drawing.Size(55, 42);
             FMODpauseButton.TabIndex = 1;
-            FMODpauseButton.Text = "暂停";
+            FMODpauseButton.Text = "Pause";
             FMODpauseButton.UseVisualStyleBackColor = false;
             FMODpauseButton.Click += FMODpauseButton_Click;
             // 
@@ -1322,7 +1322,7 @@ namespace HarukaStudio.GUI
             FMODplayButton.Name = "FMODplayButton";
             FMODplayButton.Size = new System.Drawing.Size(55, 42);
             FMODplayButton.TabIndex = 0;
-            FMODplayButton.Text = "播放";
+            FMODplayButton.Text = "Play";
             FMODplayButton.UseVisualStyleBackColor = false;
             FMODplayButton.Click += FMODplayButton_Click;
             // 
@@ -1397,7 +1397,7 @@ namespace HarukaStudio.GUI
             tabPage5.Name = "tabPage5";
             tabPage5.Size = new System.Drawing.Size(957, 713);
             tabPage5.TabIndex = 1;
-            tabPage5.Text = "文本转储";
+            tabPage5.Text = "Dump";
             tabPage5.UseVisualStyleBackColor = true;
             // 
             // dumpTextBox
@@ -1431,7 +1431,7 @@ namespace HarukaStudio.GUI
             toolStripStatusLabel1.Name = "toolStripStatusLabel1";
             toolStripStatusLabel1.Size = new System.Drawing.Size(958, 32);
             toolStripStatusLabel1.Spring = true;
-            toolStripStatusLabel1.Text = "就绪";
+            toolStripStatusLabel1.Text = "Ready to go";
             toolStripStatusLabel1.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // timer
@@ -1464,28 +1464,28 @@ namespace HarukaStudio.GUI
             //
             copyImageToolStripMenuItem.Name = "copyImageToolStripMenuItem";
             copyImageToolStripMenuItem.Size = new System.Drawing.Size(199, 34);
-            copyImageToolStripMenuItem.Text = "复制图像";
+            copyImageToolStripMenuItem.Text = "Copy Image";
             copyImageToolStripMenuItem.Click += copyImageToolStripMenuItem_Click;
             //
             // copyToolStripMenuItem
             // 
             copyToolStripMenuItem.Name = "copyToolStripMenuItem";
             copyToolStripMenuItem.Size = new System.Drawing.Size(546, 38);
-            copyToolStripMenuItem.Text = "复制文本";
+            copyToolStripMenuItem.Text = "Copy text";
             copyToolStripMenuItem.Click += copyToolStripMenuItem_Click;
             // 
             // exportSelectedAssetsToolStripMenuItem
             // 
             exportSelectedAssetsToolStripMenuItem.Name = "exportSelectedAssetsToolStripMenuItem";
             exportSelectedAssetsToolStripMenuItem.Size = new System.Drawing.Size(546, 38);
-            exportSelectedAssetsToolStripMenuItem.Text = "导出选中资源";
+            exportSelectedAssetsToolStripMenuItem.Text = "Export selected assets";
             exportSelectedAssetsToolStripMenuItem.Click += exportSelectedAssetsToolStripMenuItem_Click;
             // 
             // exportAnimatorwithselectedAnimationClipMenuItem
             // 
             exportAnimatorwithselectedAnimationClipMenuItem.Name = "exportAnimatorwithselectedAnimationClipMenuItem";
             exportAnimatorwithselectedAnimationClipMenuItem.Size = new System.Drawing.Size(546, 38);
-            exportAnimatorwithselectedAnimationClipMenuItem.Text = "导出动画器与选中动画片段";
+            exportAnimatorwithselectedAnimationClipMenuItem.Text = "Export Animator + selected AnimationClips";
             exportAnimatorwithselectedAnimationClipMenuItem.Visible = false;
             exportAnimatorwithselectedAnimationClipMenuItem.Click += exportAnimatorwithAnimationClipMenuItem_Click;
             // 
@@ -1493,7 +1493,7 @@ namespace HarukaStudio.GUI
             // 
             goToSceneHierarchyToolStripMenuItem.Name = "goToSceneHierarchyToolStripMenuItem";
             goToSceneHierarchyToolStripMenuItem.Size = new System.Drawing.Size(546, 38);
-            goToSceneHierarchyToolStripMenuItem.Text = "定位到场景层级";
+            goToSceneHierarchyToolStripMenuItem.Text = "Go to scene hierarchy";
             goToSceneHierarchyToolStripMenuItem.Visible = false;
             goToSceneHierarchyToolStripMenuItem.Click += goToSceneHierarchyToolStripMenuItem_Click;
             // 
@@ -1501,7 +1501,7 @@ namespace HarukaStudio.GUI
             // 
             showOriginalFileToolStripMenuItem.Name = "showOriginalFileToolStripMenuItem";
             showOriginalFileToolStripMenuItem.Size = new System.Drawing.Size(546, 38);
-            showOriginalFileToolStripMenuItem.Text = "定位源文件";
+            showOriginalFileToolStripMenuItem.Text = "Show original file";
             showOriginalFileToolStripMenuItem.Visible = false;
             showOriginalFileToolStripMenuItem.Click += showOriginalFileToolStripMenuItem_Click;
             // 

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'HarukaStudio' Or '$(MSBuildProjectName)' == 'HarukaStudio.CLI' Or '$(MSBuildProjectName)' == 'HarukaStudio.GUI' Or '$(MSBuildProjectName)' == 'HarukaStudio.GUI-Web'">
     <Version>1.1.0</Version>

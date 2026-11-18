@@ -22,7 +22,7 @@ namespace HarukaStudio
             {
                 if (value < 0 || value > _baseStream.Length)
                 {
-                    throw new IOException($"偏移量 {nameof(Offset)} 超出数据流范围。");
+                    throw new IOException($"{nameof(Offset)} is out of stream bound");
                 }
                 _offset = value;
                 Seek(0, SeekOrigin.Begin);
@@ -49,7 +49,7 @@ namespace HarukaStudio
         {
             if (offset > _baseStream.Length)
             {
-                throw new IOException("无法定位到数据流范围之外。");
+                throw new IOException("Unable to seek beyond stream bound");
             }
 
             var target = origin switch

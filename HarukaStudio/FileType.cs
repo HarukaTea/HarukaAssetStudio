@@ -17,5 +17,6 @@ namespace HarukaStudio
         ZipFile,
         BlkFile,
         MhyFile,
+        Blb3File,
     }
 }

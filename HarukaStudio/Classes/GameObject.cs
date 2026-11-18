@@ -66,7 +66,7 @@ namespace HarukaStudio
             }
             catch(Exception e)
             {
-                Logger.Warning($"无法确认 {m_Transform?.Name} 是否包含网格，已跳过。");
+                Logger.Warning($"Unable to verify if {m_Transform?.Name} has meshes, skipping...");
                 return false;
             }
         }

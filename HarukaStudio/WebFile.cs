@@ -30,19 +30,19 @@ namespace HarukaStudio
             var signature = reader.ReadStringToNull();
             var headLength = reader.ReadInt32();
             var dataList = new List<WebData>();
-            Logger.Verbose($"文件头大小：0x{headLength:X8}");
+            Logger.Verbose($"Header size: 0x{headLength:X8}");
             while (reader.BaseStream.Position < headLength)
             {
                 var data = new WebData();
                 data.dataOffset = reader.ReadInt32();
                 data.dataLength = reader.ReadInt32();
                 var pathLength = reader.ReadInt32();
-                Logger.Verbose($"路径长度：{pathLength}");
+                Logger.Verbose($"Path length: {pathLength}");
                 data.path = Encoding.UTF8.GetString(reader.ReadBytes(pathLength));
-                Logger.Verbose($"网页资源数据：{data}");
+                Logger.Verbose($"Web data Info: {data}");
                 dataList.Add(data);
             }
-            Logger.Verbose("正在将文件写入数据流…");
+            Logger.Verbose("Writing files to streams...");
             fileList = new List<StreamFile>();
             for (int i = 0; i < dataList.Count; i++)
             {

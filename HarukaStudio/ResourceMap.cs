@@ -28,7 +28,7 @@ namespace HarukaStudio
         {
             if (!string.IsNullOrEmpty(path))
             {
-                Logger.Info(string.Format("正在解析…"));
+                Logger.Info(string.Format("Parsing...."));
                 try
                 {
                     var extension = Path.GetExtension(path).ToLower();
@@ -51,27 +51,27 @@ namespace HarukaStudio
                     }
                     else
                     {
-                        throw new InvalidDataException("请选择 MessagePack（.map）或 JSON（.json）格式的资源索引。");
+                        throw new InvalidDataException("Select a MessagePack (.map) or JSON (.json) AssetMap.");
                     }
 
                     if (parsed == null || !parsed.GameType.IsGI() || parsed.AssetEntries == null)
                     {
-                        throw new InvalidDataException("此资源索引不属于受支持的原神版本。");
+                        throw new InvalidDataException("This AssetMap does not belong to a supported Genshin Impact version.");
                     }
                     // Commit only valid maps so a rejected file cannot replace the active map.
                     Instance = parsed;
                 }
                 catch (Exception e)
                 {
-                    Logger.Error("资源索引加载失败。");
+                    Logger.Error("AssetMap was not loaded");
                     Console.WriteLine(e.ToString());
                     return -1;
                 }
-                Logger.Info("加载完成。");
+                Logger.Info("Loaded !!");
                 return 1;
             } else
             {
-                Logger.Error("资源索引加载失败。");
+                Logger.Error("AssetMap was not loaded");
                 return -1;
             }
         }

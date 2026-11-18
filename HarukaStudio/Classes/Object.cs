@@ -42,7 +42,7 @@ namespace HarukaStudio
             serializedType = reader.serializedType;
             byteSize = reader.byteSize;
 
-            Logger.Verbose($"正在读取 {assetsFile.fileName} 中的 {type} 对象，路径 ID 为 {m_PathID}，偏移量 0x{reader.byteStart:X8}，大小 0x{byteSize:X8}。");
+            Logger.Verbose($"Reading {type} in {assetsFile.fileName}, PathID {m_PathID}, offset 0x{reader.byteStart:X8}, size 0x{byteSize:X8}.");
 
             if (platform == BuildTarget.NoTarget)
             {
@@ -70,7 +70,7 @@ namespace HarukaStudio
         /// </summary>
         private ulong ComputeRawHash()
         {
-            Logger.Verbose($"正在计算 {assetsFile.fileName} 中对象 {m_PathID} 的原始数据哈希…");
+            Logger.Verbose($"Hashing raw data for object {m_PathID} in {assetsFile.fileName}...");
             long pos = reader.Position;
             reader.Reset();
 
@@ -138,7 +138,7 @@ namespace HarukaStudio
 
         public byte[] GetRawData()
         {
-            Logger.Verbose($"正在转储 {assetsFile.fileName} 中对象 {m_PathID} 的原始数据…");
+            Logger.Verbose($"Dumping raw data for object {m_PathID} in {assetsFile.fileName}...");
             long pos = reader.Position;
             reader.Reset();
             byte[] data = reader.ReadBytes((int)byteSize);

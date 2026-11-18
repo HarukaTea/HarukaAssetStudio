@@ -86,7 +86,7 @@ namespace HarukaStudio.GUI
         private string saveDirectoryBackup = string.Empty;
 
         private GUILogger logger;
-        private WezTermLogWindow logWindow;
+        private AlacrittyLogWindow logWindow;
 
         public MainForm()
         {
@@ -131,7 +131,7 @@ namespace HarukaStudio.GUI
             }
             catch (Exception ex)
             {
-                Logger.Error($"应用主题失败：{ex}");
+                Logger.Error($"Failed to apply theme : {ex}");
             }
 #pragma warning restore WFO5001
 #endif
@@ -147,7 +147,7 @@ namespace HarukaStudio.GUI
             }
             catch (Exception ex)
             {
-                Logger.Warning($"无法读取系统主题，将使用浅色主题：{ex.Message}");
+                Logger.Warning($"Could not read the system app theme, assuming light : {ex.Message}");
                 return false;
             }
         }
@@ -162,23 +162,23 @@ namespace HarukaStudio.GUI
 
             if (Environment.Version.Major < 9)
             {
-                MessageBox.Show("更改界面主题需要 .NET 9 或更高版本。", "警告", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(".NET 9 or higher is required for changing the app theme.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             var selectedTheme = specifyTheme.SelectedIndex;
             Properties.Settings.Default.guiTheme = selectedTheme;
             Properties.Settings.Default.Save();
-            Logger.Info("界面主题已更新。");
+            Logger.Info("Updated app theme !");
 
-            var text = "深色主题仍处于测试阶段，后续 .NET 版本将改善支持。请重启程序以应用主题。";
+            var text = "Please keep in mind dark mode is still in beta, a better support is planned in future versions of .NET. The application needs to restart in order to apply the theme.";
 
             if (selectedTheme == 2)
             {
-                text = "请重启程序以应用主题。";
+                text = "The application needs to restart in order to apply the theme.";
             }
 
-            MessageBox.Show(text, "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(text, "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             ApplyTheme();
 
@@ -262,7 +262,7 @@ namespace HarukaStudio.GUI
                 TypeFlags.SetTypes(TypeFlags.ParseTypes(Properties.Settings.Default.types));
             }
             
-            Logger.Info($"当前原神版本：{UiText.GameVersion(Studio.Game.Type)}");
+            Logger.Info($"Genshin Impact version: {UiText.GameVersion(Studio.Game.Type)}");
 
             MapNameComboBox.SelectedIndexChanged += new EventHandler(specifyNameComboBox_SelectedIndexChanged);
             if (!string.IsNullOrEmpty(Properties.Settings.Default.selectedCABMapName))
@@ -336,7 +336,7 @@ namespace HarukaStudio.GUI
             ulong ramLeft = new ComputerInfo().AvailablePhysicalMemory;
             if (estimatedUsedRam > (long)ramLeft)
             {
-                var result = MessageBox.Show($"即将加载 {FormatBytes(totalSize)} 数据，预计需要 {FormatBytes(estimatedUsedRam)} 内存，当前可用内存为 {FormatBytes(ramLeft)}。是否继续？", "警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var result = MessageBox.Show($"You are trying to load {FormatBytes(totalSize)} of data, which will make the tool use approximately {FormatBytes(estimatedUsedRam)} of ram, but you have {FormatBytes(ramLeft)} left, continue ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 return result == DialogResult.Yes;
             }
             return true;
@@ -408,13 +408,13 @@ namespace HarukaStudio.GUI
             if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
             {
                 var saveFolderDialog = new OpenFolderDialog();
-                saveFolderDialog.Title = "选择保存文件夹";
+                saveFolderDialog.Title = "Select the save folder";
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     var fileNames = openFileDialog1.FileNames;
                     var savePath = saveFolderDialog.Folder;
                     var extractedCount = await Task.Run(() => ExtractFile(fileNames, savePath));
-                    StatusStripUpdate($"解包完成，共 {extractedCount} 个文件。");
+                    StatusStripUpdate($"Finished extracting {extractedCount} files.");
                 }
             }
         }
@@ -425,13 +425,13 @@ namespace HarukaStudio.GUI
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var saveFolderDialog = new OpenFolderDialog();
-                saveFolderDialog.Title = "选择保存文件夹";
+                saveFolderDialog.Title = "Select the save folder";
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     var path = openFolderDialog.Folder;
                     var savePath = saveFolderDialog.Folder;
                     var extractedCount = await Task.Run(() => ExtractFolder(path, savePath));
-                    StatusStripUpdate($"解包完成，共 {extractedCount} 个文件。");
+                    StatusStripUpdate($"Finished extracting {extractedCount} files.");
                 }
             }
         }
@@ -441,7 +441,7 @@ namespace HarukaStudio.GUI
             if (assetsManager.assetsFileList.Count == 0)
             {
 
-                StatusStripUpdate("没有可加载的 Unity 资源文件。");
+                StatusStripUpdate("No Unity file can be loaded.");
                 return;
             }
 
@@ -480,12 +480,12 @@ namespace HarukaStudio.GUI
             classesListView.EndUpdate();
 
             PopulateTypeFilters();
-            var log = $"加载完成：{assetsManager.assetsFileList.Count} 个文件，{visibleAssets.Count} 个可导出资源";
+            var log = $"Finished loading {assetsManager.assetsFileList.Count} files with {visibleAssets.Count} exportable assets";
             var m_ObjectsCount = assetsManager.assetsFileList.Sum(x => x.m_Objects.Count);
             var objectsCount = assetsManager.assetsFileList.Sum(x => x.Objects.Count);
             if (m_ObjectsCount != objectsCount)
             {
-                log += $"，另有 {m_ObjectsCount - objectsCount} 个资源读取失败";
+                log += $" and {m_ObjectsCount - objectsCount} assets failed to read";
             }
             StatusStripUpdate(log);
         }
@@ -612,7 +612,7 @@ namespace HarukaStudio.GUI
                         Progress.Report(++i, count);
                     }
 
-                    StatusStripUpdate("类型结构导出完成。");
+                    StatusStripUpdate("Finished exporting class structures.");
                 }
             }
         }
@@ -749,7 +749,7 @@ namespace HarukaStudio.GUI
                     }
                     catch (Exception ex)
                     {
-                        Logger.Error("正则表达式无效。\n" + ex.Message);
+                        Logger.Error("Invalid Regex.\n" + ex.Message);
                         return;
                     }
                     var regex = new Regex(treeSearch.Text, RegexOptions.IgnoreCase);
@@ -824,7 +824,7 @@ namespace HarukaStudio.GUI
 
         private void sceneHierarchy_Click(object sender, EventArgs e)
         {
-            var saveFileDialog = new SaveFileDialog() { FileName = "scene.json", Filter = "场景层级文件 | *.json" };
+            var saveFileDialog = new SaveFileDialog() { FileName = "scene.json", Filter = "Scene Hierarchy dump | *.json" };
             if (saveFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = saveFileDialog.FileName;
@@ -836,7 +836,7 @@ namespace HarukaStudio.GUI
                 }
                 var json = JsonConvert.SerializeObject(nodes, Formatting.Indented);
                 File.WriteAllText(path, json);
-                Logger.Info("场景层级导出成功。");
+                Logger.Info("Scene Hierarchy dumped sucessfully !!");
             }
         }
 
@@ -1016,13 +1016,13 @@ namespace HarukaStudio.GUI
                         break;
                     case VideoClip _:
                     case MovieTexture _:
-                        StatusStripUpdate("此资源仅支持导出。");
+                        StatusStripUpdate("Only supported export.");
                         break;
                     case Sprite m_Sprite:
                         PreviewSprite(assetItem, m_Sprite);
                         break;
                     case Animator m_Animator when Properties.Settings.Default.enableModelPreview:
-                        //StatusStripUpdate("可导出为 FBX 文件。");
+                        //StatusStripUpdate("Can be exported to FBX file.");
                         PreviewAnimator(m_Animator);
                         break;
                     case AnimationClip m_AnimationClip:
@@ -1030,7 +1030,7 @@ namespace HarukaStudio.GUI
                         break;
                     case MiHoYoBinData m_MiHoYoBinData:
                         PreviewText(m_MiHoYoBinData.AsString);
-                        StatusStripUpdate("若数据是有效的 JSON，可预览或导出为 JSON（请检查异或解密设置）。");
+                        StatusStripUpdate("Can be exported/previewed as JSON if data is a valid JSON (check XOR).");
                         break;
                     default:
                         var str = assetItem.Asset.Dump();
@@ -1044,7 +1044,7 @@ namespace HarukaStudio.GUI
             }
             catch (Exception e)
             {
-                Logger.Error($"预览 {UiText.AssetType(assetItem.Type)}：{assetItem.Text} 时出错\r\n{e.Message}\r\n{e.StackTrace}");
+                Logger.Error($"Error previewing {UiText.AssetType(assetItem.Type)}: {assetItem.Text}\r\n{e.Message}\r\n{e.StackTrace}");
             }
         }
 
@@ -1055,20 +1055,20 @@ namespace HarukaStudio.GUI
             {
                 var bitmap = new DirectBitmap(image.ConvertToBytes(), m_Texture2D.m_Width, m_Texture2D.m_Height);
                 image.Dispose();
-                assetItem.InfoText = $"宽度：{m_Texture2D.m_Width}\n高度：{m_Texture2D.m_Height}\n格式：{m_Texture2D.m_TextureFormat}";
+                assetItem.InfoText = $"Width: {m_Texture2D.m_Width}\nHeight: {m_Texture2D.m_Height}\nFormat: {m_Texture2D.m_TextureFormat}";
                 switch (m_Texture2D.m_TextureSettings.m_FilterMode)
                 {
-                    case 0: assetItem.InfoText += "\n过滤方式：点采样"; break;
-                    case 1: assetItem.InfoText += "\n过滤方式：双线性"; break;
-                    case 2: assetItem.InfoText += "\n过滤方式：三线性"; break;
+                    case 0: assetItem.InfoText += "\nFilter Mode: Point "; break;
+                    case 1: assetItem.InfoText += "\nFilter Mode: Bilinear "; break;
+                    case 2: assetItem.InfoText += "\nFilter Mode: Trilinear "; break;
                 }
-                assetItem.InfoText += $"\n各向异性等级：{m_Texture2D.m_TextureSettings.m_Aniso}\n多级渐远贴图偏移：{m_Texture2D.m_TextureSettings.m_MipBias}";
+                assetItem.InfoText += $"\nAnisotropic level: {m_Texture2D.m_TextureSettings.m_Aniso}\nMip map bias: {m_Texture2D.m_TextureSettings.m_MipBias}";
                 switch (m_Texture2D.m_TextureSettings.m_WrapMode)
                 {
-                    case 0: assetItem.InfoText += "\n环绕方式：重复"; break;
-                    case 1: assetItem.InfoText += "\n环绕方式：钳制"; break;
+                    case 0: assetItem.InfoText += "\nWrap mode: Repeat"; break;
+                    case 1: assetItem.InfoText += "\nWrap mode: Clamp"; break;
                 }
-                assetItem.InfoText += "\n通道：";
+                assetItem.InfoText += "\nChannels: ";
                 int validChannel = 0;
                 for (int i = 0; i < 4; i++)
                 {
@@ -1079,7 +1079,7 @@ namespace HarukaStudio.GUI
                     }
                 }
                 if (validChannel == 0)
-                    assetItem.InfoText += "无";
+                    assetItem.InfoText += "None";
                 if (validChannel != 4)
                 {
                     var bytes = bitmap.Bits;
@@ -1098,18 +1098,18 @@ namespace HarukaStudio.GUI
                 }
                 PreviewTexture(bitmap);
 
-                StatusStripUpdate("按 Ctrl + R / G / B / A 切换对应颜色通道");
+                StatusStripUpdate("'Ctrl'+'R'/'G'/'B'/'A' for Channel Toggle");
             }
             else
             {
-                StatusStripUpdate("不支持预览此图像。");
+                StatusStripUpdate("Unsupported image for preview");
             }
         }
 
         private void PreviewAudioClip(AssetItem assetItem, AudioClip m_AudioClip)
         {
             //Info
-            assetItem.InfoText = "压缩格式：";
+            assetItem.InfoText = "Compression format: ";
             if (m_AudioClip.version[0] < 5)
             {
                 switch (m_AudioClip.m_Type)
@@ -1151,7 +1151,7 @@ namespace HarukaStudio.GUI
                         assetItem.InfoText += "iPhone";
                         break;
                     default:
-                        assetItem.InfoText += "未知";
+                        assetItem.InfoText += "Unknown";
                         break;
                 }
             }
@@ -1190,7 +1190,7 @@ namespace HarukaStudio.GUI
                         assetItem.InfoText += "PSVita ATRAC9";
                         break;
                     default:
-                        assetItem.InfoText += "未知";
+                        assetItem.InfoText += "Unknown";
                         break;
                 }
             }
@@ -1236,12 +1236,12 @@ namespace HarukaStudio.GUI
         {
             if (m_Shader.byteSize > 0xFFFFFFF)
             {
-                PreviewText("着色器过大，无法解析。");
+                PreviewText("Shader is too large to parse");
                 return;
             }
 
             var str = m_Shader.Convert();
-            PreviewText(str == null ? "无法读取序列化的着色器。" : str.Replace("\n", "\r\n"));
+            PreviewText(str == null ? "Serialized Shader can't be read" : str.Replace("\n", "\r\n"));
         }
 
         private void PreviewTextAsset(TextAsset m_TextAsset)
@@ -1310,7 +1310,7 @@ namespace HarukaStudio.GUI
                     return;
                 }
             }
-            StatusStripUpdate("不支持预览此字体，请尝试导出。");
+            StatusStripUpdate("This font cannot be previewed. Try exporting it.");
         }
 
         private void PreviewMesh(Mesh m_Mesh)
@@ -1321,7 +1321,7 @@ namespace HarukaStudio.GUI
                 #region Vertices
                 if (m_Mesh.m_Vertices == null || m_Mesh.m_Vertices.Length == 0)
                 {
-                    StatusStripUpdate("无法预览此网格。");
+                    StatusStripUpdate("Mesh can't be previewed.");
                     return;
                 }
                 int count = 3;
@@ -1453,13 +1453,13 @@ namespace HarukaStudio.GUI
                 #endregion
                 glControl.Visible = true;
                 CreateVAO();
-                StatusStripUpdate("当前 OpenGL 版本：" + GL.GetString(StringName.Version) + "\n"
-                                  + "鼠标左键：旋转 | 鼠标右键：移动 | 滚轮：缩放\n"
-                                  + "Ctrl + W：线框 | Ctrl + S：着色 | Ctrl + N：重算法线");
+                StatusStripUpdate("Using OpenGL Version: " + GL.GetString(StringName.Version) + "\n"
+                                  + "'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n"
+                                  + "'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal ");
             }
             else
             {
-                StatusStripUpdate("无法预览此网格。");
+                StatusStripUpdate("Unable to preview this mesh");
             }
         }
 
@@ -1498,7 +1498,7 @@ namespace HarukaStudio.GUI
         {
             var str = clip.Convert();
             if (string.IsNullOrEmpty(str))
-                str = "不支持旧版动画。";
+                str = "Legacy animation is not supported";
             PreviewText(str.Replace("\n", "\r\n"));
         }
 
@@ -1570,13 +1570,13 @@ namespace HarukaStudio.GUI
                 #endregion
                 glControl.Visible = true;
                 CreateVAO();
-                StatusStripUpdate("当前 OpenGL 版本：" + GL.GetString(StringName.Version) + "\n"
-                                  + "鼠标左键：旋转 | 鼠标右键：移动 | 滚轮：缩放\n"
-                                  + "Ctrl + W：线框 | Ctrl + S：着色 | Ctrl + N：重算法线");
+                StatusStripUpdate("Using OpenGL Version: " + GL.GetString(StringName.Version) + "\n"
+                                  + "'Mouse Left'=Rotate | 'Mouse Right'=Move | 'Mouse Wheel'=Zoom \n"
+                                  + "'Ctrl W'=Wireframe | 'Ctrl S'=Shade | 'Ctrl N'=ReNormal ");
             }
             else
             {
-                StatusStripUpdate("无法预览此模型。");
+                StatusStripUpdate("Unable to preview this model");
             }
         }
 
@@ -1587,12 +1587,12 @@ namespace HarukaStudio.GUI
             {
                 var bitmap = new DirectBitmap(image.ConvertToBytes(), image.Width, image.Height);
                 image.Dispose();
-                assetItem.InfoText = $"宽度：{bitmap.Width}\n高度：{bitmap.Height}\n";
+                assetItem.InfoText = $"Width: {bitmap.Width}\nHeight: {bitmap.Height}\n";
                 PreviewTexture(bitmap);
             }
             else
             {
-                StatusStripUpdate("不支持预览此精灵。");
+                StatusStripUpdate("Unsupported sprite for preview.");
             }
         }
 
@@ -1677,7 +1677,7 @@ namespace HarukaStudio.GUI
             }
 
             FMODreset();
-            StatusStripUpdate("重置成功。");
+            StatusStripUpdate("Reset successfully !!");
         }
 
         private void assetListView_MouseClick(object sender, MouseEventArgs e)
@@ -1812,7 +1812,7 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                StatusStripUpdate("没有可导出的对象。");
+                StatusStripUpdate("No Objects available for export");
             }
         }
 
@@ -1837,7 +1837,7 @@ namespace HarukaStudio.GUI
                     var saveFileDialog = new SaveFileDialog();
                     saveFileDialog.FileName = gameObjects[0].m_Name + " (merge).fbx";
                     saveFileDialog.AddExtension = false;
-                    saveFileDialog.Filter = "FBX 文件 (*.fbx)|*.fbx";
+                    saveFileDialog.Filter = "Fbx file (*.fbx)|*.fbx";
                     saveFileDialog.InitialDirectory = saveDirectoryBackup;
                     if (saveFileDialog.ShowDialog(this) == DialogResult.OK)
                     {
@@ -1857,7 +1857,7 @@ namespace HarukaStudio.GUI
                 }
                 else
                 {
-                    StatusStripUpdate("未选择要导出的对象。");
+                    StatusStripUpdate("No Object selected for export.");
                 }
             }
         }
@@ -1885,7 +1885,7 @@ namespace HarukaStudio.GUI
                     var roots = sceneTreeView.Nodes.Cast<TreeNode>().Where(x => x.Level == 0 && x.Checked).ToList();
                     if (roots.Count == 0)
                     {
-                        Logger.Info("未选中任何根节点。");
+                        Logger.Info("No root nodes found selected.");
                         return;
                     }
                     List<AssetItem> animationList = null;
@@ -1912,7 +1912,7 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                MessageBox.Show("此资源不在场景层级中。", "警告", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Asset does not exist in hierarchy !", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -2005,7 +2005,7 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                StatusStripUpdate("没有可导出的对象。");
+                StatusStripUpdate("No Objects available for export");
             }
         }
 
@@ -2066,7 +2066,7 @@ namespace HarukaStudio.GUI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error("正则表达式无效。\n" + ex.Message);
+                    Logger.Error("Invalid Regex.\n" + ex.Message);
                     listSearch.Text = "";
                 }
                 var regex = new Regex(listSearch.Text, RegexOptions.IgnoreCase);
@@ -2107,7 +2107,7 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                StatusStripUpdate("尚未加载可导出的资源。");
+                StatusStripUpdate("No exportable assets loaded");
             }
         }
 
@@ -2141,7 +2141,7 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                StatusStripUpdate("尚未加载可导出的资源。");
+                StatusStripUpdate("No exportable assets loaded");
             }
         }
 
@@ -2174,14 +2174,14 @@ namespace HarukaStudio.GUI
             }
             if (skipContainer.Checked)
             {
-                Logger.Info("已启用跳过容器路径恢复，操作已中止。");
+                Logger.Info("Skip container is enabled, aborting...");
                 return;
             }
             optionsToolStripMenuItem.DropDown.Visible = false;
             if (specifyAIVersion.SelectedItem is not AssetIndexVersionItem selectedVersion) return;
             var version = selectedVersion.Version;
 
-            Logger.Info($"正在加载资源路径索引 v{version}");
+            Logger.Info($"Loading AI v{version}");
             InvokeUpdate(specifyAIVersion, false);
             var path = await AIVersionManager.FetchAI(version);
             await Task.Run(() => ResourceIndex.FromFile(path));
@@ -2194,7 +2194,7 @@ namespace HarukaStudio.GUI
         {
             var selectedIndex = specifyAIVersion.SelectedIndex;
             specifyAIVersion.Items.Clear();
-            specifyAIVersion.Items.Add("无");
+            specifyAIVersion.Items.Add("None");
 
             var versions = AIVersionManager.GetVersions();
             foreach (var version in versions)
@@ -2211,7 +2211,7 @@ namespace HarukaStudio.GUI
         {
             if (exportableAssets.Count > 0)
             {
-                Logger.Info("正在更新容器路径…");
+                Logger.Info("Updating Containers...");
                 assetListView.BeginUpdate();
                 foreach (var asset in exportableAssets)
                 {
@@ -2235,7 +2235,7 @@ namespace HarukaStudio.GUI
                     }
                 }
                 assetListView.EndUpdate();
-                Logger.Info("更新完成。");
+                Logger.Info("Updated !!");
             }
         }
 
@@ -2328,7 +2328,7 @@ namespace HarukaStudio.GUI
             ResetForm();
 
             Studio.Game = game;
-            Logger.Info($"当前原神版本：{UiText.GameVersion(Studio.Game.Type)}");
+            Logger.Info($"Genshin Impact version: {UiText.GameVersion(Studio.Game.Type)}");
 
             assetsManager.SpecifyUnityVersion = specifyUnityVersion.Text;
             assetsManager.Game = Studio.Game;
@@ -2374,7 +2374,7 @@ namespace HarukaStudio.GUI
             {
                 if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                 {
-                    Logger.Warning("名称包含无效字符。");
+                    Logger.Warning("Name has invalid characters !!");
                     InvokeUpdate(miscToolStripMenuItem, true);
                     return;
                 }
@@ -2383,14 +2383,14 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                Logger.Error("索引名称为空，请在上方输入名称。");
+                Logger.Error("Map name is empty, please enter any name in ComboBox above");
                 InvokeUpdate(miscToolStripMenuItem, true);
                 return;
             }
 
             if (File.Exists(Path.Combine(AssetsHelper.MapName, $"{name}.bin")))
             {
-                var acceptOverride = MessageBox.Show("索引已存在，是否覆盖？", "警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var acceptOverride = MessageBox.Show("Map already exist, Do you want to override it ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (acceptOverride != DialogResult.Yes)
                 {
                     InvokeUpdate(miscToolStripMenuItem, true);
@@ -2400,12 +2400,12 @@ namespace HarukaStudio.GUI
 
             var version = specifyUnityVersion.Text;
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.Title = "选择原神资源文件夹";
+            openFolderDialog.Title = "Select Game Folder";
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                Logger.Info("正在扫描文件…");
+                Logger.Info("Scanning for files...");
                 var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                Logger.Info($"找到 {files.Length} 个文件");
+                Logger.Info($"Found {files.Length} files");
                 AssetsHelper.SetUnityVersion(version);
                 await Task.Run(() => AssetsHelper.BuildCABMap(files, name, openFolderDialog.Folder, Studio.Game));
             }
@@ -2430,7 +2430,7 @@ namespace HarukaStudio.GUI
             {
                 if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                 {
-                    Logger.Warning("名称包含无效字符。");
+                    Logger.Warning("Name has invalid characters !!");
                     InvokeUpdate(miscToolStripMenuItem, true);
                     return;
                 }
@@ -2439,14 +2439,14 @@ namespace HarukaStudio.GUI
             }
             else
             {
-                Logger.Error("索引名称为空，请在上方输入名称。");
+                Logger.Error("Map name is empty, please enter any name in ComboBox above");
                 InvokeUpdate(miscToolStripMenuItem, true);
                 return;
             }
 
             if (File.Exists(Path.Combine(AssetsHelper.MapName, $"{name}.bin")))
             {
-                var acceptOverride = MessageBox.Show("索引已存在，是否覆盖？", "警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                var acceptOverride = MessageBox.Show("Map already exist, Do you want to override it ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (acceptOverride != DialogResult.Yes)
                 {
                     InvokeUpdate(miscToolStripMenuItem, true);
@@ -2456,16 +2456,16 @@ namespace HarukaStudio.GUI
 
             var version = specifyUnityVersion.Text;
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.Title = "选择原神资源文件夹";
+            openFolderDialog.Title = "Select Game Folder";
             if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
             {
-                Logger.Info("正在扫描文件…");
+                Logger.Info("Scanning for files...");
                 var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                Logger.Info($"找到 {files.Length} 个文件");
+                Logger.Info($"Found {files.Length} files");
 
                 var saveFolderDialog = new OpenFolderDialog();
                 saveFolderDialog.InitialFolder = saveDirectoryBackup;
-                saveFolderDialog.Title = "选择输出文件夹";
+                saveFolderDialog.Title = "Select Output Folder";
                 if (saveFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
                     saveDirectoryBackup = saveFolderDialog.Folder;
@@ -2481,7 +2481,7 @@ namespace HarukaStudio.GUI
             miscToolStripMenuItem.DropDown.Visible = false;
             InvokeUpdate(miscToolStripMenuItem, false);
 
-            var acceptDelete = MessageBox.Show("将删除索引，此操作无法撤销。是否继续？", "警告", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var acceptDelete = MessageBox.Show("Map will be deleted, this can't be undone, continue ?", "Warning", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (acceptDelete != DialogResult.Yes)
             {
                 InvokeUpdate(miscToolStripMenuItem, true);
@@ -2493,7 +2493,7 @@ namespace HarukaStudio.GUI
             if (File.Exists(path))
             {
                 File.Delete(path);
-                Logger.Info($"已删除 {name}。");
+                Logger.Info($"{name} deleted successfully !!");
                 MapNameComboBox.SelectedIndexChanged -= new EventHandler(specifyNameComboBox_SelectedIndexChanged);
                 MapNameComboBox.SelectedIndex = 0;
                 MapNameComboBox.SelectedIndexChanged += new EventHandler(specifyNameComboBox_SelectedIndexChanged);
@@ -2530,7 +2530,12 @@ namespace HarukaStudio.GUI
                 return;
             }
 
-            logWindow ??= WezTermLogWindow.TryOpen(logger);
+            if (logWindow is null)
+            {
+                logWindow = AlacrittyLogWindow.TryOpen(logger);
+                if (logWindow is not null)
+                    _ = CloseWhenLogWindowExitsAsync(logWindow);
+            }
             if (logWindow is not null)
             {
                 Logger.Default = logWindow;
@@ -2540,7 +2545,7 @@ namespace HarukaStudio.GUI
             if (ConsoleHelper.GetConsoleWindow() == IntPtr.Zero)
             {
                 ConsoleHelper.AllocConsole();
-                ConsoleHelper.SetConsoleTitle("调试控制台");
+                ConsoleHelper.SetConsoleTitle("Debug Console");
             }
             Logger.Default = new GuiConsoleLogger();
             ConsoleHelper.ShowWindow(ConsoleHelper.GetConsoleWindow(), ConsoleHelper.SW_SHOW);
@@ -2549,8 +2554,15 @@ namespace HarukaStudio.GUI
         private void CloseLogWindow()
         {
             Logger.Default = logger;
-            logWindow?.Dispose();
+            var window = logWindow;
             logWindow = null;
+            window?.Dispose();
+        }
+
+        private async Task CloseWhenLogWindowExitsAsync(AlacrittyLogWindow window)
+        {
+            if (await window.WindowClosed && ReferenceEquals(logWindow, window) && !IsDisposed)
+                Close();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -2584,7 +2596,7 @@ namespace HarukaStudio.GUI
             Properties.Settings.Default.loggerEventType = (int)currentFlags;
             Properties.Settings.Default.Save();
 
-            Logger.Info($"日志级别已更新：{UiText.LogLevel((LoggerEvent)clickedItem.Tag)}，启用状态：{(clickedItem.Checked ? "是" : "否")}");
+            Logger.Info($"Log level {UiText.LogLevel((LoggerEvent)clickedItem.Tag)} is now {(clickedItem.Checked ? "enabled" : "disabled")}.");
         }
 
         private void loggedEventsMenuItem_DropDownClosing(object sender, ToolStripDropDownClosingEventArgs e)
@@ -2605,7 +2617,7 @@ namespace HarukaStudio.GUI
 
         private void abortStripMenuItem_Click(object sender, EventArgs e)
         {
-            Logger.Info("正在中止…");
+            Logger.Info("Aborting....");
             assetsManager.tokenSource.Cancel();
             AssetsHelper.tokenSource.Cancel();
         }
@@ -2614,16 +2626,16 @@ namespace HarukaStudio.GUI
         {
             if (skipContainer.Checked)
             {
-                Logger.Info("已启用跳过容器路径恢复，操作已中止。");
+                Logger.Info("Skip container is enabled, aborting...");
                 return;
             }
             miscToolStripMenuItem.DropDown.Visible = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "资源路径索引 JSON 文件|*.json" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "Asset Index JSON File|*.json" };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = openFileDialog.FileName;
-                Logger.Info($"正在加载资源路径索引…");
+                Logger.Info($"Loading AI...");
                 InvokeUpdate(loadAIToolStripMenuItem, false);
                 await Task.Run(() => ResourceIndex.FromFile(path));
                 UpdateContainers();
@@ -2635,7 +2647,7 @@ namespace HarukaStudio.GUI
         {
             miscToolStripMenuItem.DropDown.Visible = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "CAB 依赖索引文件|*.bin" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "CABMap File|*.bin" };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 var path = openFileDialog.FileName;
@@ -2663,9 +2675,9 @@ namespace HarukaStudio.GUI
 
             var saveFileDialog = new SaveFileDialog()
             {
-                Filter = "资源索引文件 (*.map)|*.map",
+                Filter = "Map file (*.map)|*.map",
                 DefaultExt = "map",
-                Title = "选择输出文件（扩展名将根据所选格式自动调整）",
+                Title = "Select Output File (format will auto adjust according to what you selected)",
                 InitialDirectory = saveDirectory,
             };
 
@@ -2680,7 +2692,7 @@ namespace HarukaStudio.GUI
                 {
                     if (input.IndexOfAny(Path.GetInvalidFileNameChars()) != -1)
                     {
-                        Logger.Warning("名称包含无效字符。");
+                        Logger.Warning("Name has invalid characters !!");
                         InvokeUpdate(miscToolStripMenuItem, true);
                         return;
                     }
@@ -2690,12 +2702,12 @@ namespace HarukaStudio.GUI
 
                 var version = specifyUnityVersion.Text;
                 var openFolderDialog = new OpenFolderDialog();
-                openFolderDialog.Title = $"选择原神资源文件夹";
+                openFolderDialog.Title = $"Select Game Folder";
                 if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
                 {
-                    Logger.Info("正在扫描文件…");
+                    Logger.Info("Scanning for files...");
                     var files = Directory.GetFiles(openFolderDialog.Folder, "*.*", SearchOption.AllDirectories).ToArray();
-                    Logger.Info($"找到 {files.Length} 个文件");
+                    Logger.Info($"Found {files.Length} files");
 
                     AssetsHelper.SetUnityVersion(version);
                     await Task.Run(() => AssetsHelper.BuildAssetMap(files, name, Studio.Game, saveDirectory, exportListType));
@@ -2723,7 +2735,7 @@ namespace HarukaStudio.GUI
             ERRCHECK(result);
             if (version < FMOD.VERSION.number)
             {
-                Logger.Error($"FMOD 版本过旧：当前为 {version:X}，程序要求 {FMOD.VERSION.number:X}。");
+                Logger.Error($"Error!  You are using an old version of FMOD {version:X}.  This program requires {FMOD.VERSION.number:X}.");
                 System.Windows.Forms.Application.Exit();
             }
 
@@ -2742,7 +2754,7 @@ namespace HarukaStudio.GUI
             timer.Stop();
             FMODprogressBar.Value = 0;
             FMODtimerLabel.Text = "0:00.0 / 0:00.0";
-            FMODstatusLabel.Text = "已停止";
+            FMODstatusLabel.Text = "Stopped";
             FMODinfoLabel.Text = "";
 
             if (sound != null && sound.isValid())
@@ -2772,13 +2784,13 @@ namespace HarukaStudio.GUI
                     result = system.playSound(sound, null, false, out channel);
                     if (ERRCHECK(result)) { return; }
 
-                    FMODpauseButton.Text = "暂停";
+                    FMODpauseButton.Text = "Pause";
                 }
                 else
                 {
                     result = system.playSound(sound, null, false, out channel);
                     if (ERRCHECK(result)) { return; }
-                    FMODstatusLabel.Text = "正在播放";
+                    FMODstatusLabel.Text = "Playing";
 
                     if (FMODprogressBar.Value > 0)
                     {
@@ -2814,14 +2826,14 @@ namespace HarukaStudio.GUI
 
                     if (paused)
                     {
-                        FMODstatusLabel.Text = "正在播放";
-                        FMODpauseButton.Text = "暂停";
+                        FMODstatusLabel.Text = "Playing";
+                        FMODpauseButton.Text = "Pause";
                         timer.Start();
                     }
                     else
                     {
-                        FMODstatusLabel.Text = "已暂停";
-                        FMODpauseButton.Text = "继续";
+                        FMODstatusLabel.Text = "Paused";
+                        FMODpauseButton.Text = "Resume";
                         timer.Stop();
                     }
                 }
@@ -2847,8 +2859,8 @@ namespace HarukaStudio.GUI
                     timer.Stop();
                     FMODprogressBar.Value = 0;
                     FMODtimerLabel.Text = "0:00.0 / 0:00.0";
-                    FMODstatusLabel.Text = "已停止";
-                    FMODpauseButton.Text = "暂停";
+                    FMODstatusLabel.Text = "Stopped";
+                    FMODpauseButton.Text = "Pause";
                 }
             }
         }
@@ -2961,7 +2973,7 @@ namespace HarukaStudio.GUI
 
             FMODtimerLabel.Text = $"{ms / 1000 / 60}:{ms / 1000 % 60}.{ms / 10 % 100} / {FMODlenms / 1000 / 60}:{FMODlenms / 1000 % 60}.{FMODlenms / 10 % 100}";
             FMODprogressBar.Value = (int)(ms * 1000 / FMODlenms);
-            FMODstatusLabel.Text = paused ? "已暂停" : playing ? "正在播放" : "已停止";
+            FMODstatusLabel.Text = paused ? "Paused " : playing ? "Playing" : "Stopped";
 
             if (system != null && channel != null)
             {
@@ -2974,7 +2986,7 @@ namespace HarukaStudio.GUI
             if (result != FMOD.RESULT.OK)
             {
                 FMODreset();
-                StatusStripUpdate($"FMOD 音频错误：{result} - {FMOD.Error.String(result)}");
+                StatusStripUpdate($"FMOD error! {result} - {FMOD.Error.String(result)}");
                 return true;
             }
             return false;

@@ -499,7 +499,7 @@ namespace HarukaStudio.GUI
 
             if (convert.MeshList.Count == 0)
             {
-                Logger.Info($"游戏对象 {gameObject.m_Name} 没有网格，已跳过。");
+                Logger.Info($"GameObject {gameObject.m_Name} has no mesh, skipping...");
                 return false;
             }
             if (options.exportMaterials)

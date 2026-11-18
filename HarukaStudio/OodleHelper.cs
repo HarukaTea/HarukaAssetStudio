@@ -17,7 +17,7 @@ public static class OodleHelper
         }
         catch (Exception e)
         {
-            throw new IOException($"Oodle 解压错误：实际写入 {numWrite} 字节，预期为 {decompressed.Length} 字节。", e);
+            throw new IOException($"Oodle decompression error, write {numWrite} bytes but expected {decompressed.Length} bytes", e);
         }
 
         return numWrite;

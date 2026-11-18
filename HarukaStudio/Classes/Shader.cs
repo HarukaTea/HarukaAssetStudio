@@ -741,7 +741,7 @@ namespace HarukaStudio
                     }
                 } catch (System.IO.EndOfStreamException)
                 {
-                    Logger.Error($"无法解析着色器：{reader.assetsFile.originalPath} 中资源 {reader.assetsFile.fileName}（路径 ID：{reader.m_PathID}）的数据已读尽。");
+                    Logger.Error($"Failed to decode shader data in {reader.assetsFile.fileName} (PathID {reader.m_PathID}) from {reader.assetsFile.originalPath}: unexpected end of data.");
                     return;
                 }
             }
@@ -1120,7 +1120,7 @@ namespace HarukaStudio
                     m_ParsedForm = new SerializedShader(reader);
                 } catch (System.IO.EndOfStreamException)
                 {
-                    Logger.Error($"无法解析着色器：{reader.assetsFile.originalPath} 中资源 {reader.assetsFile.fileName}（路径 ID：{reader.m_PathID}）的数据已读尽。");
+                    Logger.Error($"Failed to decode shader data in {reader.assetsFile.fileName} (PathID {reader.m_PathID}) from {reader.assetsFile.originalPath}: unexpected end of data.");
                     return;
                 }
                 platforms = reader.ReadUInt32Array().Select(x => (ShaderCompilerPlatform)x).ToArray();

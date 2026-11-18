@@ -14,7 +14,7 @@ namespace HarukaStudio.GuiWeb
         public WebViewForm(bool useDevServer)
         {
             this.useDevServer = useDevServer;
-            Text = useDevServer ? "HarukaStudio GUI-Web · 开发" : "HarukaStudio GUI-Web";
+            Text = useDevServer ? "HarukaStudio GUI-Web (Development)" : "HarukaStudio GUI-Web";
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             ClientSize = new System.Drawing.Size(960, 640);
             Controls.Add(webView);
@@ -47,13 +47,13 @@ namespace HarukaStudio.GuiWeb
                 core.NavigationCompleted += (_, args) =>
                 {
                     if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                        ShowError(useDevServer ? "请先启动 Vite 开发服务，然后重新打开窗口。" : "请检查程序的 web 目录是否完整。");
+                        ShowError(useDevServer ? "Start the Vite development server, then reopen this window." : "Check that the application's web directory is complete.");
                 };
                 core.Navigate(page.AbsoluteUri);
             }
             catch (WebView2RuntimeNotFoundException)
             {
-                ShowError("请安装 Microsoft Edge WebView2 Runtime，然后重新打开窗口。");
+                ShowError("Install the Microsoft Edge WebView2 Runtime, then reopen this window.");
             }
             catch (Exception ex)
             {

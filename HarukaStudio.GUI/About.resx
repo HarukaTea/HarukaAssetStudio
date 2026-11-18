@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="textBox2.Text" xml:space="preserve">
-    <value>本项目、工具、作者及贡献者与 Unity Technologies、米哈游及其他相关公司或其关联方均无隶属关系，也未获得其赞助或授权。</value>
+    <value>This project, its tools, authors, and contributors have no affiliation with Unity Technologies, miHoYo, or any other companies involved or their affiliates. Those companies have not sponsored or authorized this project.</value>
   </data>
   <assembly alias="System.Drawing" name="System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
   <data name="$this.Icon" type="System.Resources.ResXFileRef, System.Windows.Forms">

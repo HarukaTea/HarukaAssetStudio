@@ -14,7 +14,7 @@ namespace HarukaStudio
         {
             if (!string.IsNullOrEmpty(path))
             {
-                Logger.Info(string.Format("正在解析…"));
+                Logger.Info(string.Format("Parsing...."));
                 try
                 {
                     Clear();
@@ -25,7 +25,7 @@ namespace HarukaStudio
                         var count = stream.Read(bytes, 0, bytes.Length);
 
                         if (count != bytes.Length)
-                            throw new Exception("读取资源路径索引时出错。");
+                            throw new Exception("Error While Reading AssetIndex");
 
                         var json = Encoding.UTF8.GetString(bytes);
 
@@ -37,11 +37,11 @@ namespace HarukaStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error("资源路径索引加载失败。");
+                    Logger.Error("AssetIndex was not loaded");
                     Console.WriteLine(e.ToString());
                     return;
                 }
-                Logger.Info("加载完成。");
+                Logger.Info("Loaded !!");
             }
         }
         private static void BuildBundleMap()

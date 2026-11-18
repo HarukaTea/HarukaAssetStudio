@@ -89,7 +89,7 @@ namespace HarukaStudio.GUI
             loadAssetMap.Name = "loadAssetMap";
             loadAssetMap.Size = new System.Drawing.Size(350, 51);
             loadAssetMap.TabIndex = 0;
-            loadAssetMap.Text = "加载资源索引";
+            loadAssetMap.Text = "Load AssetMap";
             loadAssetMap.UseVisualStyleBackColor = false;
             loadAssetMap.Click += loadAssetMap_Click;
             // 
@@ -101,7 +101,7 @@ namespace HarukaStudio.GUI
             clear.Name = "clear";
             clear.Size = new System.Drawing.Size(169, 51);
             clear.TabIndex = 1;
-            clear.Text = "清空";
+            clear.Text = "Clear";
             clear.UseVisualStyleBackColor = false;
             clear.Click += clear_Click;
             // 
@@ -114,7 +114,7 @@ namespace HarukaStudio.GUI
             loadSelected.Name = "loadSelected";
             loadSelected.Size = new System.Drawing.Size(350, 51);
             loadSelected.TabIndex = 2;
-            loadSelected.Text = "加载选中项";
+            loadSelected.Text = "Load Selected";
             loadSelected.UseVisualStyleBackColor = false;
             loadSelected.Click += loadSelected_Click;
             // 
@@ -127,7 +127,7 @@ namespace HarukaStudio.GUI
             exportSelected.Name = "exportSelected";
             exportSelected.Size = new System.Drawing.Size(441, 51);
             exportSelected.TabIndex = 3;
-            exportSelected.Text = "导出选中项";
+            exportSelected.Text = "Export Selected";
             exportSelected.UseVisualStyleBackColor = false;
             exportSelected.Click += exportSelected_Click;
             // 
@@ -139,7 +139,7 @@ namespace HarukaStudio.GUI
             relocateSource.Name = "relocateSource";
             relocateSource.Size = new System.Drawing.Size(212, 49);
             relocateSource.TabIndex = 4;
-            relocateSource.Text = "重新定位源文件";
+            relocateSource.Text = "Relocate source";
             relocateSource.UseVisualStyleBackColor = false;
             relocateSource.Click += relocateSource_Click;
             // 
@@ -216,7 +216,7 @@ namespace HarukaStudio.GUI
             sourceTextBox.Location = new System.Drawing.Point(462, 6);
             sourceTextBox.Margin = new Padding(6);
             sourceTextBox.Name = "sourceTextBox";
-            sourceTextBox.PlaceholderText = "源文件";
+            sourceTextBox.PlaceholderText = "Source";
             sourceTextBox.Size = new System.Drawing.Size(216, 39);
             sourceTextBox.TabIndex = 6;
             sourceTextBox.KeyPress += SourceTextBox_KeyPress;
@@ -228,7 +228,7 @@ namespace HarukaStudio.GUI
             pathTextBox.Location = new System.Drawing.Point(690, 6);
             pathTextBox.Margin = new Padding(6);
             pathTextBox.Name = "pathTextBox";
-            pathTextBox.PlaceholderText = "路径 ID";
+            pathTextBox.PlaceholderText = "PathID";
             pathTextBox.Size = new System.Drawing.Size(216, 39);
             pathTextBox.TabIndex = 7;
             pathTextBox.KeyPress += PathTextBox_KeyPress;
@@ -240,7 +240,7 @@ namespace HarukaStudio.GUI
             nameTextBox.Location = new System.Drawing.Point(6, 6);
             nameTextBox.Margin = new Padding(6);
             nameTextBox.Name = "nameTextBox";
-            nameTextBox.PlaceholderText = "名称";
+            nameTextBox.PlaceholderText = "Name";
             nameTextBox.Size = new System.Drawing.Size(216, 39);
             nameTextBox.TabIndex = 4;
             nameTextBox.KeyPress += NameTextBox_KeyPress;
@@ -252,7 +252,7 @@ namespace HarukaStudio.GUI
             containerTextBox.Location = new System.Drawing.Point(234, 6);
             containerTextBox.Margin = new Padding(6);
             containerTextBox.Name = "containerTextBox";
-            containerTextBox.PlaceholderText = "容器路径";
+            containerTextBox.PlaceholderText = "Container";
             containerTextBox.Size = new System.Drawing.Size(216, 39);
             containerTextBox.TabIndex = 5;
             containerTextBox.KeyPress += ContainerTextBox_KeyPress;
@@ -266,7 +266,7 @@ namespace HarukaStudio.GUI
             searchBtn.Name = "searchBtn";
             searchBtn.Size = new System.Drawing.Size(211, 55);
             searchBtn.TabIndex = 10;
-            searchBtn.Text = "搜索";
+            searchBtn.Text = "Search";
             searchBtn.UseVisualStyleBackColor = false;
             searchBtn.Click += searchBtn_Click;
             // 
@@ -277,7 +277,7 @@ namespace HarukaStudio.GUI
             hashTextBox.Location = new System.Drawing.Point(1146, 6);
             hashTextBox.Margin = new Padding(6);
             hashTextBox.Name = "hashTextBox";
-            hashTextBox.PlaceholderText = "哈希值";
+            hashTextBox.PlaceholderText = "Hash";
             hashTextBox.Size = new System.Drawing.Size(210, 39);
             hashTextBox.TabIndex = 8;
             hashTextBox.KeyPress += HashTextBox_KeyPress;
@@ -290,7 +290,7 @@ namespace HarukaStudio.GUI
             filterSelectTypesBtn.Name = "filterSelectTypesBtn";
             filterSelectTypesBtn.Size = new System.Drawing.Size(220, 59);
             filterSelectTypesBtn.TabIndex = 11;
-            filterSelectTypesBtn.Text = "选择类型";
+            filterSelectTypesBtn.Text = "Select Types";
             filterSelectTypesBtn.UseVisualStyleBackColor = false;
             filterSelectTypesBtn.Click += filterSelectTypesBtn_Click;
             // 
@@ -321,7 +321,7 @@ namespace HarukaStudio.GUI
             loadMapTwoBtn.Name = "loadMapTwoBtn";
             loadMapTwoBtn.Size = new System.Drawing.Size(516, 48);
             loadMapTwoBtn.TabIndex = 0;
-            loadMapTwoBtn.Text = "加载第二份索引";
+            loadMapTwoBtn.Text = "Load second map";
             loadMapTwoBtn.UseVisualStyleBackColor = false;
             loadMapTwoBtn.Click += loadMapTwoBtn_Click;
             // 
@@ -334,7 +334,7 @@ namespace HarukaStudio.GUI
             clearMapTwoBtn.Name = "clearMapTwoBtn";
             clearMapTwoBtn.Size = new System.Drawing.Size(516, 48);
             clearMapTwoBtn.TabIndex = 1;
-            clearMapTwoBtn.Text = "清空第二份索引";
+            clearMapTwoBtn.Text = "Clear second map";
             clearMapTwoBtn.UseVisualStyleBackColor = false;
             clearMapTwoBtn.Click += clearMapTwoBtn_Click;
             // 
@@ -344,7 +344,7 @@ namespace HarukaStudio.GUI
             secondMapFilter.DropDownStyle = ComboBoxStyle.DropDownList;
             secondMapFilter.Enabled = false;
             secondMapFilter.FormattingEnabled = true;
-            secondMapFilter.Items.AddRange(new object[] { "仅第一份索引中存在的资源", "仅第二份索引中存在的资源", "内容发生变化的资源" });
+            secondMapFilter.Items.AddRange(new object[] { "Assets Only in First Map", "Assets Only in Second Map", "Assets with Differences" });
             secondMapFilter.Location = new System.Drawing.Point(1062, 4);
             secondMapFilter.Margin = new Padding(6, 4, 6, 4);
             secondMapFilter.Name = "secondMapFilter";
@@ -363,7 +363,7 @@ namespace HarukaStudio.GUI
             Name = "AssetBrowser";
             Padding = new Padding(20, 15, 20, 20);
             StartPosition = FormStartPosition.CenterScreen;
-            Text = "资源浏览器";
+            Text = "Asset Browser";
             FormClosing += AssetBrowser_FormClosing;
             tableLayoutPanel2.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)assetDataGridView).EndInit();

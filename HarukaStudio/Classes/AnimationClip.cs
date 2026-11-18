@@ -1350,7 +1350,7 @@ namespace HarukaStudio
                 reader.Position = tailStart;
                 if (TryReadTail(reader, !preferShort))
                 {
-                    Logger.Warning($"动画肌肉数据：{reader.Game.Type} 的 m_IndexArray 无法按 {(preferShort ? "Int16" : "Int32")} 解析，已改为 {(preferShort ? "Int32" : "Int16")}。");
+                    Logger.Warning($"Could not read m_IndexArray in {reader.Game.Type} animation muscle data as {(preferShort ? "Int16" : "Int32")}. Retrying as {(preferShort ? "Int32" : "Int16")}.");
                 }
                 else
                 {

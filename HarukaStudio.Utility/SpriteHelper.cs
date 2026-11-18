@@ -86,7 +86,7 @@ namespace HarukaStudio
                         }
                         catch (Exception e)
                         {
-                            Logger.Warning($"无法正确渲染打包精灵 {m_Sprite.m_Name}。\n{e}");
+                            Logger.Warning($"{m_Sprite.m_Name} Unable to render the packed sprite correctly.\n{e}");
                         }
                     }
 

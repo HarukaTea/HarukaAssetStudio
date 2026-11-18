@@ -51,12 +51,12 @@ namespace HarukaStudio
                 versions = await DownloadString(url, TimeSpan.FromSeconds(2));
                 if (string.IsNullOrEmpty(versions))
                 {
-                    Logger.Warning("无法加载资源路径索引的版本列表。");
+                    Logger.Warning("Could not load AI versions !!");
                     return false;
                 }
                 if (!await StoreCommit(VersionIndexKey, VersionIndexName))
                 {
-                    throw new Exception("无法保存索引版本列表。");
+                    throw new Exception("Failed to store version list !!");
                 }
                 File.WriteAllText(path, versions);
             }
@@ -77,16 +77,16 @@ namespace HarukaStudio
                 path = GetPath(version);
                 if (await NeedDownload(version, versionIndex.MappedPath))
                 {
-                    Logger.Info("正在下载…");
+                    Logger.Info("Downloading...");
                     var json = await DownloadString(url, TimeSpan.FromMinutes(2));
                     if (string.IsNullOrEmpty(json))
                     {
-                        Logger.Warning("无法加载资源路径索引。");
+                        Logger.Warning("Could not load AI !!");
                         return "";
                     }
                     if (!await StoreCommit(version, versionIndex.MappedPath))
                     {
-                        throw new Exception("无法保存资源路径索引。");
+                        throw new Exception("Failed to store AI !!");
                     }
                     File.WriteAllText(path, json);
                 }
@@ -111,11 +111,11 @@ namespace HarukaStudio
                 }
                 catch (TaskCanceledException ex)
                 {
-                    Logger.Warning($"下载 {Path.GetFileName(url)} 超时：{ex.Message}");
+                    Logger.Warning($"Timeout occured while trying to download {Path.GetFileName(url)}, {ex.Message}");
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warning($"下载 {Path.GetFileName(url)} 失败：{ex.Message}");
+                    Logger.Warning($"Failed to download {Path.GetFileName(url)}, {ex.Message}");
                 }
             }
             return content;
@@ -215,7 +215,7 @@ namespace HarukaStudio
             }
             catch (Exception)
             {
-                Logger.Warning($"无法解析最新提交：{Path.GetFileName(path)}");
+                Logger.Warning($"Failed to parse latest commit {Path.GetFileName(path)}");
             }
             return commit;
         }

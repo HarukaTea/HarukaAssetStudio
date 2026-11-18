@@ -31,7 +31,7 @@ namespace HarukaStudio
                     catch
                     {
                         _fileLogging = false;
-                        Error("日志文件正在使用中，已关闭文件日志。");
+                        Error("log file is already in use, disabling...");
                         return;
                     }
                 }

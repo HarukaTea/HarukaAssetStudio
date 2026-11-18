@@ -148,7 +148,7 @@ namespace HarukaStudio
         {
             Header header = new Header();
             header.signature = reader.ReadStringToNull(20);
-            Logger.Verbose($"已解析文件标识：{header.signature}");
+            Logger.Verbose($"Parsed signature {header.signature}");
             switch (header.signature)
             {
                 case "UnityFS":
@@ -207,20 +207,20 @@ namespace HarukaStudio
         {
             Stream blocksStream;
             var uncompressedSizeSum = m_BlocksInfo.Sum(x => (long)x.uncompressedSize);
-            Logger.Verbose($"解压后数据块的总大小：{uncompressedSizeSum}");
+            Logger.Verbose($"Total size of decompressed blocks: {uncompressedSizeSum}");
 
             // Guard against corrupt/misaligned block info that would request multi-GB buffers.
             // Real UnityFS blocks are rarely more than a few hundred MB decompressed.
             const long maxInMemory = 512L * 1024 * 1024; // 512 MB
             if (uncompressedSizeSum <= 0)
             {
-                throw new InvalidDataException($"解压后的数据块大小无效：{uncompressedSizeSum}");
+                throw new InvalidDataException($"Invalid decompressed block size: {uncompressedSizeSum}");
             }
             if (uncompressedSizeSum >= int.MaxValue || uncompressedSizeSum > maxInMemory)
             {
                 /*var memoryMappedFile = MemoryMappedFile.CreateNew(null, uncompressedSizeSum);
                 assetsDataStream = memoryMappedFile.CreateViewStream();*/
-                Logger.Verbose($"数据块较大（{uncompressedSizeSum} 字节），将使用临时文件。");
+                Logger.Verbose($"Using temp file for large decompressed blocks ({uncompressedSizeSum} bytes)");
                 blocksStream = new FileStream(path + ".temp", FileMode.Create, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
             }
             else
@@ -235,7 +235,7 @@ namespace HarukaStudio
 
         private void ReadBlocksAndDirectory(FileReader reader, Stream blocksStream)
         {
-            Logger.Verbose($"正在将数据块及目录写入数据流…");
+            Logger.Verbose($"Writing block and directory to blocks stream...");
 
             var isCompressed = m_Header.signature == "UnityWeb";
             foreach (var blockInfo in m_BlocksInfo)
@@ -253,7 +253,7 @@ namespace HarukaStudio
             var blocksReader = new EndianBinaryReader(blocksStream);
             var nodesCount = blocksReader.ReadInt32();
             m_DirectoryInfo = new List<Node>();
-            Logger.Verbose($"目录条目数：{nodesCount}");
+            Logger.Verbose($"Directory count: {nodesCount}");
             for (int i = 0; i < nodesCount; i++)
             {
                 m_DirectoryInfo.Add(new Node
@@ -267,7 +267,7 @@ namespace HarukaStudio
 
         public void ReadFiles(Stream blocksStream, string path)
         {
-            Logger.Verbose($"正在从数据块流中写出文件…");
+            Logger.Verbose($"Writing files from blocks stream...");
 
             fileList = new List<StreamFile>();
             // Prefer zero-copy slices over the decompressed block buffer when possible.
@@ -330,7 +330,7 @@ namespace HarukaStudio
                 reader.ReadByte();
             }
 
-            Logger.Verbose($"资源包头信息：{m_Header}");
+            Logger.Verbose($"Bundle header: {m_Header}");
         }
 
         private void ReadBlocksInfoAndDirectory(FileReader reader)
@@ -366,7 +366,7 @@ namespace HarukaStudio
             var blocksInfoBytesSpan = blocksInfoBytes.AsSpan(0, (int)m_Header.compressedBlocksInfoSize);
             var uncompressedSize = m_Header.uncompressedBlocksInfoSize;
             var compressionType = (CompressionType)(m_Header.flags & ArchiveFlags.CompressionTypeMask);
-            Logger.Verbose($"数据块信息的压缩类型：{compressionType}");
+            Logger.Verbose($"BlockInfo compression type: {compressionType}");
             switch (compressionType) //kArchiveCompressionTypeMask
             {
                 case CompressionType.None: //None
@@ -394,7 +394,7 @@ namespace HarukaStudio
                             var numWrite = LZ4.Instance.Decompress(blocksInfoBytesSpan, uncompressedBytesSpan);
                             if (numWrite != uncompressedSize)
                             {
-                                throw new IOException($"LZ4 解压错误：实际写入 {numWrite} 字节，预期为 {uncompressedSize} 字节。");
+                                throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
                             }
                             blocksInfoUncompresseddStream = new MemoryStream(uncompressedBytesSpan.ToArray());
                         }
@@ -407,11 +407,11 @@ namespace HarukaStudio
                 case CompressionType.Lz4Mr0k: //Lz4Mr0k
                     if (blocksInfoBytesSpan.StartsWith("mr0k"u8))
                     {
-                        throw new NotSupportedException("正式服不支持此旧版资源包。");
+                        throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
                     }
                     goto case CompressionType.Lz4HC;
                 default:
-                    throw new IOException($"不支持的压缩类型：{compressionType}");
+                    throw new IOException($"Unsupported compression type {compressionType}");
             }
             using (var blocksInfoReader = new EndianBinaryReader(blocksInfoUncompresseddStream))
             {
@@ -420,7 +420,7 @@ namespace HarukaStudio
                 }
                 var blocksInfoCount = blocksInfoReader.ReadInt32();
                 m_BlocksInfo = new List<StorageBlock>();
-                Logger.Verbose($"数据块数量：{blocksInfoCount}");
+                Logger.Verbose($"Blocks count: {blocksInfoCount}");
                 for (int i = 0; i < blocksInfoCount; i++)
                 {
                     m_BlocksInfo.Add(new StorageBlock
@@ -430,12 +430,12 @@ namespace HarukaStudio
                         flags = (StorageBlockFlags)blocksInfoReader.ReadUInt16()
                     });
 
-                    Logger.Verbose($"数据块 {i} 的信息：{m_BlocksInfo[i]}");
+                    Logger.Verbose($"Block {i}: {m_BlocksInfo[i]}");
                 }
 
                 var nodesCount = blocksInfoReader.ReadInt32();
                 m_DirectoryInfo = new List<Node>();
-                Logger.Verbose($"目录条目数：{nodesCount}");
+                Logger.Verbose($"Directory count: {nodesCount}");
                 for (int i = 0; i < nodesCount; i++)
                 {
                     m_DirectoryInfo.Add(new Node
@@ -446,7 +446,7 @@ namespace HarukaStudio
                         path = blocksInfoReader.ReadStringToNull(),
                     });
 
-                    Logger.Verbose($"目录条目 {i} 的信息：{m_DirectoryInfo[i]}");
+                    Logger.Verbose($"Directory entry {i}: {m_DirectoryInfo[i]}");
                 }
             }
             if ((m_Header.flags & ArchiveFlags.BlockInfoNeedPaddingAtStart) != 0)
@@ -457,15 +457,15 @@ namespace HarukaStudio
 
         private void ReadBlocks(FileReader reader, Stream blocksStream)
         {
-            Logger.Verbose($"正在写入数据块流…");
+            Logger.Verbose($"Writing block to blocks stream...");
 
 
             for (int i = 0; i < m_BlocksInfo.Count; i++)
             {
-                Logger.Verbose($"正在读取数据块 {i}…");
+                Logger.Verbose($"Reading block {i}...");
                 var blockInfo = m_BlocksInfo[i];
                 var compressionType = (CompressionType)(blockInfo.flags & StorageBlockFlags.CompressionTypeMask);
-                Logger.Verbose($"数据块压缩类型：{compressionType}");
+                Logger.Verbose($"Block compression type {compressionType}");
                 switch (compressionType) //kStorageBlockCompressionTypeMask
                 {
                     case CompressionType.None: //None
@@ -506,13 +506,13 @@ namespace HarukaStudio
                                 reader.Read(compressedBytesSpan);
                                 if (compressionType == CompressionType.OodleMr0k && compressedBytesSpan.StartsWith("mr0k"u8))
                                 {
-                                    throw new NotSupportedException("正式服不支持此旧版资源包。");
+                                    throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
                                 }
 
                                 var numWrite = OodleHelper.Decompress(compressedBytesSpan, uncompressedBytesSpan);
                                 if (numWrite != uncompressedSize)
                                 {
-                                    Logger.Warning($"Oodle 解压错误：实际写入 {numWrite} 字节，预期为 {uncompressedSize} 字节。");
+                                    Logger.Warning($"Oodle decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
                                 }
                             }
                             finally
@@ -545,12 +545,12 @@ namespace HarukaStudio
                                 
                                 if (compressionType == CompressionType.Lz4Mr0k && compressedBytesSpan.StartsWith("mr0k"u8))
                                 {
-                                    throw new NotSupportedException("正式服不支持此旧版资源包。");
+                                    throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
                                 }
                                 var numWrite = LZ4.Instance.Decompress(compressedBytesSpan, uncompressedBytesSpan);
                                 if (numWrite != uncompressedSize)
                                 {
-                                    throw new IOException($"LZ4 解压错误：实际写入 {numWrite} 字节，预期为 {uncompressedSize} 字节。");
+                                    throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
                                 }
 
                                 blocksStream.Write(uncompressedBytesSpan);
@@ -563,7 +563,7 @@ namespace HarukaStudio
                             break;
                         }
                     default:
-                        throw new IOException($"不支持的压缩类型：{compressionType}");
+                        throw new IOException($"Unsupported compression type {compressionType}");
                 }
             }
             blocksStream.Position = 0;

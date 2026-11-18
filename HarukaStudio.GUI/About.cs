@@ -25,7 +25,7 @@ namespace HarukaStudio.GUI
 
         private string GetLicenseText()
         {
-            string license = "MIT 许可证（原文）";
+            string license = "MIT License";
 
             if (File.Exists("LICENSE"))
             {

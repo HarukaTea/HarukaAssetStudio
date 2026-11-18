@@ -34,7 +34,7 @@ namespace HarukaStudio.GUI
                 case LoggerEvent.Error:
                     if (ShowErrorMessage)
                     {
-                        MessageBox.Show(message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                     break;
                 default:

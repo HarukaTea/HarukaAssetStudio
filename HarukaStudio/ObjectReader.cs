@@ -32,13 +32,13 @@ namespace HarukaStudio
             else
             {
                 type = ClassIDType.UnknownType;
-                Logger.Warning($"文件 {assetsFile.fileName} 中路径 ID 为 {m_PathID} 的对象使用了未知类型编号 {objectInfo.classID}。");
+                Logger.Warning($"Object {m_PathID} in {assetsFile.fileName} has unknown class ID {objectInfo.classID}.");
             }
             serializedType = objectInfo.serializedType;
             platform = assetsFile.m_TargetPlatform;
             m_Version = assetsFile.header.m_Version;
 
-            Logger.Verbose($"已初始化 {assetsFile.fileName} 中的 {type} 对象读取器，路径 ID 为 {m_PathID}。");
+            Logger.Verbose($"Initialized the reader for {type} in {assetsFile.fileName}, PathID {m_PathID}.");
         }
 
         public override int Read(byte[] buffer, int index, int count)
@@ -46,14 +46,14 @@ namespace HarukaStudio
             var pos = Position - byteStart;
             if (pos + count > byteSize)
             {
-                throw new EndOfStreamException("无法读取超出数据流末尾的内容。");
+                throw new EndOfStreamException("Unable to read beyond the end of the stream.");
             }
             return base.Read(buffer, index, count);
         }
 
         public void Reset()
         {
-            Logger.Verbose($"正在将读取位置重置为对象偏移量 0x{byteStart:X8}…");
+            Logger.Verbose($"Resetting reader position to object offset 0x{byteStart:X8}...");
             Position = byteStart;
         }
 

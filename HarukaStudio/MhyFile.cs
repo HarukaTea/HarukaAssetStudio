@@ -60,9 +60,9 @@ namespace HarukaStudio
             reader.Endian = EndianType.LittleEndian;
 
             signature = reader.ReadStringToNull(4);
-            Logger.Verbose($"已解析文件标识：{signature}");
+            Logger.Verbose($"Parsed signature {signature}");
             if (signature != "mhy0" && signature != "mhy1")
-                throw new Exception("不是有效的 mhy 文件。");
+                throw new Exception("not a mhy file");
 
             m_Header = new BundleFile.Header
             {
@@ -72,7 +72,7 @@ namespace HarukaStudio
                 compressedBlocksInfoSize = reader.ReadUInt32(),
                 flags = (ArchiveFlags)0x43
             };
-            Logger.Verbose($"文件头：{m_Header}");
+            Logger.Verbose($"Header: {m_Header}");
             ReadBlocksInfoAndDirectory(reader);
             using var blocksStream = CreateBlocksStream(reader.FullPath);
             ReadBlocks(reader, blocksStream);
@@ -99,11 +99,11 @@ namespace HarukaStudio
                 offset = 48;
             }
 
-            Logger.Verbose($"解扰后的数据块信息标识：{Convert.ToHexString(blocksInfo, 0 , 4)}");
+            Logger.Verbose($"Descrambled blocksInfo signature {Convert.ToHexString(blocksInfo, 0 , 4)}");
             using MemoryStream blocksInfoStream = new MemoryStream(blocksInfo, offset, (int)m_Header.compressedBlocksInfoSize - offset);
             using EndianBinaryReader blocksInfoReader = new EndianBinaryReader(blocksInfoStream);
             m_Header.uncompressedBlocksInfoSize = blocksInfoReader.ReadMhyUInt();
-            Logger.Verbose($"解压后的数据块信息大小：0x{m_Header.uncompressedBlocksInfoSize:X8}");
+            Logger.Verbose($"uncompressed blocksInfo size: 0x{m_Header.uncompressedBlocksInfoSize:X8}");
             var compressedBlocksInfo = blocksInfoReader.ReadBytes((int)blocksInfoReader.Remaining);
 
             var uncompressedBlocksInfo = ArrayPool<byte>.Shared.Rent((int)m_Header.uncompressedBlocksInfoSize);
@@ -114,12 +114,12 @@ namespace HarukaStudio
                 int numWrite;
                 numWrite = Decompress(compressedBlocksInfo, uncompressedBlocksInfoSpan);
 
-                Logger.Verbose($"正在将数据块及目录写入数据流…");
+                Logger.Verbose($"Writing block and directory to blocks stream...");
                 using var blocksInfoUncompressedStream = new MemoryStream(uncompressedBlocksInfo, 0, (int)m_Header.uncompressedBlocksInfoSize);
                 using var blocksInfoUncompressedReader = new EndianBinaryReader(blocksInfoUncompressedStream);
                 var nodesCount = blocksInfoUncompressedReader.ReadMhyInt();
                 m_DirectoryInfo = new List<BundleFile.Node>();
-                Logger.Verbose($"目录条目数：{nodesCount}");
+                Logger.Verbose($"Directory count: {nodesCount}");
                 for (int i = 0; i < nodesCount; i++)
                 {
                     m_DirectoryInfo.Add(new BundleFile.Node
@@ -130,12 +130,12 @@ namespace HarukaStudio
                         size = blocksInfoUncompressedReader.ReadMhyUInt()
                     });
 
-                    Logger.Verbose($"目录条目 {i} 的信息：{m_DirectoryInfo[i]}");
+                    Logger.Verbose($"Directory entry {i}: {m_DirectoryInfo[i]}");
                 }
 
                 var blocksInfoCount = blocksInfoUncompressedReader.ReadMhyInt();
                 m_BlocksInfo = new List<BundleFile.StorageBlock>();
-                Logger.Verbose($"数据块数量：{blocksInfoCount}");
+                Logger.Verbose($"Blocks count: {blocksInfoCount}");
                 for (int i = 0; i < blocksInfoCount; i++)
                 {
                     m_BlocksInfo.Add(new BundleFile.StorageBlock
@@ -145,7 +145,7 @@ namespace HarukaStudio
                         flags = (StorageBlockFlags)0x43
                     });
 
-                    Logger.Verbose($"数据块 {i} 的信息：{m_BlocksInfo[i]}");
+                    Logger.Verbose($"Block {i}: {m_BlocksInfo[i]}");
                 }
             }
             finally
@@ -158,7 +158,7 @@ namespace HarukaStudio
         {
             Stream blocksStream;
             var uncompressedSizeSum = (int)m_BlocksInfo.Sum(x => x.uncompressedSize);
-            Logger.Verbose($"解压后数据块的总大小：0x{uncompressedSizeSum:X8}");
+            Logger.Verbose($"Total size of decompressed blocks: 0x{uncompressedSizeSum:X8}");
             if (uncompressedSizeSum >= int.MaxValue)
                 blocksStream = new FileStream(path + ".temp", FileMode.Create, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
             else
@@ -174,7 +174,7 @@ namespace HarukaStudio
                 var uncompressedSize = (int)blockInfo.uncompressedSize;
                 if (compressedSize < 0x10)
                 {
-                    throw new Exception($"压缩数据长度无效：{compressedSize}");
+                    throw new Exception($"Wrong compressed length: {compressedSize}");
                 }
 
                 var compressedBytes = ArrayPool<byte>.Shared.Rent(compressedSize);
@@ -197,12 +197,12 @@ namespace HarukaStudio
                         offset = 28;
                     }
 
-                    Logger.Verbose($"解扰后的数据块标识：{Convert.ToHexString(compressedBytes, 0, 4)}");
+                    Logger.Verbose($"Descrambled block signature {Convert.ToHexString(compressedBytes, 0, 4)}");
                     int num = offset;
                     int numWrite = Decompress(compressedBytesSpan.Slice(num, compressedBytesSpan.Length - num), uncompressedBytesSpan);
                     if (numWrite != uncompressedSize)
                     {
-                        throw new IOException($"LZ4 解压错误：实际写入 {numWrite} 字节，预期为 {uncompressedSize} 字节。");
+                        throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {uncompressedSize} bytes");
                     }
 
                     blocksStream.Write(uncompressedBytesSpan);
@@ -221,14 +221,14 @@ namespace HarukaStudio
                 return LZ4.Instance.Decompress(compressed, decompressed);
             } catch (Exception ex)
             {
-                Logger.Error($"解压失败：{ex.Message}");
+                Logger.Error($"Decompression failed: {ex.Message}");
                 throw;
             }
         }
 
         private void ReadFiles(Stream blocksStream, string path)
         {
-            Logger.Verbose($"正在从数据块流中写出文件…");
+            Logger.Verbose($"Writing files from blocks stream...");
 
             fileList = new List<StreamFile>();
             for (int i = 0; i < m_DirectoryInfo.Count; i++)

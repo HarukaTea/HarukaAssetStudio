@@ -70,18 +70,18 @@ namespace HarukaStudio
 
             }
 
-            Logger.Verbose($"文件 {fileName} 的信息：{header}");
+            Logger.Verbose($"File {fileName} Info: {header}");
 
             // ReadMetadata
             if (m_FileEndianess == 0)
             {
                 reader.Endian = EndianType.LittleEndian;
-                Logger.Verbose($"字节序：{reader.Endian}");
+                Logger.Verbose($"Endianness {reader.Endian}");
             }
             if (header.m_Version >= SerializedFileFormatVersion.Unknown_7)
             {
                 unityVersion = reader.ReadStringToNull();
-                Logger.Verbose($"Unity 版本：{unityVersion}");
+                Logger.Verbose($"Unity version {unityVersion}");
                 SetVersion(unityVersion);
             }
             if (header.m_Version >= SerializedFileFormatVersion.Unknown_8)
@@ -89,15 +89,15 @@ namespace HarukaStudio
                 m_TargetPlatform = (BuildTarget)reader.ReadInt32();
                 if (!Enum.IsDefined(typeof(BuildTarget), m_TargetPlatform))
                 {
-                    Logger.Verbose($"目标平台 {m_TargetPlatform} 不受支持，将使用默认值 {BuildTarget.UnknownPlatform}。");
+                    Logger.Verbose($"Parsed target format {m_TargetPlatform} doesn't match any of supported formats, defaulting to {BuildTarget.UnknownPlatform}");
                     m_TargetPlatform = BuildTarget.UnknownPlatform;
                 }
                 else if (m_TargetPlatform == BuildTarget.NoTarget && game.Type.IsGI())
                 {
-                    Logger.Verbose($"已选择米哈游资源格式 {game.Name}，目标平台设为 {BuildTarget.StandaloneWindows64}。");
+                    Logger.Verbose($"Selected game {game.Name} is a mhy game, forcing target format {BuildTarget.StandaloneWindows64}");
                     m_TargetPlatform = BuildTarget.StandaloneWindows64;
                 }
-                Logger.Verbose($"目标平台：{m_TargetPlatform}");
+                Logger.Verbose($"Target format {m_TargetPlatform}");
             }
             if (header.m_Version >= SerializedFileFormatVersion.HasTypeTreeHashes)
             {
@@ -107,7 +107,7 @@ namespace HarukaStudio
             // Read Types
             int typeCount = reader.ReadInt32();
             m_Types = new List<SerializedType>();
-            Logger.Verbose($"找到 {typeCount} 个序列化类型。");
+            Logger.Verbose($"Found {typeCount} serialized types");
             for (int i = 0; i < typeCount; i++)
             {
                 m_Types.Add(ReadSerializedType(false));
@@ -123,7 +123,7 @@ namespace HarukaStudio
             m_Objects = new List<ObjectInfo>();
             Objects = new List<Object>();
             ObjectsDic = new Dictionary<long, Object>();
-            Logger.Verbose($"找到 {objectCount} 个对象。");
+            Logger.Verbose($"Found {objectCount} objects");
             for (int i = 0; i < objectCount; i++)
             {
                 var objectInfo = new ObjectInfo();
@@ -174,14 +174,14 @@ namespace HarukaStudio
                 {
                     objectInfo.stripped = reader.ReadByte();
                 }
-                Logger.Verbose($"对象信息：{objectInfo}");
+                Logger.Verbose($"Object Info: {objectInfo}");
                 m_Objects.Add(objectInfo);
             }
 
             if (header.m_Version >= SerializedFileFormatVersion.HasScriptTypeIndex)
             {
                 int scriptCount = reader.ReadInt32();
-                Logger.Verbose($"找到 {scriptCount} 个脚本。");
+                Logger.Verbose($"Found {scriptCount} scripts");
                 m_ScriptTypes = new List<LocalSerializedObjectIdentifier>();
                 for (int i = 0; i < scriptCount; i++)
                 {
@@ -196,14 +196,14 @@ namespace HarukaStudio
                         reader.AlignStream();
                         m_ScriptType.localIdentifierInFile = reader.ReadInt64();
                     }
-                    Logger.Verbose($"脚本信息：{m_ScriptType}");
+                    Logger.Verbose($"Script Info: {m_ScriptType}");
                     m_ScriptTypes.Add(m_ScriptType);
                 }
             }
 
             int externalsCount = reader.ReadInt32();
             m_Externals = new List<FileIdentifier>();
-            Logger.Verbose($"找到 {externalsCount} 个外部引用。");
+            Logger.Verbose($"Found {externalsCount} externals");
             for (int i = 0; i < externalsCount; i++)
             {
                 var m_External = new FileIdentifier();
@@ -218,7 +218,7 @@ namespace HarukaStudio
                 }
                 m_External.pathName = reader.ReadStringToNull();
                 m_External.fileName = Path.GetFileName(m_External.pathName);
-                Logger.Verbose($"外部引用信息：{m_External}");
+                Logger.Verbose($"External Info: {m_External}");
                 m_Externals.Add(m_External);
             }
 
@@ -226,7 +226,7 @@ namespace HarukaStudio
             {
                 int refTypesCount = reader.ReadInt32();
                 m_RefTypes = new List<SerializedType>();
-                Logger.Verbose($"找到 {refTypesCount} 个引用类型。");
+                Logger.Verbose($"Found {refTypesCount} reference types");
                 for (int i = 0; i < refTypesCount; i++)
                 {
                     m_RefTypes.Add(ReadSerializedType(true));
@@ -255,14 +255,14 @@ namespace HarukaStudio
 
         private SerializedType ReadSerializedType(bool isRefType)
         {
-            Logger.Verbose(isRefType ? "正在解析序列化引用类型…" : "正在解析序列化类型…");
+            Logger.Verbose(isRefType ? "Parsing serialized reference type..." : "Parsing serialized type...");
             var type = new SerializedType();
 
             type.classID = reader.ReadInt32();
 
             if (game.Type.IsGI() && BitConverter.ToBoolean(header.m_Reserved))
             {
-                Logger.Verbose($"类型编号 {type.classID} 已编码，正在解码…");
+                Logger.Verbose($"Encoded class ID {type.classID}, decoding...");
                 type.classID = DecodeClassID(type.classID);
             }
 
@@ -291,7 +291,7 @@ namespace HarukaStudio
 
             if (m_EnableTypeTree)
             {
-                Logger.Verbose($"文件包含类型树。");
+                Logger.Verbose($"File has type tree enabled !!");
                 type.m_Type = new TypeTree();
                 type.m_Type.m_Nodes = new List<TypeTreeNode>();
                 if (header.m_Version >= SerializedFileFormatVersion.Unknown_12 || header.m_Version == SerializedFileFormatVersion.Unknown_10)
@@ -317,13 +317,13 @@ namespace HarukaStudio
                 }
             }
 
-            Logger.Verbose($"序列化类型信息：{type}");
+            Logger.Verbose($"Serialized type info: {type}");
             return type;
         }
 
         private void ReadTypeTree(TypeTree m_Type, int level = 0)
         {
-            Logger.Verbose($"正在解析类型树…");
+            Logger.Verbose($"Attempting to parse type tree...");
             var typeTreeNode = new TypeTreeNode();
             m_Type.m_Nodes.Add(typeTreeNode);
             typeTreeNode.m_Level = level;
@@ -351,15 +351,15 @@ namespace HarukaStudio
                 ReadTypeTree(m_Type, level + 1);
             }
 
-            Logger.Verbose($"类型树信息：{m_Type}");
+            Logger.Verbose($"Type tree: {m_Type}");
         }
 
         private void TypeTreeBlobRead(TypeTree m_Type)
         {
-            Logger.Verbose($"正在解析二进制类型树…");
+            Logger.Verbose($"Attempting to parse blob type tree...");
             int numberOfNodes = reader.ReadInt32();
             int stringBufferSize = reader.ReadInt32();
-            Logger.Verbose($"找到 {numberOfNodes} 个节点，字符串缓冲区大小为 {stringBufferSize} 字节。");
+            Logger.Verbose($"Found {numberOfNodes} nodes and {stringBufferSize} strings");
             for (int i = 0; i < numberOfNodes; i++)
             {
                 var typeTreeNode = new TypeTreeNode();
@@ -389,7 +389,7 @@ namespace HarukaStudio
                 }
             }
 
-            Logger.Verbose($"类型树信息：{m_Type}");
+            Logger.Verbose($"Type Tree Info: {m_Type}");
 
             string ReadString(EndianBinaryReader stringBufferReader, uint value)
             {
@@ -410,7 +410,7 @@ namespace HarukaStudio
 
         public void AddObject(Object obj)
         {
-            Logger.Verbose($"正在缓存 {fileName} 中路径 ID 为 {obj.m_PathID} 的对象…");
+            Logger.Verbose($"Caching object {obj.m_PathID} in {fileName}...");
             Objects.Add(obj);
             ObjectsDic.Add(obj.m_PathID, obj);
         }

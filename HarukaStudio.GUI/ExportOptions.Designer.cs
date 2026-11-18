@@ -103,7 +103,7 @@ namespace HarukaStudio.GUI
             OKbutton.Name = "OKbutton";
             OKbutton.Size = new System.Drawing.Size(163, 55);
             OKbutton.TabIndex = 6;
-            OKbutton.Text = "确定";
+            OKbutton.Text = "OK";
             OKbutton.UseVisualStyleBackColor = false;
             OKbutton.Click += OKbutton_Click;
             // 
@@ -115,7 +115,7 @@ namespace HarukaStudio.GUI
             Cancel.Name = "Cancel";
             Cancel.Size = new System.Drawing.Size(163, 55);
             Cancel.TabIndex = 7;
-            Cancel.Text = "取消";
+            Cancel.Text = "Cancel";
             Cancel.UseVisualStyleBackColor = false;
             Cancel.Click += Cancel_Click;
             // 
@@ -153,7 +153,7 @@ namespace HarukaStudio.GUI
             groupBox1.Size = new System.Drawing.Size(503, 974);
             groupBox1.TabIndex = 9;
             groupBox1.TabStop = false;
-            groupBox1.Text = "导出";
+            groupBox1.Text = "Export";
             // 
             // enableHDR
             // 
@@ -163,7 +163,7 @@ namespace HarukaStudio.GUI
             enableHDR.Name = "enableHDR";
             enableHDR.Size = new System.Drawing.Size(411, 36);
             enableHDR.TabIndex = 42;
-            enableHDR.Text = "尽可能将贴图转换为 HDR";
+            enableHDR.Text = "Convert texture to HDR if possible";
             enableHDR.UseVisualStyleBackColor = true;
             // 
             // removeTexNameButton
@@ -173,7 +173,7 @@ namespace HarukaStudio.GUI
             removeTexNameButton.Name = "removeTexNameButton";
             removeTexNameButton.Size = new System.Drawing.Size(132, 49);
             removeTexNameButton.TabIndex = 41;
-            removeTexNameButton.Text = "移除";
+            removeTexNameButton.Text = "Remove";
             removeTexNameButton.UseVisualStyleBackColor = false;
             removeTexNameButton.Click += RemoveTexNameButton_Click;
             // 
@@ -184,7 +184,7 @@ namespace HarukaStudio.GUI
             addTexNameButton.Name = "addTexNameButton";
             addTexNameButton.Size = new System.Drawing.Size(78, 49);
             addTexNameButton.TabIndex = 13;
-            addTexNameButton.Text = "添加";
+            addTexNameButton.Text = "Add";
             addTexNameButton.UseVisualStyleBackColor = false;
             addTexNameButton.Click += AddTexNameButton_Click;
             // 
@@ -206,13 +206,13 @@ namespace HarukaStudio.GUI
             label10.Name = "label10";
             label10.Size = new System.Drawing.Size(286, 32);
             label10.TabIndex = 36;
-            label10.Text = "贴图映射设置：";
+            label10.Text = "Texture mapping options:";
             // 
             // texTypeComboBox
             // 
             texTypeComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
             texTypeComboBox.FormattingEnabled = true;
-            texTypeComboBox.Items.AddRange(new object[] { "漫反射", "法线", "高光", "凹凸", "环境光", "自发光", "反射", "置换" });
+            texTypeComboBox.Items.AddRange(new object[] { "Diffuse", "NormalMap", "Specular", "Bump", "Ambient", "Emissive", "Reflection", "Displacement" });
             texTypeComboBox.Location = new System.Drawing.Point(175, 848);
             texTypeComboBox.Margin = new Padding(6);
             texTypeComboBox.Name = "texTypeComboBox";
@@ -225,7 +225,7 @@ namespace HarukaStudio.GUI
             // 
             uvTypesComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
             uvTypesComboBox.FormattingEnabled = true;
-            uvTypesComboBox.Items.AddRange(new object[] { "漫反射", "法线", "高光", "凹凸", "环境光", "自发光", "反射", "置换" });
+            uvTypesComboBox.Items.AddRange(new object[] { "Diffuse", "NormalMap", "Specular", "Bump", "Ambient", "Emissive", "Reflection", "Displacement" });
             uvTypesComboBox.Location = new System.Drawing.Point(164, 754);
             uvTypesComboBox.Margin = new Padding(6);
             uvTypesComboBox.Name = "uvTypesComboBox";
@@ -241,7 +241,7 @@ namespace HarukaStudio.GUI
             uvEnabledCheckBox.Name = "uvEnabledCheckBox";
             uvEnabledCheckBox.Size = new System.Drawing.Size(113, 36);
             uvEnabledCheckBox.TabIndex = 33;
-            uvEnabledCheckBox.Text = "导出";
+            uvEnabledCheckBox.Text = "Export";
             uvEnabledCheckBox.UseVisualStyleBackColor = true;
             uvEnabledCheckBox.CheckedChanged += uvEnabledCheckBox_CheckedChanged;
             // 
@@ -266,7 +266,7 @@ namespace HarukaStudio.GUI
             canExportCheckBox.Name = "canExportCheckBox";
             canExportCheckBox.Size = new System.Drawing.Size(113, 36);
             canExportCheckBox.TabIndex = 31;
-            canExportCheckBox.Text = "导出";
+            canExportCheckBox.Text = "Export";
             canExportCheckBox.UseVisualStyleBackColor = true;
             canExportCheckBox.CheckedChanged += CanExportCheckBox_CheckedChanged;
             // 
@@ -278,7 +278,7 @@ namespace HarukaStudio.GUI
             label8.Name = "label8";
             label8.Size = new System.Drawing.Size(269, 32);
             label8.TabIndex = 30;
-            label8.Text = "选中资源类型的处理方式：";
+            label8.Text = "Selected unity type can:";
             // 
             // canParseCheckBox
             // 
@@ -288,7 +288,7 @@ namespace HarukaStudio.GUI
             canParseCheckBox.Name = "canParseCheckBox";
             canParseCheckBox.Size = new System.Drawing.Size(101, 36);
             canParseCheckBox.TabIndex = 29;
-            canParseCheckBox.Text = "解析";
+            canParseCheckBox.Text = "Parse";
             canParseCheckBox.UseVisualStyleBackColor = true;
             canParseCheckBox.CheckedChanged += CanParseCheckBox_CheckedChanged;
             // 
@@ -313,7 +313,7 @@ namespace HarukaStudio.GUI
             label6.Name = "label6";
             label6.Size = new System.Drawing.Size(239, 32);
             label6.TabIndex = 27;
-            label6.Text = "UV 映射设置：";
+            label6.Text = "UV mapping options:";
             // 
             // minimalAssetMap
             // 
@@ -323,14 +323,14 @@ namespace HarukaStudio.GUI
             minimalAssetMap.Name = "minimalAssetMap";
             minimalAssetMap.Size = new System.Drawing.Size(244, 36);
             minimalAssetMap.TabIndex = 17;
-            minimalAssetMap.Text = "精简资源索引";
+            minimalAssetMap.Text = "Minimal AssetMap";
             minimalAssetMap.UseVisualStyleBackColor = true;
             // 
             // assetGroupOptions
             // 
             assetGroupOptions.DropDownStyle = ComboBoxStyle.DropDownList;
             assetGroupOptions.FormattingEnabled = true;
-            assetGroupOptions.Items.AddRange(new object[] { "资源类型", "容器路径", "源文件名", "不分组" });
+            assetGroupOptions.Items.AddRange(new object[] { "type name", "container path", "source file name", "do not group" });
             assetGroupOptions.Location = new System.Drawing.Point(12, 564);
             assetGroupOptions.Margin = new Padding(7, 9, 7, 9);
             assetGroupOptions.Name = "assetGroupOptions";
@@ -345,7 +345,7 @@ namespace HarukaStudio.GUI
             label7.Name = "label7";
             label7.Size = new System.Drawing.Size(285, 32);
             label7.TabIndex = 11;
-            label7.Text = "导出资源的分组方式";
+            label7.Text = "Group exported assets by";
             // 
             // openAfterExport
             // 
@@ -357,7 +357,7 @@ namespace HarukaStudio.GUI
             openAfterExport.Name = "openAfterExport";
             openAfterExport.Size = new System.Drawing.Size(306, 36);
             openAfterExport.TabIndex = 10;
-            openAfterExport.Text = "导出后打开文件夹";
+            openAfterExport.Text = "Open folder after export";
             openAfterExport.UseVisualStyleBackColor = true;
             // 
             // restoreExtensionName
@@ -370,7 +370,7 @@ namespace HarukaStudio.GUI
             restoreExtensionName.Name = "restoreExtensionName";
             restoreExtensionName.Size = new System.Drawing.Size(408, 36);
             restoreExtensionName.TabIndex = 9;
-            restoreExtensionName.Text = "恢复文本资源的扩展名";
+            restoreExtensionName.Text = "Restore TextAsset extension name";
             restoreExtensionName.UseVisualStyleBackColor = true;
             // 
             // key
@@ -394,7 +394,7 @@ namespace HarukaStudio.GUI
             encrypted.Name = "encrypted";
             encrypted.Size = new System.Drawing.Size(326, 36);
             encrypted.TabIndex = 12;
-            encrypted.Text = "加密的米哈游二进制数据\r\n";
+            encrypted.Text = "Encrypted MiHoYoBinData\r\n";
             encrypted.UseVisualStyleBackColor = true;
             // 
             // convertAudio
@@ -407,7 +407,7 @@ namespace HarukaStudio.GUI
             convertAudio.Name = "convertAudio";
             convertAudio.Size = new System.Drawing.Size(390, 36);
             convertAudio.TabIndex = 6;
-            convertAudio.Text = "将音频转换为 WAV（PCM）";
+            convertAudio.Text = "Convert AudioClip to WAV(PCM)";
             convertAudio.UseVisualStyleBackColor = true;
             // 
             // panel1
@@ -478,7 +478,7 @@ namespace HarukaStudio.GUI
             converttexture.Name = "converttexture";
             converttexture.Size = new System.Drawing.Size(245, 36);
             converttexture.TabIndex = 1;
-            converttexture.Text = "转换二维贴图";
+            converttexture.Text = "Convert Texture2D";
             converttexture.UseVisualStyleBackColor = true;
             // 
             // collectAnimations
@@ -491,7 +491,7 @@ namespace HarukaStudio.GUI
             collectAnimations.Name = "collectAnimations";
             collectAnimations.Size = new System.Drawing.Size(243, 36);
             collectAnimations.TabIndex = 24;
-            collectAnimations.Text = "收集动画";
+            collectAnimations.Text = "Collect animations";
             collectAnimations.UseVisualStyleBackColor = true;
             // 
             // groupBox2
@@ -532,7 +532,7 @@ namespace HarukaStudio.GUI
             exportMaterials.Name = "exportMaterials";
             exportMaterials.Size = new System.Drawing.Size(216, 36);
             exportMaterials.TabIndex = 25;
-            exportMaterials.Text = "导出材质";
+            exportMaterials.Text = "Export materials";
             exportMaterials.UseVisualStyleBackColor = true;
             // 
             // exportBlendShape
@@ -545,7 +545,7 @@ namespace HarukaStudio.GUI
             exportBlendShape.Name = "exportBlendShape";
             exportBlendShape.Size = new System.Drawing.Size(244, 36);
             exportBlendShape.TabIndex = 22;
-            exportBlendShape.Text = "导出混合形状";
+            exportBlendShape.Text = "Export blendshape";
             exportBlendShape.UseVisualStyleBackColor = true;
             // 
             // exportAnimations
@@ -558,7 +558,7 @@ namespace HarukaStudio.GUI
             exportAnimations.Name = "exportAnimations";
             exportAnimations.Size = new System.Drawing.Size(237, 36);
             exportAnimations.TabIndex = 21;
-            exportAnimations.Text = "导出动画";
+            exportAnimations.Text = "Export animations";
             exportAnimations.UseVisualStyleBackColor = true;
             // 
             // scaleFactor
@@ -581,13 +581,13 @@ namespace HarukaStudio.GUI
             label5.Name = "label5";
             label5.Size = new System.Drawing.Size(133, 32);
             label5.TabIndex = 19;
-            label5.Text = "缩放系数";
+            label5.Text = "ScaleFactor";
             // 
             // fbxFormat
             // 
             fbxFormat.DropDownStyle = ComboBoxStyle.DropDownList;
             fbxFormat.FormattingEnabled = true;
-            fbxFormat.Items.AddRange(new object[] { "二进制", "ASCII 文本" });
+            fbxFormat.Items.AddRange(new object[] { "Binary", "Ascii" });
             fbxFormat.Location = new System.Drawing.Point(503, 267);
             fbxFormat.Margin = new Padding(7, 9, 7, 9);
             fbxFormat.Name = "fbxFormat";
@@ -602,7 +602,7 @@ namespace HarukaStudio.GUI
             label4.Name = "label4";
             label4.Size = new System.Drawing.Size(129, 32);
             label4.TabIndex = 17;
-            label4.Text = "FBX 格式";
+            label4.Text = "FBXFormat";
             // 
             // fbxVersion
             // 
@@ -623,7 +623,7 @@ namespace HarukaStudio.GUI
             label3.Name = "label3";
             label3.Size = new System.Drawing.Size(132, 32);
             label3.TabIndex = 15;
-            label3.Text = "FBX 版本";
+            label3.Text = "FBXVersion";
             // 
             // boneSize
             // 
@@ -642,7 +642,7 @@ namespace HarukaStudio.GUI
             label2.Name = "label2";
             label2.Size = new System.Drawing.Size(112, 32);
             label2.TabIndex = 10;
-            label2.Text = "骨骼大小";
+            label2.Text = "BoneSize";
             // 
             // exportSkins
             // 
@@ -654,7 +654,7 @@ namespace HarukaStudio.GUI
             exportSkins.Name = "exportSkins";
             exportSkins.Size = new System.Drawing.Size(172, 36);
             exportSkins.TabIndex = 8;
-            exportSkins.Text = "导出蒙皮";
+            exportSkins.Text = "Export skins";
             exportSkins.UseVisualStyleBackColor = true;
             // 
             // label1
@@ -665,7 +665,7 @@ namespace HarukaStudio.GUI
             label1.Name = "label1";
             label1.Size = new System.Drawing.Size(162, 32);
             label1.TabIndex = 7;
-            label1.Text = "过滤精度";
+            label1.Text = "FilterPrecision";
             // 
             // filterPrecision
             // 
@@ -686,7 +686,7 @@ namespace HarukaStudio.GUI
             castToBone.Name = "castToBone";
             castToBone.Size = new System.Drawing.Size(284, 36);
             castToBone.TabIndex = 5;
-            castToBone.Text = "将所有节点转换为骨骼";
+            castToBone.Text = "All nodes cast to bone";
             castToBone.UseVisualStyleBackColor = true;
             // 
             // exportAllNodes
@@ -699,7 +699,7 @@ namespace HarukaStudio.GUI
             exportAllNodes.Name = "exportAllNodes";
             exportAllNodes.Size = new System.Drawing.Size(216, 36);
             exportAllNodes.TabIndex = 4;
-            exportAllNodes.Text = "导出所有节点";
+            exportAllNodes.Text = "Export all nodes";
             exportAllNodes.UseVisualStyleBackColor = true;
             // 
             // eulerFilter
@@ -712,7 +712,7 @@ namespace HarukaStudio.GUI
             eulerFilter.Name = "eulerFilter";
             eulerFilter.Size = new System.Drawing.Size(152, 36);
             eulerFilter.TabIndex = 3;
-            eulerFilter.Text = "欧拉角过滤";
+            eulerFilter.Text = "EulerFilter";
             eulerFilter.UseVisualStyleBackColor = true;
             // 
             // toolTip
@@ -728,7 +728,7 @@ namespace HarukaStudio.GUI
             Reset.Name = "Reset";
             Reset.Size = new System.Drawing.Size(163, 55);
             Reset.TabIndex = 12;
-            Reset.Text = "重置";
+            Reset.Text = "Reset";
             Reset.UseVisualStyleBackColor = false;
             Reset.Click += Reset_Click;
             // 
@@ -753,7 +753,7 @@ namespace HarukaStudio.GUI
             ShowIcon = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Text = "导出设置";
+            Text = "Export options";
             TopMost = true;
             groupBox1.ResumeLayout(false);
             groupBox1.PerformLayout();

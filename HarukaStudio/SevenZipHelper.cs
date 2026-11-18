@@ -16,13 +16,13 @@ namespace HarukaStudio
 
             var properties = new byte[5];
             if (inStream.Read(properties, 0, 5) != 5)
-                throw new Exception("输入的 LZMA 数据过短。");
+                throw new Exception("input .lzma is too short");
             long outSize = 0;
             for (var i = 0; i < 8; i++)
             {
                 var v = inStream.ReadByte();
                 if (v < 0)
-                    throw new Exception("无法读取 LZMA 数据头。");
+                    throw new Exception("Can't Read 1");
                 outSize |= ((long)(byte)v) << (8 * i);
             }
             decoder.SetDecoderProperties(properties);
@@ -40,7 +40,7 @@ namespace HarukaStudio
             var decoder = new Decoder();
             var properties = new byte[5];
             if (compressedStream.Read(properties, 0, 5) != 5)
-                throw new Exception("输入的 LZMA 数据过短。");
+                throw new Exception("input .lzma is too short");
             decoder.SetDecoderProperties(properties);
             decoder.Code(compressedStream, decompressedStream, compressedSize - 5, decompressedSize, null);
             compressedStream.Position = basePosition + compressedSize;

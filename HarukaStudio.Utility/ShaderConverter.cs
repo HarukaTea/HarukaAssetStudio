@@ -1096,8 +1096,8 @@ namespace HarukaStudio
                             }
                             catch (Exception e)
                             {
-                                Logger.Verbose($"反编译失败：{e.Message}");
-                                Logger.Verbose($"正在尝试反汇编…");
+                                Logger.Verbose($"Decompile error {e.Message}");
+                                Logger.Verbose($"Attempting to disassemble...");
 
                                 try
                                 {

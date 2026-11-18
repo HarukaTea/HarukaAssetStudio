@@ -21,10 +21,10 @@ internal static class Program
             CheckFormatsAndMaps(scratch);
             CheckSettings();
             CheckCommandLine(scratch);
-            CheckLocalizedControls();
+            CheckEnglishControls();
             CheckNativeLibraries();
             CheckImageExport();
-            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, Chinese UI bindings, UnityFS, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, English UI bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -93,6 +93,20 @@ internal static class Program
         using (parsed.fileList[0].stream) parsed.fileList[0].stream.CopyTo(data);
         Assert(data.ToArray().SequenceEqual(payload), "UnityFS payload extraction changed.");
 
+        var truncatedBlb3 = new byte[32];
+        "Blb\x03"u8.CopyTo(truncatedBlb3);
+        BinaryPrimitives.WriteUInt32LittleEndian(truncatedBlb3.AsSpan(4), 56);
+        using var blb3Reader = new FileReader(Path.Combine(scratch, "truncated.blk"), new MemoryStream(truncatedBlb3));
+        Assert(blb3Reader.FileType == FileType.Blb3File, "BLB3 was not recognized.");
+        try
+        {
+            _ = new Blb3File(blb3Reader);
+            throw new InvalidOperationException("Truncated BLB3 metadata was accepted.");
+        }
+        catch (InvalidDataException)
+        {
+        }
+
         var rejectedPath = Path.Combine(scratch, "unsupported.json");
         var activeEntries = ResourceMap.GetEntries();
         var output = Console.Out;
@@ -146,15 +160,15 @@ internal static class Program
         }
     }
 
-    private static void CheckLocalizedControls()
+    private static void CheckEnglishControls()
     {
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
         var assembly = typeof(HarukaStudio.GUI.AssetItem).Assembly;
         using var options = new HarukaStudio.GUI.ExportOptions();
         var typeCombo = (ComboBox)options.GetType().GetField("typesComboBox", fields).GetValue(options);
         typeCombo.SelectedItem = ClassIDType.Texture2D;
-        Assert(typeCombo.GetItemText(typeCombo.SelectedItem) == "二维贴图", "Resource types are not localized.");
-        Assert((ClassIDType)typeCombo.SelectedItem == ClassIDType.Texture2D, "Localized display replaced the underlying resource type.");
+        Assert(typeCombo.GetItemText(typeCombo.SelectedItem) == nameof(ClassIDType.Texture2D), "Resource types must use their English Unity names.");
+        Assert((ClassIDType)typeCombo.SelectedItem == ClassIDType.Texture2D, "Display text replaced the underlying resource type.");
         var pngButton = (RadioButton)options.GetType().GetField("topng", fields).GetValue(options);
         Assert(Enum.TryParse<HarukaStudio.ImageFormat>(pngButton.Text, out var format) && format == HarukaStudio.ImageFormat.Png,
             "Image format names must remain compatible with saved export settings.");
@@ -166,17 +180,17 @@ internal static class Program
         first.Add(new AssetEntry { Name = "mesh_fixture", Container = "test/mesh", Source = "fixture.bundle", Type = ClassIDType.Mesh, PathID = 2 });
         browserType.GetMethod("updateDisplay", fields).Invoke(browser, null);
         var grid = (DataGridView)browserType.GetField("assetDataGridView", fields).GetValue(browser);
-        Assert(grid.Columns["Name"].HeaderText == "名称" && grid.Columns["Type"].HeaderText == "类型",
-            "Localized column headers must preserve property keys.");
+        Assert(grid.Columns["Name"].HeaderText == "Name" && grid.Columns["Type"].HeaderText == "Type",
+            "English column headers must preserve property keys.");
         var selectedTypes = (List<string>)browserType.GetField("selectedTypes", fields).GetValue(browser);
         selectedTypes.Add("Texture2D");
         browserType.GetMethod("FilterAssetDataGrid", fields).Invoke(browser, null);
         var filtered = (List<AssetEntry>)browserType.GetField("_assetEntries", fields).GetValue(browser);
-        Assert(filtered.Count == 1 && filtered[0].PathID == 1, "Type filtering broke after localization.");
+        Assert(filtered.Count == 1 && filtered[0].PathID == 1, "Type filtering must use the underlying Unity type.");
 
         var versionType = assembly.GetType("HarukaStudio.GUI.AssetIndexVersionItem", throwOnError: true);
         var cached = Activator.CreateInstance(versionType, "6.2", true);
-        Assert(cached.ToString() == "6.2（已缓存）" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
+        Assert(cached.ToString() == "6.2 (Cached)" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
             "Cached version labels must not alter download version identifiers.");
     }
 

@@ -10,9 +10,9 @@ namespace HarukaStudio
     {
         public static void MergeSplitAssets(string path, bool allDirectories = false)
         {
-            Logger.Verbose($"正在预处理分卷资源（.splitX）…");
+            Logger.Verbose($"Processing split assets (.splitX) prior to loading files...");
             var splitFiles = Directory.GetFiles(path, "*.split0", allDirectories ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly);
-            Logger.Verbose($"找到 {splitFiles.Length} 个分卷文件，正在合并…");
+            Logger.Verbose($"Found {splitFiles.Length} split files, attempting to merge...");
             foreach (var splitFile in splitFiles)
             {
                 var destFile = Path.GetFileNameWithoutExtension(splitFile);
@@ -21,7 +21,7 @@ namespace HarukaStudio
                 if (!File.Exists(destFull))
                 {
                     var splitParts = Directory.GetFiles(destPath, destFile + ".split*");
-                    Logger.Verbose($"正在创建 {destFull}，用于保存合并后的文件。");
+                    Logger.Verbose($"Creating {destFull} where split files will be combined");
                     using (var destStream = File.Create(destFull))
                     {
                         for (int i = 0; i < splitParts.Length; i++)
@@ -30,7 +30,7 @@ namespace HarukaStudio
                             using (var sourceStream = File.OpenRead(splitPart))
                             {
                                 sourceStream.CopyTo(destStream);
-                                Logger.Verbose($"已将 {splitPart} 合并到 {destFull}。");
+                                Logger.Verbose($"{splitPart} has been combined into {destFull}");
                             }
                         }
                     }
@@ -40,7 +40,7 @@ namespace HarukaStudio
 
         public static string[] ProcessingSplitFiles(List<string> selectFile)
         {
-            Logger.Verbose("正在过滤已合并的同名分卷文件。");
+            Logger.Verbose("Filter out paths that has .split and has the same name");
             var splitFiles = selectFile.Where(x => x.Contains(".split"))
                 .Select(x => Path.Combine(Path.GetDirectoryName(x), Path.GetFileNameWithoutExtension(x)))
                 .Distinct()
@@ -58,7 +58,7 @@ namespace HarukaStudio
 
         public static FileReader DecompressGZip(FileReader reader)
         {
-            Logger.Verbose($"正在将 GZip 文件 {reader.FileName} 解压到内存。");
+            Logger.Verbose($"Decompressing GZip file {reader.FileName} into memory");
             using (reader)
             {
                 var stream = new MemoryStream();
@@ -73,7 +73,7 @@ namespace HarukaStudio
 
         public static FileReader DecompressBrotli(FileReader reader)
         {
-            Logger.Verbose($"正在将 Brotli 文件 {reader.FileName} 解压到内存。");
+            Logger.Verbose($"Decompressing Brotli file {reader.FileName} into memory");
             using (reader)
             {
                 var stream = new MemoryStream();

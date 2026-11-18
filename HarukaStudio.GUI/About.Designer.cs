@@ -114,7 +114,7 @@ namespace HarukaStudio.GUI
             tabPage1.Padding = new System.Windows.Forms.Padding(7, 6, 7, 6);
             tabPage1.Size = new Size(786, 853);
             tabPage1.TabIndex = 0;
-            tabPage1.Text = "信息";
+            tabPage1.Text = "Info";
             // 
             // panel1
             // 
@@ -137,7 +137,7 @@ namespace HarukaStudio.GUI
             label2.Name = "label2";
             label2.Size = new Size(752, 75);
             label2.TabIndex = 0;
-            label2.Text = "基于 Anime Studio / AssetStudio 的原神资源浏览与导出工具。";
+            label2.Text = "Browse and export Genshin Impact assets.";
             label2.UseCompatibleTextRendering = true;
             // 
             // textBox2
@@ -165,7 +165,7 @@ namespace HarukaStudio.GUI
             label11.Name = "label11";
             label11.Size = new Size(195, 32);
             label11.TabIndex = 17;
-            label11.Text = "特别鸣谢";
+            label11.Text = "Special thanks to";
             // 
             // label10
             // 
@@ -175,7 +175,7 @@ namespace HarukaStudio.GUI
             label10.Name = "label10";
             label10.Size = new Size(92, 32);
             label10.TabIndex = 16;
-            label10.Text = "版本";
+            label10.Text = "Version";
             // 
             // tableLayoutPanel2
             // 
@@ -239,7 +239,7 @@ namespace HarukaStudio.GUI
             gitAelurumLinkLabel.Size = new Size(147, 32);
             gitAelurumLinkLabel.TabIndex = 26;
             gitAelurumLinkLabel.TabStop = true;
-            gitAelurumLinkLabel.Text = "项目主页";
+            gitAelurumLinkLabel.Text = "Project page";
             gitAelurumLinkLabel.LinkClicked += gitAelurumLinkLabel_LinkClicked;
             // 
             // gitYarikLinkLabel
@@ -253,7 +253,7 @@ namespace HarukaStudio.GUI
             gitYarikLinkLabel.Size = new Size(147, 32);
             gitYarikLinkLabel.TabIndex = 14;
             gitYarikLinkLabel.TabStop = true;
-            gitYarikLinkLabel.Text = "项目主页";
+            gitYarikLinkLabel.Text = "Project page";
             gitYarikLinkLabel.LinkClicked += gitYarikLinkLabel_LinkClicked;
             // 
             // gitHashblenLinkLabel
@@ -267,7 +267,7 @@ namespace HarukaStudio.GUI
             gitHashblenLinkLabel.Size = new Size(147, 32);
             gitHashblenLinkLabel.TabIndex = 17;
             gitHashblenLinkLabel.TabStop = true;
-            gitHashblenLinkLabel.Text = "项目主页";
+            gitHashblenLinkLabel.Text = "Project page";
             gitHashblenLinkLabel.LinkClicked += gitHashblenLinkLabel_LinkClicked;
             // 
             // gitRazmothLinkLabel
@@ -281,7 +281,7 @@ namespace HarukaStudio.GUI
             gitRazmothLinkLabel.Size = new Size(147, 32);
             gitRazmothLinkLabel.TabIndex = 20;
             gitRazmothLinkLabel.TabStop = true;
-            gitRazmothLinkLabel.Text = "项目主页";
+            gitRazmothLinkLabel.Text = "Project page";
             gitRazmothLinkLabel.LinkClicked += gitRazmothLinkLabel_LinkClicked;
             // 
             // gitPerfareLinkLabel
@@ -295,7 +295,7 @@ namespace HarukaStudio.GUI
             gitPerfareLinkLabel.Size = new Size(147, 32);
             gitPerfareLinkLabel.TabIndex = 23;
             gitPerfareLinkLabel.TabStop = true;
-            gitPerfareLinkLabel.Text = "项目主页";
+            gitPerfareLinkLabel.Text = "Project page";
             gitPerfareLinkLabel.LinkClicked += gitPerfareLinkLabel_LinkClicked;
             // 
             // label18
@@ -373,7 +373,7 @@ namespace HarukaStudio.GUI
             label12.Name = "label12";
             label12.Size = new Size(173, 32);
             label12.TabIndex = 21;
-            label12.Text = "原版 Studio";
+            label12.Text = "Original Studio";
             // 
             // label13
             // 
@@ -479,7 +479,7 @@ namespace HarukaStudio.GUI
             linkLabel2.Size = new Size(736, 34);
             linkLabel2.TabIndex = 14;
             linkLabel2.TabStop = true;
-            linkLabel2.Text = "报告问题";
+            linkLabel2.Text = "Report a bug";
             linkLabel2.TextAlign = ContentAlignment.MiddleCenter;
             linkLabel2.VisitedLinkColor = System.Drawing.Color.Fuchsia;
             linkLabel2.LinkClicked += linkLabel2_LinkClicked;
@@ -496,7 +496,7 @@ namespace HarukaStudio.GUI
             linkLabel1.Size = new Size(240, 47);
             linkLabel1.TabIndex = 13;
             linkLabel1.TabStop = true;
-            linkLabel1.Text = "项目主页";
+            linkLabel1.Text = "Project page";
             linkLabel1.TextAlign = ContentAlignment.MiddleCenter;
             linkLabel1.LinkClicked += linkLabel1_LinkClicked;
             // 
@@ -510,7 +510,7 @@ namespace HarukaStudio.GUI
             label5.Name = "label5";
             label5.Size = new Size(191, 47);
             label5.TabIndex = 0;
-            label5.Text = "产品名称：";
+            label5.Text = "Product name :";
             label5.TextAlign = ContentAlignment.MiddleCenter;
             // 
             // productNamelabel
@@ -536,7 +536,7 @@ namespace HarukaStudio.GUI
             label7.Name = "label7";
             label7.Size = new Size(191, 46);
             label7.TabIndex = 2;
-            label7.Text = "版本：";
+            label7.Text = "Version :";
             label7.TextAlign = ContentAlignment.MiddleCenter;
             // 
             // modVersionLabel
@@ -564,7 +564,7 @@ namespace HarukaStudio.GUI
             label4.Name = "label4";
             label4.Size = new Size(191, 46);
             label4.TabIndex = 4;
-            label4.Text = "作者：";
+            label4.Text = "Made with love by :";
             label4.TextAlign = ContentAlignment.MiddleCenter;
             // 
             // checkUpdatesLinkLabel
@@ -579,7 +579,7 @@ namespace HarukaStudio.GUI
             checkUpdatesLinkLabel.Size = new Size(240, 46);
             checkUpdatesLinkLabel.TabIndex = 6;
             checkUpdatesLinkLabel.TabStop = true;
-            checkUpdatesLinkLabel.Text = "检查更新";
+            checkUpdatesLinkLabel.Text = "Check for Updates";
             checkUpdatesLinkLabel.TextAlign = ContentAlignment.MiddleCenter;
             checkUpdatesLinkLabel.LinkClicked += checkUpdatesLinkLabel_LinkClicked;
             // 
@@ -609,7 +609,7 @@ namespace HarukaStudio.GUI
             gitEscartemLinkLabel.Size = new Size(240, 46);
             gitEscartemLinkLabel.TabIndex = 12;
             gitEscartemLinkLabel.TabStop = true;
-            gitEscartemLinkLabel.Text = "GitHub 个人主页";
+            gitEscartemLinkLabel.Text = "Github Profile";
             gitEscartemLinkLabel.TextAlign = ContentAlignment.MiddleCenter;
             gitEscartemLinkLabel.VisitedLinkColor = System.Drawing.Color.Fuchsia;
             // 
@@ -622,7 +622,7 @@ namespace HarukaStudio.GUI
             tabPage2.Padding = new System.Windows.Forms.Padding(7, 6, 7, 6);
             tabPage2.Size = new Size(786, 853);
             tabPage2.TabIndex = 1;
-            tabPage2.Text = "许可证";
+            tabPage2.Text = "License";
             tabPage2.UseVisualStyleBackColor = true;
             // 
             // licenseRichTextBox
@@ -637,7 +637,7 @@ namespace HarukaStudio.GUI
             licenseRichTextBox.ReadOnly = true;
             licenseRichTextBox.Size = new Size(772, 832);
             licenseRichTextBox.TabIndex = 0;
-            licenseRichTextBox.Text = "MIT 许可证（原文）";
+            licenseRichTextBox.Text = "MIT License";
             licenseRichTextBox.ZoomFactor = 1.1F;
             // 
             // pictureBox1
@@ -676,7 +676,7 @@ namespace HarukaStudio.GUI
             CloseButton.Name = "CloseButton";
             CloseButton.Size = new Size(832, 96);
             CloseButton.TabIndex = 1;
-            CloseButton.Text = "关闭";
+            CloseButton.Text = "Close";
             CloseButton.UseVisualStyleBackColor = false;
             CloseButton.Click += CloseButton_Click;
             // 
@@ -731,7 +731,7 @@ namespace HarukaStudio.GUI
             MinimizeBox = false;
             Name = "AboutForm";
             StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
-            Text = "关于";
+            Text = "About";
             TopMost = true;
             tabControl1.ResumeLayout(false);
             tabPage1.ResumeLayout(false);

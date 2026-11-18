@@ -56,7 +56,7 @@ namespace HarukaStudio
                     assetsFile.assetsManager.resourceFileReaders.TryAdd(resourceFileName, reader);
                     return reader;
                 }
-                throw new FileNotFoundException($"找不到资源文件 {resourceFileName}。");
+                throw new FileNotFoundException($"Can't find the resource file {resourceFileName}");
             }
             else
             {

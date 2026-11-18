@@ -3,16 +3,21 @@ setlocal DisableDelayedExpansion
 if /i "%~1"=="--session" goto session
 
 pushd "%~dp0" || exit /b 1
-set "wezterm="
-if exist "%~dp0terminal\wezterm\wezterm-gui.exe" (
-    set "wezterm=%~dp0terminal\wezterm\wezterm-gui.exe"
-    if not defined WEZTERM_CONFIG_FILE set "WEZTERM_CONFIG_FILE=%~dp0HarukaStudio.WezTerm.lua"
+set "alacritty="
+set "terminalConfig=%HARUKA_ALACRITTY_CONFIG%"
+if exist "%~dp0terminal\alacritty\alacritty.exe" (
+    set "alacritty=%~dp0terminal\alacritty\alacritty.exe"
+    if not defined terminalConfig if exist "%~dp0HarukaStudio.Alacritty.toml" set "terminalConfig=%~dp0HarukaStudio.Alacritty.toml"
 )
-if not defined wezterm for %%I in (wezterm-gui.exe) do set "wezterm=%%~$PATH:I"
-if not defined wezterm if exist "%ProgramFiles%\WezTerm\wezterm-gui.exe" set "wezterm=%ProgramFiles%\WezTerm\wezterm-gui.exe"
+if not defined alacritty for %%I in (alacritty.exe) do set "alacritty=%%~$PATH:I"
+if not defined alacritty if exist "%ProgramFiles%\Alacritty\alacritty.exe" set "alacritty=%ProgramFiles%\Alacritty\alacritty.exe"
 
-if defined wezterm (
-    start "" "%wezterm%" start --always-new-process --cwd "%CD%" -- "%ComSpec%" /d /k HarukaStudio.Terminal.cmd --session
+if defined alacritty (
+    if defined terminalConfig (
+        start "" "%alacritty%" --config-file "%terminalConfig%" --working-directory "%CD%" -e "%ComSpec%" /d /k HarukaStudio.Terminal.cmd --session
+    ) else (
+        start "" "%alacritty%" --working-directory "%CD%" -e "%ComSpec%" /d /k HarukaStudio.Terminal.cmd --session
+    )
 ) else (
     start "" "%ComSpec%" /d /k HarukaStudio.Terminal.cmd --session
 )

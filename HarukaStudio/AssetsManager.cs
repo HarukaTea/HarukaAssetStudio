@@ -135,7 +135,7 @@ namespace HarukaStudio
         {
             foreach (var file in files)
             {
-                Logger.Verbose($"正在缓存 {file} 的路径和名称以过滤重复文件。");
+                Logger.Verbose($"caching {file} path and name to filter out duplicates");
                 importFiles.Add(file);
                 importFilesHash.Add(Path.GetFileName(file));
             }
@@ -148,7 +148,7 @@ namespace HarukaStudio
                 Progress.Report(i + 1, importFiles.Count);
                 if (tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("文件加载已中止。");
+                    Logger.Info("Loading files has been aborted !!");
                     break;
                 }
             }
@@ -229,6 +229,7 @@ namespace HarukaStudio
                     LoadZipFile(reader);
                     break;
                 case FileType.BlkFile:
+                case FileType.Blb3File:
                     LoadBlockFile(reader);
                     break;
                 case FileType.MhyFile:
@@ -241,7 +242,7 @@ namespace HarukaStudio
         {
             if (!assetsFileListHash.Contains(reader.FileName))
             {
-                Logger.Info($"正在加载 {reader.FullPath}");
+                Logger.Info($"Loading {reader.FullPath}");
                 try
                 {
                     var assetsFile = new SerializedFile(reader, this);
@@ -258,7 +259,7 @@ namespace HarukaStudio
                     {
                         foreach (var sharedFile in assetsFile.m_Externals)
                         {
-                            Logger.Verbose($"{assetsFile.fileName} 需要外部文件 {sharedFile.fileName}，正在查找…");
+                            Logger.Verbose($"{assetsFile.fileName} needs external file {sharedFile.fileName}, attempting to look it up...");
                             var sharedFileName = sharedFile.fileName;
 
                             if (!importFilesHash.Contains(sharedFileName))
@@ -271,7 +272,7 @@ namespace HarukaStudio
                                         var findFiles = Directory.GetFiles(Path.GetDirectoryName(reader.FullPath), sharedFileName, SearchOption.AllDirectories);
                                         if (findFiles.Length > 0)
                                         {
-                                            Logger.Verbose($"找到 {findFiles.Length} 个匹配文件，将使用首个文件 {findFiles[0]}。");
+                                            Logger.Verbose($"Found {findFiles.Length} matching files, picking first file {findFiles[0]} !!");
                                             sharedFilePath = findFiles[0];
                                         }
                                     }
@@ -282,7 +283,7 @@ namespace HarukaStudio
                                     }
                                     else
                                     {
-                                        Logger.Verbose("未找到文件，已记录缺失状态以避免重复查找。");
+                                        Logger.Verbose("Nothing was found, caching into non existant files to avoid repeated searching !!");
                                         noexistFiles.Add(sharedFilePath);
                                     }
                                 }
@@ -292,13 +293,13 @@ namespace HarukaStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error($"读取资源文件 {reader.FullPath} 时出错", e);
+                    Logger.Error($"Error while reading assets file {reader.FullPath}", e);
                     reader.Dispose();
                 }
             }
             else
             {
-                Logger.Info($"正在跳过 {reader.FullPath}");
+                Logger.Info($"Skipping {reader.FullPath}");
                 reader.Dispose();
             }
         }
@@ -306,7 +307,7 @@ namespace HarukaStudio
         private void LoadAssetsFromMemory(FileReader reader, string originalPath, string unityVersion = null, long originalOffset = 0)
         {
             unityVersion = ResolveUnityVersionHint(originalPath, unityVersion);
-            Logger.Verbose($"正在加载 {originalPath} 中的资源文件 {reader.FileName}，版本 {unityVersion}，偏移量 0x{originalOffset:X8}。");
+            Logger.Verbose($"Loading asset file {reader.FileName} from {originalPath}, Unity {unityVersion}, at offset 0x{originalOffset:X8}.");
             if (!assetsFileListHash.Contains(reader.FileName))
             {
                 try
@@ -325,7 +326,7 @@ namespace HarukaStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error($"从 {Path.GetFileName(originalPath)} 读取资源文件 {reader.FullPath} 时出错", e);
+                    Logger.Error($"Error reading asset file {reader.FullPath} from {Path.GetFileName(originalPath)}", e);
                     // Only retain the reader if we actually cache it; otherwise free its stream.
                     if (!resourceFileReaders.TryAdd(reader.FileName, reader))
                     {
@@ -335,7 +336,7 @@ namespace HarukaStudio
             }
             else
             {
-                Logger.Info($"正在跳过 {originalPath}（{reader.FileName}）");
+                Logger.Info($"Skipping {originalPath} ({reader.FileName})");
                 // Duplicate CAB name inside the same block (or already loaded) — the stream was
                 // freshly allocated by BundleFile.ReadFiles and would otherwise leak until GC.
                 reader.Dispose();
@@ -359,7 +360,7 @@ namespace HarukaStudio
 
         private void LoadWebFile(FileReader reader)
         {
-            Logger.Info("正在加载 " + reader.FullPath);
+            Logger.Info("Loading " + reader.FullPath);
             try
             {
                 var webFile = new WebFile(reader);
@@ -375,11 +376,14 @@ namespace HarukaStudio
                         case FileType.BundleFile:
                             LoadGameBlockFile(subReader, reader.FullPath);
                             break;
+                        case FileType.Blb3File:
+                            LoadBlockFile(subReader, reader.FullPath);
+                            break;
                         case FileType.WebFile:
                             LoadWebFile(subReader);
                             break;
                         case FileType.ResourceFile:
-                            Logger.Verbose("正在缓存资源数据流。");
+                            Logger.Verbose("Caching resource stream");
                             if (!resourceFileReaders.TryAdd(file.fileName, subReader))
                             {
                                 subReader.Dispose();
@@ -390,7 +394,7 @@ namespace HarukaStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"读取网页资源文件 {reader.FullPath} 时出错", e);
+                Logger.Error($"Error while reading web file {reader.FullPath}", e);
             }
             finally
             {
@@ -400,13 +404,13 @@ namespace HarukaStudio
 
         private void LoadZipFile(FileReader reader)
         {
-            Logger.Info("正在加载 " + reader.FileName);
+            Logger.Info("Loading " + reader.FileName);
             try
             {
                 using (ZipArchive archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read))
                 {
                     List<string> splitFiles = new List<string>();
-                    Logger.Verbose("正在登记所有文件，以便解析外部引用并查找分卷文件。");
+                    Logger.Verbose("Register all files before parsing the assets so that the external references can be found and find split files");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
                         if (entry.Name.Contains(".split"))
@@ -425,7 +429,7 @@ namespace HarukaStudio
                         }
                     }
 
-                    Logger.Verbose("正在合并分卷文件并加载结果。");
+                    Logger.Verbose("Merge split files and load the result");
                     foreach (string basePath in splitFiles)
                     {
                         try
@@ -449,18 +453,18 @@ namespace HarukaStudio
                         }
                         catch (Exception e)
                         {
-                            Logger.Error($"读取 ZIP 分卷文件 {basePath} 时出错", e);
+                            Logger.Error($"Error while reading zip split file {basePath}", e);
                         }
                     }
 
-                    Logger.Verbose("正在加载全部条目。");
-                    Logger.Verbose($"找到 {archive.Entries.Count} 个条目。");
+                    Logger.Verbose("Load all entries");
+                    Logger.Verbose($"Found {archive.Entries.Count} entries");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
                         try
                         {
                             string dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), reader.FileName, entry.FullName);
-                            Logger.Verbose("正在创建数据流以保存解压数据，供后续提取。");
+                            Logger.Verbose("Create a new stream to store the deflated stream in and keep the data for later extraction");
                             Stream streamReader = new MemoryStream();
                             using (Stream entryStream = entry.Open())
                             {
@@ -473,7 +477,7 @@ namespace HarukaStudio
                             if (entryReader.FileType == FileType.ResourceFile)
                             {
                                 entryReader.Position = 0;
-                                Logger.Verbose("正在缓存资源文件。");
+                                Logger.Verbose("Caching resource file");
                                 if (!resourceFileReaders.TryAdd(entry.Name, entryReader))
                                 {
                                     entryReader.Dispose();
@@ -482,26 +486,29 @@ namespace HarukaStudio
                         }
                         catch (Exception e)
                         {
-                            Logger.Error($"读取 ZIP 条目 {entry.FullName} 时出错", e);
+                            Logger.Error($"Error while reading zip entry {entry.FullName}", e);
                         }
                     }
                 }
             }
             catch (Exception e)
             {
-                Logger.Error($"读取 ZIP 文件 {reader.FileName} 时出错", e);
+                Logger.Error($"Error while reading zip file {reader.FileName}", e);
             }
             finally
             {
                 reader.Dispose();
             }
         }
-        private void LoadBlockFile(FileReader reader)
+        private void LoadBlockFile(FileReader reader, string originalPath = null)
         {
-            Logger.Info("正在加载 " + reader.FullPath);
+            Logger.Info("Loading " + reader.FullPath);
             try
             {
-                var stream = BlkUtils.Decrypt(reader, (Blk)Game);
+                var stream = reader.FileType == FileType.Blb3File
+                    ? new OffsetStream(reader.BaseStream, reader.Position)
+                    : BlkUtils.Decrypt(reader, (Blk)Game);
+                var sourcePath = originalPath ?? reader.FullPath;
 
                 Progress.Reset();
                 using (stream)
@@ -516,11 +523,11 @@ namespace HarukaStudio
                     foreach (var offset in offsetsEnumerable)
                     {
                         var name = offset.ToString("X8");
-                        Logger.Verbose($"正在加载数据块 {name}");
+                        Logger.Verbose($"Loading Block {name}");
 
                         var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
                         var subReader = new FileReader(dummyPath, stream, true);
-                        LoadGameBlockFile(subReader, reader.FullPath, offset, false);
+                        LoadGameBlockFile(subReader, sourcePath, offset, false);
 
                         if (manualTotal.HasValue)
                             Progress.Report(idx + 1, manualTotal.Value);
@@ -533,7 +540,7 @@ namespace HarukaStudio
             }
             catch (Exception e)
             {
-                Logger.Error($"读取分块文件 {reader.FileName} 时出错", e);
+                Logger.Error($"Error while reading block file {reader.FileName}", e);
             }
             finally
             {
@@ -544,7 +551,7 @@ namespace HarukaStudio
         {
             if (log)
             {
-                Logger.Info("正在加载 " + reader.FullPath);
+                Logger.Info("Loading " + reader.FullPath);
             }
             try
             {
@@ -558,12 +565,15 @@ namespace HarukaStudio
                     case FileType.MhyFile:
                         file = new MhyFile(reader, (Mhy)Game);
                         break;
+                    case FileType.Blb3File:
+                        file = new Blb3File(reader);
+                        break;
                 }
 
                 if (file == null)
-                    throw new Exception("不支持此游戏分块文件格式。");
+                    throw new Exception("Unsupported game block file type");
 
-                Logger.Verbose($"文件总大小：{file.m_Header.size:X8}");
+                Logger.Verbose($"file total size: {file.m_Header.size:X8}");
                 foreach (var innerFile in file.fileList)
                 {
                     var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), innerFile.fileName);
@@ -574,7 +584,7 @@ namespace HarukaStudio
                     }
                     else
                     {
-                        Logger.Verbose("正在缓存资源数据流。");
+                        Logger.Verbose("Caching resource stream");
                         // Dispose immediately on name collision — TryAdd would otherwise drop the
                         // new stream with no owner while the previous one stays cached.
                         if (!resourceFileReaders.TryAdd(innerFile.fileName, cabReader))
@@ -586,10 +596,10 @@ namespace HarukaStudio
             }
             catch (Exception e)
             {
-                var str = $"读取文件 {reader.FullPath} 时出错";
+                var str = $"Error while reading file {reader.FullPath}";
                 if (originalPath != null)
                 {
-                    str += $"，来源：{Path.GetFileName(originalPath)}";
+                    str += $" from {Path.GetFileName(originalPath)}";
                 }
                 Logger.Error(str, e);
             }
@@ -606,7 +616,7 @@ namespace HarukaStudio
 
             if (assetsFile.IsVersionStripped && string.IsNullOrEmpty(SpecifyUnityVersion))
             {
-                throw new Exception("资源中的 Unity 版本已被移除，请在选项中手动指定版本。");
+                throw new Exception("The Unity version has been stripped, please set the version in the options");
             }
             if (!string.IsNullOrEmpty(SpecifyUnityVersion))
             {
@@ -620,7 +630,7 @@ namespace HarukaStudio
         /// </summary>
         public void ClearLoadedAssets()
         {
-            Logger.Verbose("正在清理已加载的资源…");
+            Logger.Verbose("Cleaning loaded assets...");
 
             foreach (var assetsFile in assetsFileList)
             {
@@ -641,7 +651,7 @@ namespace HarukaStudio
 
         public void Clear()
         {
-            Logger.Verbose("正在清理…");
+            Logger.Verbose("Cleaning up...");
 
             ClearLoadedAssets();
             OffsetData.Clear();
@@ -653,7 +663,7 @@ namespace HarukaStudio
 
         private void ReadAssets()
         {
-            Logger.Info("正在读取资源…");
+            Logger.Info("Read assets...");
 
             var progressCount = assetsFileList.Sum(x => x.m_Objects.Count);
             int i = 0;
@@ -664,7 +674,7 @@ namespace HarukaStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("已取消读取资源。");
+                        Logger.Info("Reading assets has been cancelled !!");
                         return;
                     }
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objectInfo, Game);
@@ -709,11 +719,11 @@ namespace HarukaStudio
                     catch (Exception e)
                     {
                         var sb = new StringBuilder();
-                        sb.AppendLine("无法加载对象")
-                            .AppendLine($"资源文件：{assetsFile.fileName}")
-                            .AppendLine($"源路径：{assetsFile.originalPath}")
-                            .AppendLine($"资源类型：{objectReader.type}")
-                            .AppendLine($"路径 ID：{objectInfo.m_PathID}")
+                        sb.AppendLine("Unable to load object")
+                            .AppendLine($"Assets {assetsFile.fileName}")
+                            .AppendLine($"Path {assetsFile.originalPath}")
+                            .AppendLine($"Type {objectReader.type}")
+                            .AppendLine($"PathID {objectInfo.m_PathID}")
                             .Append(e);
                         Logger.Error(sb.ToString());
                     }
@@ -725,7 +735,7 @@ namespace HarukaStudio
 
         private void ProcessAssets()
         {
-            Logger.Info("正在处理资源…");
+            Logger.Info("Process Assets...");
 
             foreach (var assetsFile in assetsFileList)
             {
@@ -733,12 +743,12 @@ namespace HarukaStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("已取消处理资源。");
+                        Logger.Info("Processing assets has been cancelled !!");
                         return;
                     }
                     if (obj is GameObject m_GameObject)
                     {
-                        Logger.Verbose($"文件 {m_GameObject.assetsFile.fileName} 中的游戏对象 {m_GameObject.m_PathID} 包含 {m_GameObject.m_Components.Count} 个组件，正在读取…");
+                        Logger.Verbose($"Reading {m_GameObject.m_Components.Count} components for GameObject {m_GameObject.m_PathID} in {m_GameObject.assetsFile.fileName}.");
                         foreach (var pptr in m_GameObject.m_Components)
                         {
                             if (pptr.TryGet(out var m_Component))
@@ -746,27 +756,27 @@ namespace HarukaStudio
                                 switch (m_Component)
                                 {
                                     case Transform m_Transform:
-                                        Logger.Verbose($"已读取 {m_Transform.assetsFile.fileName} 中的变换组件 {m_Transform.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking Transform {m_Transform.m_PathID} in {m_Transform.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Transform = m_Transform;
                                             break;
                                     case MeshRenderer m_MeshRenderer:
-                                        Logger.Verbose($"已读取 {m_MeshRenderer.assetsFile.fileName} 中的网格渲染器 {m_MeshRenderer.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking MeshRenderer {m_MeshRenderer.m_PathID} in {m_MeshRenderer.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_MeshRenderer = m_MeshRenderer;
                                             break;
                                     case MeshFilter m_MeshFilter:
-                                        Logger.Verbose($"已读取 {m_MeshFilter.assetsFile.fileName} 中的网格过滤器 {m_MeshFilter.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking MeshFilter {m_MeshFilter.m_PathID} in {m_MeshFilter.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_MeshFilter = m_MeshFilter;
                                             break;
                                     case SkinnedMeshRenderer m_SkinnedMeshRenderer:
-                                        Logger.Verbose($"已读取 {m_SkinnedMeshRenderer.assetsFile.fileName} 中的蒙皮网格渲染器 {m_SkinnedMeshRenderer.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking SkinnedMeshRenderer {m_SkinnedMeshRenderer.m_PathID} in {m_SkinnedMeshRenderer.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_SkinnedMeshRenderer = m_SkinnedMeshRenderer;
                                             break;
                                     case Animator m_Animator:
-                                        Logger.Verbose($"已读取 {m_Animator.assetsFile.fileName} 中的动画器 {m_Animator.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking Animator {m_Animator.m_PathID} in {m_Animator.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Animator = m_Animator;
                                             break;
                                     case Animation m_Animation:
-                                        Logger.Verbose($"已读取 {m_Animation.assetsFile.fileName} 中的动画组件 {m_Animation.m_PathID}，正在关联到游戏对象。");
+                                        Logger.Verbose($"Linking Animation {m_Animation.m_PathID} in {m_Animation.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Animation = m_Animation;
                                             break;
                                 }
@@ -777,14 +787,14 @@ namespace HarukaStudio
                     {
                         if (m_SpriteAtlas.m_RenderDataMap.Count > 0)
                         {
-                            Logger.Verbose($"文件 {m_SpriteAtlas.assetsFile.fileName} 中的图集 {m_SpriteAtlas.m_PathID} 包含 {m_SpriteAtlas.m_PackedSprites.Count} 个精灵，正在读取…");
+                            Logger.Verbose($"Reading {m_SpriteAtlas.m_PackedSprites.Count} sprites in SpriteAtlas {m_SpriteAtlas.m_PathID} from {m_SpriteAtlas.assetsFile.fileName}.");
                             foreach (var m_PackedSprite in m_SpriteAtlas.m_PackedSprites)
                             {
                                 if (m_PackedSprite.TryGet(out var m_Sprite))
                                 {
                                     if (m_Sprite.m_SpriteAtlas.IsNull)
                                     {
-                                        Logger.Verbose($"已读取 {m_Sprite.assetsFile.fileName} 中的精灵 {m_Sprite.m_PathID}，正在关联到父图集。");
+                                        Logger.Verbose($"Linking Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} to its parent atlas.");
                                         m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                     }
                                     else
@@ -792,7 +802,7 @@ namespace HarukaStudio
                                         m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlaOld);
                                         if (m_SpriteAtlaOld.m_IsVariant)
                                         {
-                                            Logger.Verbose($"{m_Sprite.assetsFile.fileName} 中的精灵 {m_Sprite.m_PathID} 使用了原图集的变体，正在移除变体并关联到父图集。");
+                                            Logger.Verbose($"Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} uses an atlas variant. Replacing the variant with its parent atlas.");
                                             m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                         }
                                     }

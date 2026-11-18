@@ -44,18 +44,18 @@ namespace HarukaStudio.GUI
         {
             loadAssetMap.Enabled = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "MessagePack 资源索引|*.map|JSON 资源索引|*.json" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "MessagePack AssetMap File|*.map|JSON AssetMap File|*.json" };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 try
                 {
                     var path = openFileDialog.FileName;
-                    Logger.Info($"正在加载资源索引…");
+                    Logger.Info($"Loading AssetMap...");
                     var result = await Task.Run(() => ResourceMap.FromFile(path));
 
                     if (result == -1)
                     {
-                        throw new Exception("资源索引解析失败");
+                        throw new Exception("Map parse failed");
                     }
 
                     _sortedColumn = null;
@@ -67,7 +67,7 @@ namespace HarukaStudio.GUI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error($"加载资源索引失败：{ex}");
+                    Logger.Error($"Failed to load AssetMap: {ex}");
                 }
             }
             loadAssetMap.Enabled = true;
@@ -176,7 +176,7 @@ namespace HarukaStudio.GUI
         {
             Clear();
             updateButtons();
-            Logger.Info($"已清空。");
+            Logger.Info($"Cleared !!");
         }
         private void loadSelected_Click(object sender, EventArgs e)
         {
@@ -198,13 +198,13 @@ namespace HarukaStudio.GUI
             var missingFiles = filePaths.Where(x => !File.Exists(x));
             foreach (var file in missingFiles)
             {
-                Logger.Warning($"找不到文件 {file}，已跳过。");
+                Logger.Warning($"Unable to find file {file}, skipping...");
                 filePaths.Remove(file);
                 files.RemoveAll(x => x.Source == file);
             }
             if (filePaths.Count != 0 && !filePaths.Any(string.IsNullOrEmpty))
             {
-                Logger.Info("正在加载…");
+                Logger.Info("Loading...");
                 bringMainToFront();
                 _parent.Invoke(() => _parent.updateGame(ResourceMap.GetGameType()));
                 _parent.Invoke(() => _parent.LoadPaths(files, filePaths.ToArray()));
@@ -397,7 +397,7 @@ namespace HarukaStudio.GUI
             }
             catch (Exception)
             {
-                Logger.Error($"正则表达式无效：{value}");
+                Logger.Error($"Invalid regex {value}");
                 return;
             }
 
@@ -526,7 +526,7 @@ namespace HarukaStudio.GUI
         private void relocateSource_Click(object sender, EventArgs e)
         {
             // TODO: update file
-            using var dialog = new FolderBrowserDialog { Description = "选择新的资源文件夹" };
+            using var dialog = new FolderBrowserDialog { Description = "Select your new folder" };
             if (dialog.ShowDialog() == DialogResult.OK)
             {
                 var folder = dialog.SelectedPath;
@@ -548,7 +548,7 @@ namespace HarukaStudio.GUI
                 }
 
                 assetDataGridView.Refresh();
-                Logger.Info($"源文件夹已重新定位。因源文件缺失而未能更新的资源：{missing} 个。");
+                Logger.Info($"Relocated sources folder ! Unmoved assets because of missing file : {missing}.");
             }
         }
 
@@ -561,18 +561,18 @@ namespace HarukaStudio.GUI
         {
             loadMapTwoBtn.Enabled = false;
 
-            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "MessagePack 资源索引|*.map|JSON 资源索引|*.json" };
+            var openFileDialog = new OpenFileDialog() { Multiselect = false, Filter = "MessagePack AssetMap File|*.map|JSON AssetMap File|*.json" };
             if (openFileDialog.ShowDialog(this) == DialogResult.OK)
             {
                 try
                 {
                     var path = openFileDialog.FileName;
-                    Logger.Info($"正在加载资源索引…");
+                    Logger.Info($"Loading AssetMap...");
                     var result = await Task.Run(() => ResourceMap.FromFile(path));
 
                     if (result == -1)
                     {
-                        throw new Exception("资源索引解析失败");
+                        throw new Exception("Map parse failed");
                     }
 
                     _sortedColumn = null;
@@ -584,7 +584,7 @@ namespace HarukaStudio.GUI
                 }
                 catch (Exception ex)
                 {
-                    Logger.Error($"加载资源索引失败：{ex}");
+                    Logger.Error($"Failed to load AssetMap: {ex}");
                 }
             }
             loadMapTwoBtn.Enabled = true;
@@ -628,8 +628,6 @@ namespace HarukaStudio.GUI
                 CheckOnClick = true,
                 FormattingEnabled = true,
             };
-
-            clb.Format += (_, e) => e.Value = UiText.AssetTypeName(e.ListItem.ToString());
 
             clb.Items.AddRange(types.ToArray());
 
@@ -685,7 +683,7 @@ namespace HarukaStudio.GUI
             {
                 Dock = DockStyle.Fill,
                 UseVisualStyleBackColor = false,
-                Text = "确定"
+                Text = "OK"
             };
 
             ok.Click += (s, e) =>

@@ -45,7 +45,7 @@ namespace HarukaStudio
             Directory.CreateDirectory(MapName);
             var files = Directory.GetFiles(MapName, "*.bin", SearchOption.TopDirectoryOnly);
             var mapNames = files.Select(Path.GetFileNameWithoutExtension).ToArray();
-            Logger.Verbose($"在索引文件夹中找到 {mapNames.Length} 份 CAB 依赖索引。");
+            Logger.Verbose($"Found {mapNames.Length} CABMaps under Maps folder");
             return mapNames;
         }
 
@@ -59,20 +59,20 @@ namespace HarukaStudio
             tokenSource.Dispose();
             tokenSource = new CancellationTokenSource();
 
-            Logger.Verbose("资源索引缓存已清空。");
+            Logger.Verbose("Cleared AssetsHelper successfully !!");
         }
 
         public static void ClearOffsets()
         {
             Offsets.Clear();
-            Logger.Verbose("已清空缓存的偏移量。");
+            Logger.Verbose("Cleared cached offsets");
         }
 
         public static bool TryGet(string path, out long[] offsets)
         {
             if (Offsets.TryGetValue(path, out var list) && list.Count > 0)
             {
-                Logger.Verbose($"找到路径 {path} 的 {list.Count} 个偏移量。");
+                Logger.Verbose($"Found {list.Count} offsets for {path}.");
                 offsets = list.ToArray();
                 return true;
             }
@@ -89,12 +89,12 @@ namespace HarukaStudio
                 if (CABMap.TryGetValue(cab, out var entry))
                 {
                     var fullPath = Path.Combine(BaseFolder, entry.Path);
-                    Logger.Verbose($"在 {fullPath} 中找到 {cab}。");
+                    Logger.Verbose($"Found {cab} in {fullPath}.");
                     if (!paths.Contains(fullPath))
                     {
                         Offsets.TryAdd(fullPath, new HashSet<long>());
                         Offsets[fullPath].Add(entry.Offset);
-                        Logger.Verbose($"已缓存 {fullPath} 的偏移量 {entry.Offset}。");
+                        Logger.Verbose($"Added {fullPath} to Offsets, at offset {entry.Offset}");
                     }
                     foreach (var dep in entry.Dependencies)
                     {
@@ -112,7 +112,7 @@ namespace HarukaStudio
         {
             var relativePath = Path.GetRelativePath(BaseFolder, path);
             cabs = CABMap.AsParallel().Where(x => x.Value.Path.Equals(relativePath, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).Distinct().ToHashSet(StringComparer.OrdinalIgnoreCase);
-            Logger.Verbose($"找到属于 {relativePath} 的 {cabs.Count} 个 CAB 条目。");
+            Logger.Verbose($"Found {cabs.Count} CAB entries for {relativePath}.");
             return cabs.Count != 0;
         }
 
@@ -122,13 +122,13 @@ namespace HarukaStudio
             foreach (var file in files)
             {
                 Offsets.TryAdd(file, new HashSet<long>());
-                Logger.Verbose($"已将 {file} 加入偏移量缓存。");
+                Logger.Verbose($"Added {file} to Offsets dictionary");
                 if (FindCAB(file, out var cabs))
                 {
                     AddCABOffsetsFast(files, cabs);
                 }
             }
-            Logger.Verbose($"依赖解析完成：完整加载 {files.Count} 个原始文件，另有 {Offsets.Count - files.Count} 个依赖文件将按缓存偏移量加载。");
+            Logger.Verbose($"Finished resolving dependncies, the original {files.Count} files will be loaded entirely, and the {Offsets.Count - files.Count} dependicnes will be loaded from cached offsets only");
             return Offsets.Keys.ToArray();
         }
 
@@ -136,11 +136,11 @@ namespace HarukaStudio
         {
             if (CABMap.Count == 0)
             {
-                Logger.Warning("尚未生成 CAB 依赖索引，已跳过依赖解析。");
+                Logger.Warning("CABMap is not build, skip resolving dependencies...");
             }
             else
             {
-                Logger.Info("正在解析依赖资源…");
+                Logger.Info("Resolving Dependencies...");
                 files = ProcessFiles(files);
             }
             return files;
@@ -148,7 +148,7 @@ namespace HarukaStudio
 
         public static void BuildCABMap(string[] files, string mapName, string baseFolder, Game game)
         {
-            Logger.Info("正在生成 CAB 依赖索引…");
+            Logger.Info("Building CABMap...");
             try
             {
                 CABMap.Clear();
@@ -160,11 +160,11 @@ namespace HarukaStudio
 
                 DumpCABMap(mapName);
 
-                Logger.Info($"CAB 依赖索引生成成功，发现 {collision} 处冲突。");
+                Logger.Info($"CABMap build successfully !! {collision} collisions found");
             }
             catch (Exception e)
             {
-                Logger.Warning($"CAB 依赖索引生成失败：{e}");
+                Logger.Warning($"CABMap was not build, {e}");
             }
         }
 
@@ -232,8 +232,8 @@ namespace HarukaStudio
                 }
 
                 var msg = processedViaCallback
-                    ? $"已处理 {Path.GetFileName(file)}"
-                    : $"未找到资源，已跳过 {Path.GetFileName(file)}";
+                    ? $"Processed {Path.GetFileName(file)}"
+                    : $"Removed {Path.GetFileName(file)}, no assets found";
                 Logger.Info($"[{i + 1}/{filesList.Count}] {msg}");
                 Progress.Report(i + 1, filesList.Count);
                 assetsManager.Clear();
@@ -259,7 +259,7 @@ namespace HarukaStudio
             {
                 if (tokenSource.IsCancellationRequested)
                 {
-                    Logger.Info("已取消生成 CAB 依赖索引。");
+                    Logger.Info("Building CABMap has been cancelled !!");
                     return;
                 }
                 var entry = new Entry()
@@ -306,19 +306,19 @@ namespace HarukaStudio
 
         public static bool LoadCABMapInternal(string mapName)
         {
-            Logger.Info($"正在加载 {mapName}…");
+            Logger.Info($"Loading {mapName}...");
             try
             {
                 CABMap.Clear();
                 using var fs = File.OpenRead(Path.Combine(MapName, $"{mapName}.bin"));
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
-                Logger.Verbose($"已初始化 CAB 依赖索引，共 {CABMap.Count} 个条目。");
-                Logger.Info($"已加载 {mapName}。");
+                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
+                Logger.Info($"Loaded {mapName} !!");
             }
             catch (Exception e)
             {
-                Logger.Warning($"无法加载 {mapName}：{e}");
+                Logger.Warning($"{mapName} was not loaded, {e}");
                 return false;
             }
 
@@ -328,19 +328,19 @@ namespace HarukaStudio
         public static bool LoadCABMap(string path)
         {
             var mapName = Path.GetFileNameWithoutExtension(path);
-            Logger.Info($"正在加载 {mapName}…");
+            Logger.Info($"Loading {mapName}...");
             try
             {
                 CABMap.Clear();
                 using var fs = File.OpenRead(path);
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
-                Logger.Verbose($"已初始化 CAB 依赖索引，共 {CABMap.Count} 个条目。");
-                Logger.Info($"已加载 {mapName}。");
+                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
+                Logger.Info($"Loaded {mapName} !!");
             }
             catch (Exception e)
             {
-                Logger.Warning($"无法加载 {mapName}：{e}");
+                Logger.Warning($"{mapName} was not loaded, {e}");
                 return false;
             }
 
@@ -374,7 +374,7 @@ namespace HarukaStudio
 
         public static async Task BuildAssetMap(string[] files, string mapName, Game game, string savePath, ExportListType exportListType, ClassIDType[] typeFilters = null, Regex[] nameFilters = null, Regex[] containerFilters = null)
         {
-            Logger.Info("正在生成资源索引…");
+            Logger.Info("Building AssetMap...");
             try
             {
                 Progress.Reset();
@@ -396,7 +396,7 @@ namespace HarukaStudio
             }
             catch(Exception e)
             {
-                Logger.Warning($"资源索引生成失败：{e}");
+                Logger.Warning($"AssetMap was not build, {e}");
             }
 
         }
@@ -437,7 +437,7 @@ namespace HarukaStudio
                 }
                 if (exportListType.Equals(ExportListType.None))
                 {
-                    Logger.Info("未选择索引导出格式，仅统计资源数量。");
+                    Logger.Info("No export list type has been selected, counting assets only...");
                 }
 
                 var batch = new List<AssetEntry>(256);
@@ -490,7 +490,7 @@ namespace HarukaStudio
                     writer.Write((int)game.Type);
                     if (entryCount > int.MaxValue)
                     {
-                        throw new InvalidOperationException($"资源索引包含 {entryCount} 个条目，超出 MessagePack 数组的数量限制。");
+                        throw new InvalidOperationException($"Asset map has {entryCount} entries which exceeds MessagePack array limits.");
                     }
                     writer.WriteArrayHeader((int)entryCount);
                     writer.Flush();
@@ -505,7 +505,7 @@ namespace HarukaStudio
 
                 if (!exportListType.Equals(ExportListType.None))
                 {
-                    Logger.Info($"资源索引生成完成，共 {entryCount} 个资源。");
+                    Logger.Info($"Finished building AssetMap with {entryCount} assets.");
                 }
             }
             finally
@@ -532,7 +532,7 @@ namespace HarukaStudio
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        Logger.Info("已取消生成资源索引。");
+                        Logger.Info("Building AssetMap has been cancelled !!");
                         return;
                     }
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objInfo, assetsManager.Game);
@@ -641,11 +641,11 @@ namespace HarukaStudio
                     catch (Exception e)
                     {
                         var sb = new StringBuilder();
-                        sb.AppendLine("无法加载对象")
-                            .AppendLine($"资源文件：{assetsFile.fileName}")
-                            .AppendLine($"源路径：{assetsFile.originalPath}")
-                            .AppendLine($"资源类型：{objectReader.type}")
-                            .AppendLine($"路径 ID：{objectReader.m_PathID}")
+                        sb.AppendLine("Unable to load object")
+                            .AppendLine($"Assets {assetsFile.fileName}")
+                            .AppendLine($"Path {assetsFile.originalPath}")
+                            .AppendLine($"Type {objectReader.type}")
+                            .AppendLine($"PathID {objectReader.m_PathID}")
                             .Append(e);
                         Logger.Error(sb.ToString());
                     }
@@ -715,7 +715,7 @@ namespace HarukaStudio
                         using var stream = File.OpenRead(mapName);
                         var assetMap = MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
                         if (assetMap == null || !assetMap.GameType.IsGI() || assetMap.AssetEntries == null)
-                            throw new InvalidDataException("此资源索引不属于受支持的原神版本。");
+                            throw new InvalidDataException("This AssetMap does not belong to a supported Genshin Impact version.");
                         foreach(var entry in assetMap.AssetEntries)
                         {
                             var isNameMatch = nameFilter.Length == 0 || nameFilter.Any(x => x.IsMatch(entry.Name));
@@ -800,7 +800,7 @@ namespace HarukaStudio
         {
             if (game.Type.IsGI() && assets.Count > 0)
             {
-                Logger.Info("正在更新容器路径…");
+                Logger.Info("Updating Containers...");
                 foreach (var asset in assets)
                 {
                     if (int.TryParse(asset.Container, out var value))
@@ -821,7 +821,7 @@ namespace HarukaStudio
                         }
                     }
                 }
-                Logger.Info("更新完成。");
+                Logger.Info("Update complete.");
             }
         }
 
@@ -836,7 +836,7 @@ namespace HarukaStudio
                 string filename = string.Empty;
                 if (exportListType.Equals(ExportListType.None))
                 {
-                    Logger.Info($"未选择索引导出格式，已跳过。");
+                    Logger.Info($"No export list type has been selected, skipping...");
                 }
                 else
                 {
@@ -889,13 +889,13 @@ namespace HarukaStudio
                         MessagePackSerializer.Serialize(file, assetMap, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
                     }
 
-                    Logger.Info($"资源索引生成完成，共 {toExportAssets.Count} 个资源。");
+                    Logger.Info($"Built the AssetMap with {toExportAssets.Count} assets.");
                 }
             });
         }
         public static async Task BuildBoth(string[] files, string mapName, string baseFolder, Game game, string savePath, ExportListType exportListType, ClassIDType[] typeFilters = null, Regex[] nameFilters = null, Regex[] containerFilters = null)
         {
-            Logger.Info($"正在生成资源索引与 CAB 依赖索引…");
+            Logger.Info($"Building Both...");
             try
             {
                 CABMap.Clear();
@@ -914,7 +914,7 @@ namespace HarukaStudio
                     });
                     UpdateContainers(assets, game);
                     DumpCABMap(mapName);
-                    Logger.Info($"索引生成成功，发现 {collision} 处冲突。");
+                    Logger.Info($"Map build successfully !! {collision} collisions found");
                     await ExportAssetsMap(assets, game, mapName, savePath, exportListType);
                 }
                 else
@@ -1001,7 +1001,7 @@ namespace HarukaStudio
                                 writer.Write((int)game.Type);
                                 if (entryCount > int.MaxValue)
                                 {
-                                    throw new InvalidOperationException($"资源索引包含 {entryCount} 个条目，超出 MessagePack 数组的数量限制。");
+                                    throw new InvalidOperationException($"Asset map has {entryCount} entries which exceeds MessagePack array limits.");
                                 }
                                 writer.WriteArrayHeader((int)entryCount);
                                 writer.Flush();
@@ -1014,10 +1014,10 @@ namespace HarukaStudio
                                 tempEntriesPath = null;
                             }
 
-                            Logger.Info($"索引生成成功，发现 {collision} 处冲突。");
+                            Logger.Info($"Map build successfully !! {collision} collisions found");
                             if (!exportListType.Equals(ExportListType.None))
                             {
-                                Logger.Info($"资源索引生成完成，共 {entryCount} 个资源。");
+                                Logger.Info($"Finished building AssetMap with {entryCount} assets.");
                             }
                         }
                         finally
@@ -1034,7 +1034,7 @@ namespace HarukaStudio
             }
             catch (Exception e)
             {
-                Logger.Warning($"索引生成失败：{e}");
+                Logger.Warning($"Map was not build, {e}");
             }
         }
     }

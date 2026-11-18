@@ -20,7 +20,7 @@ namespace HarukaStudio
             var readed = reader.Position - reader.byteStart;
             if (readed != reader.byteSize)
             {
-                Logger.Info($"读取类型时出错：已读取 {readed} 字节，预期为 {reader.byteSize} 字节。");
+                Logger.Info($"Error while read type, read {readed} bytes but expected {reader.byteSize} bytes");
             }
             return sb.ToString();
         }
@@ -177,7 +177,7 @@ namespace HarukaStudio
             var readed = reader.Position - reader.byteStart;
             if (readed != reader.byteSize)
             {
-                Logger.Info($"读取类型时出错：已读取 {readed} 字节，预期为 {reader.byteSize} 字节。");
+                Logger.Info($"Error while read type, read {readed} bytes but expected {reader.byteSize} bytes");
             }
             return obj;
         }
@@ -189,7 +189,7 @@ namespace HarukaStudio
             
             object value;
             var align = (m_Node.m_MetaFlag & 0x4000) != 0;
-            Logger.Verbose($"正在位置 {reader.Position - 4200} 读取 {varTypeStr} 类型的 {m_Node.m_Name}，对齐状态为 {align}，剩余 {reader.Remaining} 字节。");
+            Logger.Verbose($"Reading {varTypeStr} {m_Node.m_Name} at {reader.Position - 4200} (align: {align}, {reader.Remaining} bytes remaining).");
 
             if (reader.Remaining <= 0)
             {

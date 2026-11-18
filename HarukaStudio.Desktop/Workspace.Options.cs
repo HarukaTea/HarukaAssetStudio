@@ -94,6 +94,7 @@ internal sealed partial class Workspace
                 UpdateConsole();
                 CloseDialog();
                 SendMenus();
+                if (currentAsset?.Asset is MiHoYoBinData) RefreshPreview();
                 return;
             case "optionsSave":
                 var settings = Settings.Default;
@@ -108,6 +109,7 @@ internal sealed partial class Workspace
                 MiHoYoBinData.Encrypted = settings.encrypted;
                 AssetsHelper.Minimal = settings.minimalAssetMap;
                 CloseDialog();
+                if (currentAsset?.Asset is MiHoYoBinData) RefreshPreview();
                 return;
             case "optionsAddTexture":
                 if (!string.IsNullOrWhiteSpace(textureName)) textureDraft.TryAdd(textureName, selectedTextureMapping);

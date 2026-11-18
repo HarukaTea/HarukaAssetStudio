@@ -12,16 +12,27 @@ using SkiaSharp;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         var scratch = Path.Combine(Path.GetTempPath(), "HarukaStudio-GI-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(scratch);
         try
         {
+            if (args is ["--verify-skill-chain", var block, var referenceDirectory])
+            {
+                SkillChainVerification.Run(block, referenceDirectory);
+                return 0;
+            }
+            if (args.Length != 0)
+            {
+                Console.Error.WriteLine("Usage: HarukaStudio.SmokeTests [--verify-skill-chain <25539185.blk> <JSON directory>]");
+                return 2;
+            }
             CheckFormatsAndMaps(scratch);
             CheckSettings();
             CheckCommandLine(scratch);
             CheckDesktopWorkspace();
+            CheckBinData(scratch);
             CheckNativeLibraries();
             CheckImageExport();
             Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, Web desktop bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
@@ -51,6 +62,25 @@ internal static class Program
         using var decoded = SKBitmap.Decode(png);
         Assert(decoded is { Width: 1, Height: 2 } && decoded.GetPixel(0, 0) == SKColors.Blue &&
             decoded.GetPixel(0, 1) == SKColors.Red, "PNG export changed the cropped pixels or orientation.");
+    }
+
+    private static void CheckBinData(string scratch)
+    {
+        const uint kaeya = 4119662698;
+        byte[] json = """{"id":10000015,"nameTextMapHash":4119662698}"""u8.ToArray();
+        var path = Path.Combine(scratch, "TextMapCHS.json");
+        File.WriteAllText(path, """{"4119662698":"凯亚"}""");
+        var index = BinDataTextMap.Load(path, "CHS");
+        var raw = BinDataInspector.Inspect(json, 0x93, index);
+        var encoded = BinDataInspector.Inspect(json.Select(b => (byte)(b ^ 0x93)).ToArray(), 0x93, index);
+        Assert(raw.IsJson && raw.XorKey == 0 && encoded.IsJson && encoded.XorKey == 0x93 &&
+            BinDataTextMap.ReadHashFields(raw.Json).Single().Hash == kaeya &&
+            index.TryGet("zh-CN", kaeya, out var text) && text == "凯亚",
+            "BinData must choose the validated payload and resolve its named hash.");
+        Assert(!BinDataInspector.Inspect("Eff_Kaeya_IceShield_Impact_Breath"u8, 0x93).Recognized,
+            "An isolated effect name must not identify a binary record.");
+        Assert(BinDataInspector.Inspect([0x01, 0x7F, 0x82, 0xC9, 0xFE], 0x93) is { Recognized: false, XorKey: 0 },
+            "Unknown data without field evidence must fall back to its original bytes.");
     }
 
     private static void Assert(bool condition, string message)

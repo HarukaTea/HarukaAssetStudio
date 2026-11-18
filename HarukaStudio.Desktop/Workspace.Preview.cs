@@ -42,7 +42,13 @@ internal sealed partial class Workspace
                 return;
             case "previewShown": return;
         }
-        if (view != "preview" || message.Int("revision") != previewRevision || busy) return;
+        if (view != "preview" || message.Int("revision") != previewRevision) return;
+        if (type == "previewBetaAvatarText" && preview.Mode == "bindata")
+        {
+            await SendBetaAvatarText();
+            return;
+        }
+        if (busy) return;
         switch (type)
         {
             case "previewInspect":
@@ -50,6 +56,12 @@ internal sealed partial class Workspace
                 break;
             case "previewOpenFiles":
                 await Load(PickFiles());
+                break;
+            case "previewImportTextMap" when preview.Mode == "bindata":
+                await ImportTextMap();
+                break;
+            case "previewAvatarSkills" when preview.Mode == "bindata":
+                await SendAvatarSkills(message);
                 break;
             case "previewChannel":
                 HandlePreviewKey(message.Int("key"));
@@ -66,6 +78,11 @@ internal sealed partial class Workspace
     private void ResetPreview()
     {
         StopAudio();
+        skillFile = null;
+        skillCatalog = null;
+        betaFile = null;
+        betaSkills = null;
+        previewAvatars = null;
         preview = EmptyPreview;
         dump = new("dump", [], TextMime);
         dumpPrepared = true;
@@ -78,6 +95,7 @@ internal sealed partial class Workspace
     private void RefreshPreview(string classText = null)
     {
         var asset = currentAsset;
+        previewAvatars = null;
         StopAudio();
         try
         {
@@ -113,31 +131,7 @@ internal sealed partial class Workspace
     private static PreviewContent TextPreview(string text, string mode = "text") =>
         new(mode, Encoding.UTF8.GetBytes(text ?? ""), TextMime);
 
-    private static PreviewContent BinaryPreview(byte[] data)
-    {
-        const int bytesPerRow = 16;
-        const int previewLimit = 32 * 1024;
-        int shown = Math.Min(data.Length, previewLimit);
-        var text = new StringBuilder();
-        text.Append($"二进制数据 · {data.Length:N0} 字节");
-        text.AppendLine(MiHoYoBinData.Encrypted ? " · 已应用当前 XOR 设置" : " · 原始字节");
-        if (shown < data.Length) text.AppendLine($"预览显示前 {shown:N0} 字节。");
-        text.AppendLine();
-
-        for (int offset = 0; offset < shown; offset += bytesPerRow)
-        {
-            var row = data.AsSpan(offset, Math.Min(bytesPerRow, shown - offset));
-            text.Append($"{offset:X8}  ");
-            foreach (byte value in row) text.Append($"{value:X2} ");
-            text.Append(' ', (bytesPerRow - row.Length) * 3);
-            text.Append(" |");
-            foreach (byte value in row) text.Append(value is >= 0x20 and <= 0x7E ? (char)value : '.');
-            text.AppendLine("|");
-        }
-        return TextPreview(text.ToString());
-    }
-
-    private static PreviewContent MakePreview(Object asset, int mask)
+    private PreviewContent MakePreview(Object asset, int mask)
     {
         switch (asset)
         {
@@ -170,12 +164,7 @@ internal sealed partial class Workspace
                 var converted = clip.Convert();
                 return TextPreview(string.IsNullOrEmpty(converted) ? "此旧版动画格式不受支持。" : converted);
             case MiHoYoBinData bin:
-                return bin.Dump() switch
-                {
-                    string json => TextPreview(json),
-                    byte[] data => BinaryPreview(data),
-                    _ => TextPreview("此条目没有可预览的数据。")
-                };
+                return BinDataPreview(bin);
             case Mesh mesh:
                 return ModelPreview.Encode(mesh);
             case GameObject gameObject when Settings.Default.enableModelPreview:

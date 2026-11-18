@@ -1,5 +1,6 @@
 dist/*
 /HarukaStudio.Web/dist/
+/reference/AnimeGameData/
 /HarukaStudio.GUI.exe
 saved_transformation_options.xml
 

@@ -16,6 +16,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<EmbeddedResource Include="..\scripts\danica_7_2_52_chs.json" LogicalName="HarukaStudio.Danica752.json" />
 		<ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.Ooz.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<TargetPath>HarukaStudio.Ooz.dll</TargetPath>

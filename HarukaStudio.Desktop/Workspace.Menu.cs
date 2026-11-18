@@ -80,7 +80,8 @@ internal sealed partial class Workspace
                     Action("buildBoth", "同时生成两种映射", !busy)),
                 Group("assetIndex", "资源索引（AssetIndex）", Group("toolStripMenuItem19", "从 GitHub 加载",
                         Field("indexVersion", "版本", indexVersion, ["无", .. indexVersions.Select(x => x.ToString())])),
-                    Action("loadIndex", "从文件加载", !busy))),
+                    Action("loadIndex", "从文件加载", !busy)),
+                Action("importTextMap", "导入简中 TextMap…", !busy)),
             Action("about", "关于")
         ];
     }
@@ -112,8 +113,9 @@ internal sealed partial class Workspace
                 await Extract(id == "extractFolder"); return;
             case "reset":
                 ClearWorkspace(); AssetsHelper.Clear(); ClearMapBrowser();
+                textMap = null;
                 cabLoaded = false;
-                SetStatus("就绪"); return;
+                SetStatus("就绪"); await RunOperation(LoadBundledTextMap); return;
             case "exportAllAssetsMenuItem": await ExportSelection("all", ExportType.Convert); return;
             case "exportSelectedAssetsMenuItem": await ExportSelection("selected", ExportType.Convert); return;
             case "exportFilteredAssetsMenuItem": await ExportSelection("filtered", ExportType.Convert); return;
@@ -188,6 +190,7 @@ internal sealed partial class Workspace
             case "loadIndex":
                 if (PickFiles("资源索引（JSON）|*.json", false) is [var path]) await LoadIndex(() => Task.FromResult(path));
                 return;
+            case "importTextMap": await ImportTextMap(); return;
             case "indexVersion":
                 if (indexVersions.FirstOrDefault(x => x.ToString() == value) is { } version)
                 {

@@ -2,6 +2,8 @@
 import { bridge } from './bridge'
 import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import ModelPreview from './ModelPreview.vue'
+import BinDataPreview from './BinDataPreview.vue'
+import type { BinDataReport } from './BinDataPreview.vue'
 
 interface AudioState {
   status: string
@@ -19,7 +21,7 @@ interface AudioState {
 
 interface Preview {
   type: 'preview'
-  mode: 'background' | 'image' | 'font' | 'text' | 'class' | 'dump' | 'audio' | 'model'
+  mode: 'background' | 'image' | 'font' | 'text' | 'class' | 'dump' | 'audio' | 'model' | 'bindata'
   revision: number
   url: string
   label: string
@@ -32,6 +34,7 @@ interface Preview {
 const preview = shallowRef<Preview>()
 const text = ref('')
 const model = shallowRef<ArrayBuffer>()
+const binData = shallowRef<BinDataReport>()
 const audio = shallowRef<AudioState | null>(null)
 const seekDraft = ref<number | null>(null)
 let request: AbortController | undefined
@@ -60,6 +63,7 @@ async function receive(event: MessageEvent<unknown>) {
   seekDraft.value = null
   text.value = ''
   model.value = undefined
+  binData.value = undefined
   if (data.mode === 'image') return
   if (data.mode === 'audio' || data.mode === 'background') {
     await nextTick()
@@ -78,6 +82,10 @@ async function receive(event: MessageEvent<unknown>) {
       const bytes = await response.arrayBuffer()
       if (signal.aborted) return
       model.value = bytes
+    } else if (data.mode === 'bindata') {
+      const report: BinDataReport = await response.json()
+      if (signal.aborted) return
+      binData.value = report
     } else {
       const contents = await response.text()
       if (signal.aborted) return
@@ -165,6 +173,8 @@ onUnmounted(() => {
         :style="{ width: preview.width + 'px' }" draggable="false" @load="shown(preview.revision)">
     </template>
     <ModelPreview v-else-if="preview.mode === 'model'" :bytes="model" />
+    <BinDataPreview v-else-if="preview.mode === 'bindata' && binData" :report="binData" :revision="preview.revision"
+      @import-map="bridge?.postMessage({ type: 'previewImportTextMap', revision: preview.revision })" />
     <div v-else-if="preview.mode === 'font'" class="sample">
       <p v-for="(line, index) in preview.sample.trim().split(/\r?\n\s*\r?\n/)" :key="index"
         :style="{ fontSize: (fontSizes[index] ?? 16) + 'pt' }">{{ line }}</p>

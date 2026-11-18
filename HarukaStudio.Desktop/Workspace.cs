@@ -25,6 +25,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         Properties.SettingsMigration.ImportPreviousSettings();
         ApplySettings();
         Logger.FileLogging = Settings.Default.enableFileLogging;
+        await LoadBundledTextMap();
         Progress.Default = new Progress<int>(value => { progress = value; SendStatus(); });
         Studio.StatusStripUpdate = SetStatus;
         UpdateConsole();

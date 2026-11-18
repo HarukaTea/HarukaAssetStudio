@@ -1,0 +1,202 @@
+[
+  {
+    "skillId": 11471,
+    "depotOffset": 24097,
+    "skillIdOffset": 72391,
+    "nameHashOffset": 72395,
+    "descHashOffset": 72355,
+    "slot": "普通攻击",
+    "name": {
+      "textHash": 1441102205,
+      "indexName": "6bb48ab7",
+      "pathId": 317,
+      "shard": 381,
+      "sha256": "7feb4f7a2281f558c7a873fd9579d78f0f4ad45b28a77aca57be65641e0d0dfb",
+      "textOffset": 1211,
+      "byteLength": 12,
+      "wordAddend": "0xaf3178702f2e4b0e"
+    },
+    "description": {
+      "textHash": 2872544272,
+      "indexName": "31d9e03a",
+      "pathId": 71,
+      "shard": 16,
+      "sha256": "bf961628e122687a64327e8f9534ea777a4499afc80e94ff9077dbbea8e1bf54",
+      "textOffset": 51137,
+      "byteLength": 364,
+      "wordAddend": "0x60f6d7a9b25f090"
+    }
+  },
+  {
+    "skillId": 11472,
+    "depotOffset": 24101,
+    "skillIdOffset": 72491,
+    "nameHashOffset": 72495,
+    "descHashOffset": 72478,
+    "slot": "元素战技",
+    "name": {
+      "textHash": 3429938205,
+      "indexName": "32454409",
+      "pathId": 215,
+      "shard": 29,
+      "sha256": "415e431198fe45a6dbef9e9613005e363c71d81e2a2468b6f6c835268810c8bf",
+      "textOffset": 36328,
+      "byteLength": 12,
+      "wordAddend": "0x523fff1b0da8ede"
+    },
+    "description": {
+      "textHash": 2705002896,
+      "indexName": "ba68a85b",
+      "pathId": 339,
+      "shard": 400,
+      "sha256": "87a37e0401ce2e65d4db974adb09b92448510cc46a19fac89d27eb02b7a3a4a0",
+      "textOffset": 39154,
+      "byteLength": 2195,
+      "wordAddend": "0x8113361b03ad6c46"
+    }
+  },
+  {
+    "skillId": 11475,
+    "depotOffset": 24079,
+    "skillIdOffset": 72846,
+    "nameHashOffset": 72850,
+    "descHashOffset": 72825,
+    "slot": "元素爆发",
+    "name": {
+      "textHash": 2463881709,
+      "indexName": "49da5023",
+      "pathId": 441,
+      "shard": 493,
+      "sha256": "9c2884f6ffd7ee99abbfa885a0c983768103bb7b147187cbf0c223f90f5b3503",
+      "textOffset": 24240,
+      "byteLength": 12,
+      "wordAddend": "0x849b132f274b17e0"
+    },
+    "description": {
+      "textHash": 183536056,
+      "indexName": "d96d4cb0",
+      "pathId": 383,
+      "shard": 440,
+      "sha256": "ecfe49caf0f820c47aa0857f62cc8320702fd463af591a79eef58e360e919372",
+      "textOffset": 2854,
+      "byteLength": 920,
+      "wordAddend": "0xaf4bc0f73c9bfbe6"
+    }
+  },
+  {
+    "skillId": 1472101,
+    "depotOffset": 24153,
+    "skillIdOffset": 2277804,
+    "nameHashOffset": 2277754,
+    "descHashOffset": 2277658,
+    "groupId": 14721,
+    "slot": "固有天赋（突破 1）",
+    "name": {
+      "textHash": 2583140549,
+      "indexName": "22669278",
+      "pathId": 112,
+      "shard": 197,
+      "sha256": "d0c8d65619da500d042e02b628cbc49118d37c0794210642b1ca6e3dca1ba6e5",
+      "textOffset": 8964,
+      "byteLength": 18,
+      "wordAddend": "0x1b50768d5d60072a"
+    },
+    "description": {
+      "textHash": 70364595,
+      "indexName": "2aceaf19",
+      "pathId": 377,
+      "shard": 435,
+      "sha256": "6b3e8f9a055b1a13034018dec7c7b7c64e68b16f7b5cb98e9bc783b0fb3b0cac",
+      "textOffset": 5105,
+      "byteLength": 322,
+      "wordAddend": "0x96be352bc965232a"
+    }
+  },
+  {
+    "skillId": 1472201,
+    "depotOffset": 24163,
+    "skillIdOffset": 2278156,
+    "nameHashOffset": 2278106,
+    "descHashOffset": 2278010,
+    "groupId": 14722,
+    "slot": "固有天赋（突破 4）",
+    "name": {
+      "textHash": 4047311269,
+      "indexName": "c5c82548",
+      "pathId": 362,
+      "shard": 421,
+      "sha256": "9e6612129732813a587ff941fa641e9196b81d16cf9b6e2b9f9d19fa5032841e",
+      "textOffset": 1800,
+      "byteLength": 18,
+      "wordAddend": "0x4e2a1b4437103a"
+    },
+    "description": {
+      "textHash": 846732555,
+      "indexName": "71c2bb70",
+      "pathId": 190,
+      "shard": 267,
+      "sha256": "f66bd966dfd1726069f9235dabc9e527700f41b744ae4a74e0eb50cb0d04fb75",
+      "textOffset": 4356,
+      "byteLength": 530,
+      "wordAddend": "0x2884eb4730d5d62c"
+    }
+  },
+  {
+    "skillId": 1472301,
+    "depotOffset": 24173,
+    "skillIdOffset": 2278500,
+    "nameHashOffset": 2278454,
+    "descHashOffset": 2278358,
+    "groupId": 14723,
+    "slot": "固有天赋",
+    "name": {
+      "textHash": 2219332669,
+      "indexName": "d3f8ef2a",
+      "pathId": 473,
+      "shard": 61,
+      "sha256": "5648afd4ce80d9d825fc2bb2ff7db6b9522beb70d03fd3a014c28c62622a4021",
+      "textOffset": 5726,
+      "byteLength": 26,
+      "wordAddend": "0x8cb5003b247b3c0a"
+    },
+    "description": {
+      "textHash": 1126283715,
+      "indexName": "5c555e7d",
+      "pathId": 395,
+      "shard": 451,
+      "sha256": "e9f55a0062bf1b90e3d02d64f6b03e584a3f5562e98f03e1e4e1050cccd9ef51",
+      "textOffset": 4223,
+      "byteLength": 438,
+      "wordAddend": "0x5a893a75e0bf90c4"
+    }
+  },
+  {
+    "skillId": 1472501,
+    "depotOffset": 24181,
+    "skillIdOffset": 2278844,
+    "nameHashOffset": 2278798,
+    "descHashOffset": 2278702,
+    "groupId": 14725,
+    "slot": "固有天赋",
+    "name": {
+      "textHash": 2696569277,
+      "indexName": "08c634fe",
+      "pathId": 388,
+      "shard": 445,
+      "sha256": "93ab7765aaafe11a578547e924345e323646700cdff72a1b3921fcc898bc3f63",
+      "textOffset": 8525,
+      "byteLength": 18,
+      "wordAddend": "0x4c79d1733238ee52"
+    },
+    "description": {
+      "textHash": 233990339,
+      "indexName": "60795943",
+      "pathId": 110,
+      "shard": 195,
+      "sha256": "e21f27291a8398c314fcc7a673b3af9af0d96c7deedb9b094d4ced4c8300393d",
+      "textOffset": 1116,
+      "byteLength": 99,
+      "wordAddend": "0x4260692229331a38"
+    }
+  }
+]

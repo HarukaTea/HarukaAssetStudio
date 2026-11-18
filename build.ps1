@@ -1,10 +1,19 @@
 [CmdletBinding()]
-param()
+param(
+    [string[]]$ChineseTextMap = @(),
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,48}$')][string]$ReleaseFolder
+)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'packaging/TerminalAssets.ps1')
 Push-Location -LiteralPath $PSScriptRoot
 $dist = Join-Path $PSScriptRoot 'dist'
+if ($ReleaseFolder) {
+    if ((Get-Item -LiteralPath $dist -Force -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing to publish through a linked distribution directory: $dist"
+    }
+    $dist = Join-Path $dist $ReleaseFolder
+}
 $artifacts = Join-Path $PSScriptRoot 'artifacts'
 $packaging = Join-Path $artifacts 'packaging'
 $work = Join-Path $packaging ("net-build-" + [guid]::NewGuid().ToString('N'))
@@ -33,13 +42,24 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Patcher build failed' }
     $patcher = Join-Path $PSScriptRoot 'HarukaStudio.Patcher/bin/Release/net11.0/HarukaStudio.Patcher.exe'
 
+    $bundleReferenceTextMap = !$PSBoundParameters.ContainsKey('ChineseTextMap')
     foreach ($project in $projects) {
         $published = Join-Path $work $project
-        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -o $published
+        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false "-p:BundleReferenceTextMap=$bundleReferenceTextMap" -o $published
         if ($LASTEXITCODE -ne 0) { throw "$project publish failed" }
         Get-ChildItem -LiteralPath $published -Force |
             Where-Object { $_.Extension -ne '.pdb' -and $_.Name -notmatch '^Microsoft\.Web\.WebView2\..*\.xml$' } |
             Copy-Item -Destination $packageBin -Recurse -Force
+    }
+
+    if ($ChineseTextMap.Count) {
+        $mapFolder = New-Item -ItemType Directory -Path (Join-Path $packageBin 'TextMap/CHS') -Force
+        foreach ($mapFile in $ChineseTextMap) {
+            $file = Get-Item -LiteralPath $mapFile
+            if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw "Expected a TextMap JSON file: $mapFile" }
+            $target = Join-Path $mapFolder.FullName $file.Name
+            [IO.File]::Copy($file.FullName, $target, $false)
+        }
     }
 
     $loader = Join-Path $packageBin 'WebView2Loader.dll'

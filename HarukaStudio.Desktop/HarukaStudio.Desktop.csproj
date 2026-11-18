@@ -7,6 +7,7 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<WebProject>$(MSBuildProjectDirectory)\..\HarukaStudio.Web</WebProject>
+		<ReferenceTextMapDir>$(MSBuildProjectDirectory)\..\reference\AnimeGameData\7.2.0\TextMap</ReferenceTextMapDir>
 		<ApplicationIcon>Resources\as.ico</ApplicationIcon>
 		<Copyright>Copyright © Escartem 2024-2026; Copyright © yarik0chka 2024-2025; Copyright © Hashblen 2024-2025; Copyright © Razmoth 2022-2024; Copyright © Perfare 2018-2022</Copyright>
 		<DebugType>embedded</DebugType>
@@ -18,6 +19,12 @@
 		<Resource Include="Resources/as.ico" />
 		<ProjectReference Include="..\HarukaStudio.Utility\HarukaStudio.Utility.csproj" />
 		<ProjectReference Include="..\HarukaStudio\HarukaStudio.csproj" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(BundleReferenceTextMap)' != 'false' And Exists('$(ReferenceTextMapDir)\TextMapCHS.json') And Exists('$(ReferenceTextMapDir)\TextMap_MediumCHS.json')">
+		<Content Include="$(ReferenceTextMapDir)\TextMapCHS.json;$(ReferenceTextMapDir)\TextMap_MediumCHS.json"
+		         Link="TextMap\CHS\Dimbreath-7.2.0-%(Filename)%(Extension)"
+		         CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

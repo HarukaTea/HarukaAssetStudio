@@ -24,6 +24,62 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 启用桌面端的「调试终端」选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示英文彩色日志。手动关闭日志窗口会让桌面程序正常退出。
 
+### 查看原神 BinData 与简中原文
+
+直接打开 `.blk`，或从资源映射选择「加载到工作台」，再在资源列表中选中 `MiHoYoBinData`。预览会显示识别依据、采用的原始或 XOR 字节，以及可核实的字段。「十六进制与 ASCII」可以切换查看两种字节。未识别的条目默认展开字节视图。二进制导出继续使用导出选项中的 XOR 设置。
+
+在国服 7.2.0 的 `blocks/00/25539185.blk` 中选择 `9930d6e8`，在角色记录中输入 `10000015` 或「凯亚」，即可查看两个文本哈希、字段偏移、简中译文和图标名。能力配置预览列出已验证的特效引用。游戏 TextMap 分片预览列出计数、已解析的文本哈希和可核对的记录边界。
+
+工作台启动时读取 `bin/TextMap/CHS/` 中的 JSON 词典。也可用「映射 → 导入简中 TextMap…」为当前会话更换词典，按住 Ctrl 同时选择同一版本的主卷和 Medium 卷。角色名称和描述通常在 Medium 卷中。点击预览内的「简中 TextMap 来源」可查看实际文件。词典格式是以十进制文本哈希为键、原文字符串为值的 JSON 对象。
+
+#### 从角色找到技能与各级倍率
+
+1. 打开国服 7.2.0 的 `blocks/00/25539185.blk`，在资源列表中查找 `9930d6e8`。已有资源映射时，搜索相同短名，选择「加载到工作台」并选中这一项。
+2. 在角色表中搜「凯亚」或输入 `10000015`，点击「查看技能」，在技能下拉框选择「霜袭」。普通攻击和元素爆发也在这里，固有天赋可另行展开。旅行者还可以切换技能组。
+3. 切换「天赋等级」。霜袭 1 级的技能伤害为 **191.2%**，10 级为 **344.16%**，冷却均为 **6.0 秒**。展开「原始参数与文本哈希」可核对该等级的 ID、参数列表和倍率模板。
+
+| 要找的内容 | 工作台使用的字段 |
+| --- | --- |
+| 角色有哪些技能 | 角色的 `skillDepotId`、`candSkillDepotIds` 指向技能组，组内 `skills` 和 `energySkill` 指向技能 ID |
+| 技能叫什么、说明怎么写 | 技能的 `nameTextMapHash`、`descTextMapHash` 查询同版简中 TextMap |
+| 每级伤害和冷却 | 技能的 `proudSkillGroupId` 对应多个等级。每级 `paramDescList` 查询简中模板，`paramList` 按模板中的参数序号从 1 起代入 |
+| 固有天赋何时生效 | 技能组的 `inherentProudSkillOpens` 给出天赋组和突破等级，名称与说明取自对应天赋记录 |
+
+四张配置表直接读取自客户端。发布包的完整简中词典取自 Dimbreath 同版公开导出。替换为自己的词典后，缺少的译文会显示缺失，仍可查看技能 ID、参数与原始哈希。当前原生表布局已在国服 7.2.0 验证。其他构建需重新核对表头、记录边界及字段。
+
+项目内的 `reference/AnimeGameData/7.2.0/` 存放本地 Dimbreath 对照数据，保留 `BinOutput`、`ExcelBinOutput`、`TextMap` 和原始说明文件。用下面的命令可把客户端的四张原生表与项目中的 JSON 按 ID 逐字段比对，并检查每个非零引用的目标。请将第一个路径换为实际数据包路径。
+
+```powershell
+dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain "D:/Game/blocks/00/25539185.blk" "reference/AnimeGameData/7.2.0/ExcelBinOutput"
+```
+
+#### 用测试服映射找达妮卡的技能（国服 7.2.52 实例）
+
+1. 在「映射浏览」打开 `test3_gitest.map`，搜索 `9930d6e8`，加载 Path ID 为 `536` 的条目。也可以直接打开测试客户端的 `blocks/00/25539185.blk`，再选择 `9930d6e8`。预览会显示「角色配置表 · AvatarExcelConfigData」和 171 条记录。
+2. 在**预览里的「查找角色」**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。此版本的测试服技能预览已验证达妮卡。
+
+技能 ID 和哈希可以在三张配置表与简中分片中复核。
+
+1. 技能组表 `111ad972`（Path ID 552）的主动槽为 `[11471,11472,0,0]`，爆发为 `11475`。在技能表 `1cb9bcab`（553）对这些 ID 读取 `nameTextMapHash` 和 `descTextMapHash`。固有天赋沿组内引用去等级表 `c768ed2e`（1606）查。
+2. 以战技 `11472` 为例，名称哈希 `3429938205 % 512 = 29`，描述哈希 `2705002896 % 512 = 400`。在本版简中 Medium 卷 `blocks/01/36619619.blk`，这两个分片的索引短名分别是 `32454409`（Path ID 215）、`ba68a85b`（339）。手动导出分片时关闭「处理已加密的 MiHoYoBinData」，保留原始负载。分片号只能定位文件，具体记录还要核对自己的哈希和下一条记录边界。
+3. 在仓库根目录运行下面的命令，可以一次导出三个主动技能和四个固有天赋的完整说明。脚本调用已发布的 HarukaStudio CLI 从本机包读取 14 个分片，按已核验的字节范围恢复 UTF-8。其他位置的 CLI 可用 `--cli` 指定。
+
+```powershell
+python scripts/extract_danica_7_2_52.py "D:/MiliastraUGCBeta/Genshin Impact Game Beta" --output "artifacts/beta-danika/result"
+```
+
+打开 `Danica_技能原文.txt` 阅读，或用 `Danica_TextMapCHS.json` 查看带标签的原始字符串及十进制哈希。本例固定于已验证构建和角色。其他角色需要从各自的技能组重新取哈希、确认文本分片和行边界。
+
+#### 从本机分片恢复指定的简中技能文本
+
+国服 7.2.0 的 Medium 卷可做一次小范围复现。在工作台关闭「处理已加密的 MiHoYoBinData」，从 `blocks/01/36619619.blk` 和 `blocks/02/30482679.blk` 将简中和繁中的 512 个原始分片分别导出到两个目录。准备同版本、保留键顺序的 `TextMap_MediumCHT.json` 作繁中参照。使用 Python 3.10 或更高版本执行以下命令，路径换为实际位置。
+
+```powershell
+python scripts/recover_textmap_chs.py --chs D:/raw/CHS --cht D:/raw/CHT --reference D:/reference/TextMap_MediumCHT.json --hash 1929962560 2068254014 163571110 3421660542 --output Local_TextMapCHS.json --evidence Local_TextMap_evidence.json
+```
+
+`Local_TextMapCHS.json` 可直接导入工作台。其中包括霜袭说明、1 级伤害模板，以及 5 级的伤害与冷却模板。证据文件记录源分片及字节偏移。使用这份局部词典时，按角色 ID `10000015`、技能 ID `10074` 查找。六字节短名「霜袭」尚未从其名称记录独立恢复。换版本时应使用对应构建的数据和参照。
+
 批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 
 ```powershell
@@ -61,6 +117,9 @@ dotnet build HarukaStudio.CLI -c Release
 ```
 
 脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，生成依赖 .NET 运行时的发行目录 `dist/net11.0-windows` 和分发 ZIP `dist/net11.0-windows.zip`。发行包包含 `HarukaStudio.exe` 和 `HarukaStudio.CLI.exe`、完整的 x64 发行文件和 `sources/` 下的 Clink 源码归档。临时构建和下载缓存位于 `artifacts/packaging/`。
+
+当上述本地参考目录的 `TextMap/` 同时有 `TextMapCHS.json` 和 `TextMap_MediumCHS.json` 时，从源码运行桌面项目和默认打包都会自动带上这两卷。无参数启动工作台后，状态栏显示实际加载的词典数和条目数。用 `build.ps1` 打包时，也可显式传入 `-ChineseTextMap @('TextMapCHS.json','TextMap_MediumCHS.json')` 指定其他词典。大型参考数据在本机单独保存，克隆项目后可按同一结构放置。
+已有工作台正在运行时，可在命令末尾加上 `-ReleaseFolder skill-chain`，将程序和 ZIP 并列发布到 `dist/skill-chain/`。
 
 要制作可直接分发的 CLI 便携包，运行 `.\build-cli.ps1`。脚本会验证官方终端组件的校验值，并生成 `dist/HarukaStudio.CLI-win-x64.zip`。
 

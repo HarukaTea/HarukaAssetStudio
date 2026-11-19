@@ -19,7 +19,8 @@ internal static partial class Program
         CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("en-US");
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("en-US");
         var app = new Application();
-        var browser = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(25, 27, 31) };
+        var background = System.Drawing.Color.FromArgb(0x32, 0x32, 0x37);
+        var browser = new WebView2 { DefaultBackgroundColor = background };
         var workArea = SystemParameters.WorkArea;
         const double initialWindowScale = 0.7;
         double width = workArea.Width * initialWindowScale;
@@ -31,14 +32,18 @@ internal static partial class Program
             MinWidth = Math.Min(680, width), MinHeight = Math.Min(440, height),
             Left = workArea.Left + (workArea.Width - width) / 2,
             Top = workArea.Top + (workArea.Height - height) / 2,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(25, 27, 31)),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(background.R, background.G, background.B)),
             Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Resources/as.ico")),
             Content = browser
         };
         window.SourceInitialized += (_, _) =>
         {
             int dark = 1;
-            DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref dark, sizeof(int));
+            var handle = new WindowInteropHelper(window).Handle;
+            DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
+            // DWMWA_CAPTION_COLOR takes a Windows COLORREF (0x00BBGGRR).
+            int captionColor = 0x211d1d;
+            DwmSetWindowAttribute(handle, 35, ref captionColor, sizeof(int));
             window.WindowState = WindowState.Maximized;
         };
         using var workspace = new Workspace(window, browser, args is ["--web-dev"]);

@@ -214,29 +214,30 @@ body { font-family: var(--studio-font); background: var(--studio-bg); color: var
   place-items: center;
 }
 .preview.image {
-  background-color: #32363f;
-  background-image: repeating-conic-gradient(#383c45 0 25%, transparent 0 50%);
+  background-color: var(--studio-bg);
+  background-image: repeating-conic-gradient(var(--studio-raised) 0 25%, transparent 0 50%);
   background-size: 20px 20px;
 }
 .preview.background {
   overflow: hidden;
   isolation: isolate;
-  background: radial-gradient(ellipse at 50% 54%, #2c313b, #22262e 84%);
+  background: radial-gradient(ellipse at 50% 54%, var(--studio-stripe), var(--studio-bg) 84%);
 }
 .floor { position: absolute; z-index: -1; inset: 45% 0 0; overflow: hidden; perspective: 280px; perspective-origin: 50% 0; }
 .grid-plane {
   position: absolute; left: -125%; top: 0; width: 350%; height: 230%;
   transform-origin: center top; transform: rotateX(55deg);
-  --grid-line: #aab9cc24;
+  --grid-line: color-mix(in srgb, var(--studio-secondary) 12%, transparent);
   background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 27px 27px;
   mask-image: linear-gradient(to bottom, transparent 0, #000b 30%, #000 55%);
 }
 .welcome {
   position: relative; top: -6%; max-width: min(80%, 420px); text-align: center;
-  --cube-top: #45546b; --cube-left: #303c4e; --cube-right: #39475b;
+  --cube-top: var(--studio-selected); --cube-left: var(--studio-panel); --cube-right: var(--studio-raised);
 }
-.asset-cube { width: 49px; height: 53px; stroke: #9cb5d5; }
+.asset-cube { width: 49px; height: 53px; stroke: var(--studio-accent); }
+.viewport-action svg { color: var(--studio-accent); }
 .welcome h1 { margin: 14px 0 5px; font-size: 19px; line-height: 1.28; font-weight: 600; overflow-wrap: anywhere; }
 .welcome p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--studio-muted); }
 .viewport-action, .audio-controls button {

@@ -134,7 +134,7 @@ function drawModel(element: HTMLCanvasElement, bytes: ArrayBuffer) {
   gl.uniform3f(gl.getUniformLocation(program, 'center'), center[0], center[1], center[2])
   gl.uniform1f(gl.getUniformLocation(program, 'size'), size)
   gl.enable(gl.DEPTH_TEST)
-  gl.clearColor(.09, .10, .12, 1)
+  gl.clearColor(0, 0, 0, 0)
   const uniform = (name: string) => gl!.getUniformLocation(program!, name)
   const rotation = uniform('rotation'), offset = uniform('offset'), aspect = uniform('aspect'), zoomUniform = uniform('zoom')
   const faceNormal = uniform('useFaceNormal'), shading = uniform('useShading'), wireColor = uniform('useWireColor')

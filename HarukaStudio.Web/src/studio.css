@@ -8,14 +8,21 @@
   color-scheme: dark;
   --studio-font: "Dream Han Sans SC", system-ui, sans-serif;
   --studio-mono: var(--studio-font);
-  --studio-bg: #191b1f;
-  --studio-panel: #25272c;
-  --studio-raised: #303238;
-  --studio-line: #41444a;
-  --studio-text: #e2e4e8;
-  --studio-muted: #abb0ba;
-  --studio-accent: #66abff;
-  --studio-selected: #304b6a;
+  --studio-title: #1d1d21;
+  --studio-tabs: #1f1f25;
+  --studio-panel: #26262c;
+  --studio-input: #26262b;
+  --studio-bg: #323237;
+  --studio-stripe: #36363b;
+  --studio-hover: #39393f;
+  --studio-raised: #3b3b40;
+  --studio-active-tab: #3e3e44;
+  --studio-line: #4e4e52;
+  --studio-text: #e6e6e6;
+  --studio-secondary: #cbcbcc;
+  --studio-muted: #a7a7a8;
+  --studio-accent: #f6c86d;
+  --studio-selected: #514737;
   --studio-motion-out: cubic-bezier(.2, .7, .2, 1);
   accent-color: var(--studio-accent);
   scrollbar-color: var(--studio-line) transparent;
@@ -23,3 +30,5 @@
 }
 html, body { margin: 0; }
 body { font-family: var(--studio-font); }
+:focus-visible { outline-color: var(--studio-accent); }
+::selection { background: var(--studio-selected); color: var(--studio-text); }

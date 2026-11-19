@@ -28,9 +28,6 @@ const kind = computed(() => {
 </template>
 <style scoped>
 svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linejoin: round; stroke-linecap: round; color: var(--studio-muted); }
-.folder { color: #d3ad69; }
-.cube { color: #89b6d3; }
-.image { color: #79bfa4; }
-.animation { color: #ba9bce; }
-.audio { color: #d8bc77; }
+.folder { color: var(--studio-accent); }
+.cube, .image, .animation, .audio { color: var(--studio-secondary); }
 </style>

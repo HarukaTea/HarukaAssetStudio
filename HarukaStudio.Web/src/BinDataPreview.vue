@@ -38,6 +38,7 @@ defineEmits<{ importMap: [] }>()
 const showHex = ref(!report.recognized)
 const hexKey = ref(report.selectedKey)
 const query = ref('')
+const rowTable = ref<HTMLElement>()
 const openAvatar = ref<number | null>(null)
 const openDepot = ref<number | null>(null)
 const openPromotion = ref<{ kind: 'avatar' | 'weapon'; id?: number; groupId?: number } | null>(null)
@@ -77,8 +78,10 @@ watch(() => revision, () => {
 })
 const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
-  return report.rows?.filter(row => !needle || row.some(value => value != null && String(value).toLowerCase().includes(needle))) ?? []
+  const rows = report.rows ?? []
+  return needle ? rows.filter(row => row.some(value => value != null && String(value).toLowerCase().includes(needle))) : rows
 })
+watch(query, () => { rowTable.value?.scrollTo({ top: 0 }) })
 const avatars = computed(() => {
   const needle = query.value.trim().toLowerCase()
   const rows = report.avatars?.map(a => {
@@ -117,10 +120,10 @@ const hexDump = computed(() => {
     <section v-if="report.rows && report.columns">
       <h2>配置记录</h2>
       <label>查找字段 <input type="search" v-model="query" placeholder="ID、名称、哈希或数值"></label>
-      <p class="muted">匹配 {{ size(matches.length) }} 行<span v-if="matches.length > 40">，显示前 40 行</span>。</p>
-      <div class="row-table"><table>
+      <p class="muted" role="status">共 {{ size(report.rows.length) }} 行<span v-if="query.trim()">，匹配 {{ size(matches.length) }} 行</span>。</p>
+      <div ref="rowTable" class="row-table" role="region" aria-label="配置记录" tabindex="0"><table>
         <thead><tr><th v-for="c in report.columns" :key="c">{{ c }}</th><th v-if="report.depotIds || report.weaponIds || report.promotionGroups">操作</th></tr></thead>
-        <tbody><tr v-for="(row, index) in matches.slice(0, 40)" :key="`${row[0]}:${row[1]}:${index}`">
+        <tbody><tr v-for="row in matches" :key="report.promotionGroups ? `${row[0]}:${row[1]}` : String(row[0])">
           <td v-for="(value, i) in row" :key="i">{{ value ?? '—' }}</td>
           <td v-if="report.depotIds || report.weaponIds || report.promotionGroups">
             <button v-if="depotIds.has(Number(row[0]))" type="button" :aria-expanded="openDepot === Number(row[0])"
@@ -236,8 +239,8 @@ th, td { padding: 4px 7px; border-bottom: 1px solid var(--studio-line); vertical
 th { color: var(--studio-muted); font-weight: 500; }
 td, pre { font: 12px/1.5 var(--studio-mono); }
 .translation { font: inherit; white-space: pre-wrap; }
-.row-table { overflow-x: auto; }
-.row-table th { white-space: nowrap; }
+.row-table { max-height: 60vh; overflow: auto; }
+.row-table th { position: sticky; top: 0; background: var(--studio-bg); white-space: nowrap; }
 pre { overflow-x: auto; margin: 6px 0; padding: 8px; background: var(--studio-bg); }
 details { margin-top: 14px; border-top: 1px solid var(--studio-line); padding-top: 8px; }
 summary { cursor: pointer; }

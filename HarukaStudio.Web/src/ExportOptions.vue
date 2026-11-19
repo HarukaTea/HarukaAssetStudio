@@ -124,7 +124,7 @@ label { display: flex; align-items: center; gap: 5px; min-height: 28px; }
 label.radio { display: inline-flex; margin-inline-end: 12px; }
 label:not(.radio, .check) { display: grid; grid-template-columns: minmax(8em, 40%) 1fr; }
 input, select, button { font: inherit; }
-input[type=number], input[type=text], input[list], select { min-width: 0; width: 100%; min-height: 24px; padding: 2px 6px; border: 1px solid var(--studio-line); border-radius: 3px; background: var(--studio-bg); color: inherit; }
+input[type=number], input[type=text], input[list], select { min-width: 0; width: 100%; min-height: 24px; padding: 2px 6px; border: 1px solid var(--studio-line); border-radius: 3px; background: var(--studio-input); color: inherit; }
 input[type=checkbox], input[type=radio] { margin: 0 3px 0 0; }
 .actions, footer { display: flex; gap: 7px; margin-top: 5px; }
 button { min-width: 64px; min-height: 27px; color: inherit; border: 1px solid var(--studio-line); border-radius: 3px; background: var(--studio-raised); }

@@ -257,7 +257,8 @@ onUnmounted(() => {
         <div class="body" role="rowgroup" :style="{ height: trackHeight + 'px' }">
           <div class="page" :style="{ transform: 'translateY(' + pageTop + 'px)' }">
             <div v-for="(row, offset) in rows" :id="'asset-' + (pageStart + offset)" :key="pageStart + offset" class="row" role="row"
-              :aria-rowindex="pageStart + offset + 2" :aria-selected="row.selected" :class="{ focused: focused === pageStart + offset }"
+              :aria-rowindex="pageStart + offset + 2" :aria-selected="row.selected"
+              :class="{ striped: (pageStart + offset) % 2 === 0, focused: focused === pageStart + offset }"
               @click="clickRow(pageStart + offset, $event)">
               <div v-for="i in visibleColumns" :key="i" class="cell" role="gridcell" :title="map && i === 2 ? row.cells[i] : cellText(row, i)"
                 @contextmenu.prevent.stop="context(pageStart + offset, i, $event.clientX, $event.clientY)">
@@ -280,21 +281,22 @@ onUnmounted(() => {
 .assets { display: flex; flex-flow: column; height: 100dvh; overflow: hidden; color: var(--studio-text); background: var(--studio-panel); font: 12px/1.35 var(--studio-font); user-select: none; }
 form { display: flex; position: relative; align-items: center; flex: none; gap: 8px; padding: 6px 8px; }
 form svg { position: absolute; left: 14px; top: 12px; width: 13px; height: 13px; pointer-events: none; }
-form input { width: 0; flex: 1; height: 25px; box-sizing: border-box; padding: 2px 6px 2px 25px; border: 1px solid var(--studio-line); border-radius: 3px; font: inherit; color: inherit; background: var(--studio-bg); }
+form input { width: 0; flex: 1; height: 25px; box-sizing: border-box; padding: 2px 6px 2px 25px; border: 1px solid var(--studio-line); border-radius: 3px; font: inherit; color: inherit; background: var(--studio-input); }
 input::placeholder { color: var(--studio-muted); }
 input:focus-visible { outline: 1px solid var(--studio-accent); outline-offset: -1px; }
 .count { color: var(--studio-muted); font-variant-numeric: tabular-nums; }
-.viewport { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; }
+.viewport { position: relative; flex: 1; min-height: 0; overflow: auto; outline: none; background: var(--studio-bg); }
 .sheet { width: max-content; min-width: 100%; }
 .header, .row { display: grid; grid-template-columns: var(--track); }
-.header { position: sticky; top: 0; z-index: 1; height: 24px; box-sizing: border-box; border-block: 1px solid var(--studio-line); background: var(--studio-raised); color: var(--studio-muted); }
+.header { position: sticky; top: 0; z-index: 1; height: 24px; box-sizing: border-box; border-block: 1px solid var(--studio-line); background: var(--studio-raised); color: var(--studio-text); }
 .heading { position: relative; min-width: 0; }
 .heading button { width: 100%; height: 100%; text-align: left; padding: 0 8px; background: transparent; color: inherit; border: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.heading button:hover, .row:hover { background: var(--studio-raised); color: var(--studio-text); }
 .resize { position: absolute; top: 0; right: 0; height: 100%; width: 5px; cursor: col-resize; touch-action: none; border-right: 1px solid var(--studio-line); }
 .body { position: relative; overflow: hidden; }
 .page { position: absolute; inset: 0 0 auto; }
 .row { height: 23px; }
+.row.striped { background: var(--studio-stripe); }
+.heading button:enabled:hover, .row:hover { background: var(--studio-hover); }
 .row[aria-selected="true"] { background: var(--studio-selected); }
 .viewport:focus-visible .row.focused { outline: 1px solid var(--studio-accent); outline-offset: -1px; }
 .cell { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 8px; }

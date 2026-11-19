@@ -69,7 +69,7 @@ h1 { margin: 0; font: 600 12px/1.3 var(--studio-font); }
 .selection { color: var(--studio-muted); margin-left: 4px; }
 .filter { position: relative; display: block; flex: none; padding: 6px 8px; }
 .filter svg { position: absolute; top: 12px; left: 14px; width: 13px; height: 13px; color: var(--studio-muted); pointer-events: none; }
-input { box-sizing: border-box; width: 100%; height: 25px; padding: 0 6px 0 25px; background: var(--studio-bg); border: 1px solid var(--studio-line); border-radius: 3px; color: var(--studio-text); font: inherit; }
+input { box-sizing: border-box; width: 100%; height: 25px; padding: 0 6px 0 25px; background: var(--studio-input); border: 1px solid var(--studio-line); border-radius: 3px; color: var(--studio-text); font: inherit; }
 input::placeholder { color: var(--studio-muted); }
 input:focus-visible { outline: 1px solid var(--studio-accent); outline-offset: -1px; }
 .values { min-height: 0; overflow: auto; flex: 1; }

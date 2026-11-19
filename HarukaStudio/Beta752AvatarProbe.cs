@@ -7,23 +7,24 @@ namespace HarukaStudio
 {
     internal static class Beta752AvatarProbe
     {
-        private const int RowCount = 171;
+        private const int MaxRows = 4096;
         private static ReadOnlySpan<byte> SideStart => [0x9A, 0xF1, 0x90, 0xE1, 0x29, 0x7C, 0xC6, 0xB4];
         private static ReadOnlySpan<byte> SideKey => [0xCF, 0xB8, 0xCF, 0xA0, 0x5F, 0x1D, 0xB2, 0xD5];
         private static ReadOnlySpan<byte> IconStart => [0x3F, 0x3E, 0xC6, 0xDF, 0x0D, 0xC3, 0x33, 0x9F];
 
-        // Both the envelope and every record layout below were checked on CN 7.2.52.
+        // Match the record encoding, not a particular table size or character count.
+        // The opaque count word is not used to infer a schema for another build.
         internal static bool HasHeader(ReadOnlySpan<byte> bytes) =>
-            bytes.Length == 65204 && BinaryPrimitives.ReadUInt32LittleEndian(bytes) == 0x60545B08;
+            bytes.Length is >= 300 and <= 2 * 1024 * 1024 && IsRowStart(bytes[4..]);
 
         internal static BinDataAvatarResult Inspect(ReadOnlySpan<byte> data)
         {
-            var fields = new List<BinDataAvatarField>(RowCount);
+            var fields = new List<BinDataAvatarField>();
             var ids = new HashSet<uint>();
             for (int start = 4; start < data.Length;)
             {
                 var remaining = data[start..];
-                if (fields.Count == RowCount || !IsRowStart(remaining)) return null;
+                if (fields.Count == MaxRows || !IsRowStart(remaining)) return null;
 
                 // Three in-field byte pairs also match the marker in this table.
                 // Validate the ID at the next candidate before using it as a boundary.
@@ -34,7 +35,7 @@ namespace HarukaStudio
                 fields.Add(field);
                 start += end;
             }
-            return fields.Count == RowCount ? new(RowCount, fields, IsBeta752: true) : null;
+            return fields.Count > 0 ? new(fields.Count, fields, IsBeta752: true) : null;
         }
 
         private static uint Word(ReadOnlySpan<byte> row, int offset) =>
@@ -91,8 +92,17 @@ namespace HarukaStudio
             var candidates = ReadCandidates(row[depotOffset..iconStart]);
             uint name = unchecked(Word(row, 14) + 0x3F18E1E8u) ^ 0x0CE037C4u;
             if (!IsDepot(depot) || candidates == null || name == 0) return null;
+            // Avatar promotion groups are independent of both avatar and skill-depot IDs.
+            // This marker and field matched all 169 shared rows, including travelers.
+            ReadOnlySpan<byte> promoteMarker = [0xD1, 0xF1, 0x7A, 0xA7];
+            var betweenDepotAndIcon = row[depotOffset..iconStart];
+            int promoteOffset = betweenDepotAndIcon.IndexOf(promoteMarker);
+            if (promoteOffset < 0 || promoteOffset + 8 > betweenDepotAndIcon.Length ||
+                betweenDepotAndIcon[(promoteOffset + 4)..].IndexOf(promoteMarker) >= 0) return null;
+            uint promoteId = Word(betweenDepotAndIcon, promoteOffset + 4) ^ 0xE5A9D38Bu;
+            if (promoteId == 0) return null;
             return new(Word(row, 10) ^ 0x55AA97A5u, name, desc, icon, side,
-                start + 10, start + 14, start + descOffset, depot, candidates);
+                start + 10, start + 14, start + descOffset, depot, candidates, promoteId);
         }
 
         private static bool IsDepot(uint value) => value is > 0 and < 100000;

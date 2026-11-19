@@ -29,6 +29,9 @@ namespace HarukaStudio
 
         public virtual string Name => string.Empty;
 
+        // Payload-only assets have no Unity serialization envelope or object reader.
+        protected Object() { }
+
         public Object(ObjectReader reader)
         {
             this.reader = reader;

@@ -22,6 +22,13 @@ namespace HarukaStudio
 
         public byte[] RawData;
 
+        public MiHoYoBinData(byte[] rawData)
+        {
+            RawData = rawData ?? throw new ArgumentNullException(nameof(rawData));
+            type = ClassIDType.MiHoYoBinData;
+            byteSize = checked((uint)rawData.Length);
+        }
+
         public MiHoYoBinData(ObjectReader reader) : base(reader)
         {
             int length = reader.ReadInt32();

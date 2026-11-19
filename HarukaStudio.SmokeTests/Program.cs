@@ -18,14 +18,20 @@ internal static class Program
         Directory.CreateDirectory(scratch);
         try
         {
-            if (args is ["--verify-skill-chain", var block, var referenceDirectory])
+            if (args is [var verificationMode, var block, var referenceDirectory] &&
+                verificationMode is "--verify-skill-chain" or "--verify-beta-skill-chain")
             {
-                SkillChainVerification.Run(block, referenceDirectory);
+                SkillChainVerification.Run(block, referenceDirectory, verificationMode == "--verify-beta-skill-chain");
+                return 0;
+            }
+            if (args is ["--verify-promotions", var promotionBlock, var promotionReference])
+            {
+                SkillChainVerification.RunPromotions(promotionBlock, promotionReference);
                 return 0;
             }
             if (args.Length != 0)
             {
-                Console.Error.WriteLine("Usage: HarukaStudio.SmokeTests [--verify-skill-chain <25539185.blk> <JSON directory>]");
+                Console.Error.WriteLine("Usage: HarukaStudio.SmokeTests [--verify-skill-chain|--verify-beta-skill-chain|--verify-promotions <25539185.blk> <JSON directory>]");
                 return 2;
             }
             CheckFormatsAndMaps(scratch);

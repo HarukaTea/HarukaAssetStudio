@@ -14,6 +14,19 @@
         public string InfoText;
         public string UniqueID;
         public GameObjectTreeNode TreeNode;
+        public string RawSourcePath;
+
+        public AssetItem(string path, byte[] payload)
+        {
+            RawSourcePath = System.IO.Path.GetFullPath(path);
+            Asset = new MiHoYoBinData(payload);
+            Text = System.IO.Path.GetFileNameWithoutExtension(path);
+            Type = ClassIDType.MiHoYoBinData;
+            TypeString = Type.ToString();
+            FullSize = payload.Length;
+            Hash = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+            UniqueID = Hash[..16];
+        }
 
         public AssetItem(Object asset)
         {
@@ -27,6 +40,6 @@
             Hash = asset.GetHash();
         }
 
-        public string[] Cells() => [Text, Container, UiText.AssetType(Type), m_PathID.ToString(), FullSize.ToString(), Hash];
+        public string[] Cells() => [Text, Container, UiText.AssetType(Type), RawSourcePath == null ? m_PathID.ToString() : "—", FullSize.ToString(), Hash];
     }
 }

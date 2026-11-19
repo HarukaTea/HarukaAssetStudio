@@ -641,7 +641,11 @@ namespace HarukaStudio.Desktop
                             }
                             break;
                         case AssetGroupOption.BySource: //source file
-                            if (string.IsNullOrEmpty(asset.SourceFile.originalPath))
+                            if (asset.RawSourcePath != null)
+                            {
+                                exportPath = Path.Combine(savePath, Path.GetFileName(asset.RawSourcePath) + "_export");
+                            }
+                            else if (string.IsNullOrEmpty(asset.SourceFile.originalPath))
                             {
                                 exportPath = Path.Combine(savePath, asset.SourceFile.fileName + "_export");
                             }
@@ -740,7 +744,7 @@ namespace HarukaStudio.Desktop
                                 writer.WriteValue(asset.TypeString);
                                 writer.WriteEndElement();
                                 writer.WriteElementString("PathID", asset.m_PathID.ToString());
-                                writer.WriteElementString("Source", asset.SourceFile.fullName);
+                                writer.WriteElementString("Source", asset.RawSourcePath ?? asset.SourceFile.fullName);
                                 writer.WriteElementString("Size", asset.FullSize.ToString());
                                 writer.WriteEndElement();
                             }

@@ -10,12 +10,16 @@ namespace HarukaStudio
 
     public static class NativeAvatarSkills
     {
+        public static bool IsBeta752(ReadOnlySpan<byte> data) => Beta752SkillTables.ReadSkills(data) != null;
+
         private const int RowCount = 1176;
         private static ReadOnlySpan<byte> Marker => [0xC5, 0x8C, 0x66, 0x0F, 0x88, 0xEB, 0x2C, 0x16, 0x88, 0xEB, 0x2C, 0x16];
         private static ReadOnlySpan<byte> IconMask => [0x9B, 0xA2, 0xC3, 0x51, 0x1A, 0x75, 0xF3, 0xDC];
 
         public static IReadOnlyList<NativeAvatarSkill> Inspect(ReadOnlySpan<byte> data)
         {
+            var beta = Beta752SkillTables.ReadSkills(data);
+            if (beta != null) return beta;
             // The 7.2.0 table header, size and record count were verified together.
             if (data.Length != 141702 || BinaryPrimitives.ReadUInt32LittleEndian(data) != 0x99403300 ||
                 !IsRowHeader(data[4..])) return null;

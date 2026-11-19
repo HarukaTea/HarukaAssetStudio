@@ -43,9 +43,9 @@ internal sealed partial class Workspace
             case "previewShown": return;
         }
         if (view != "preview" || message.Int("revision") != previewRevision) return;
-        if (type == "previewBetaAvatarText" && preview.Mode == "bindata")
+        if (type == "previewNativeAvatarText" && preview.Mode == "bindata")
         {
-            await SendBetaAvatarText();
+            await SendNativeAvatarText();
             return;
         }
         if (busy) return;
@@ -62,6 +62,9 @@ internal sealed partial class Workspace
                 break;
             case "previewAvatarSkills" when preview.Mode == "bindata":
                 await SendAvatarSkills(message);
+                break;
+            case "previewPromotions" when preview.Mode == "bindata":
+                await SendPromotions(message);
                 break;
             case "previewChannel":
                 HandlePreviewKey(message.Int("key"));
@@ -80,9 +83,15 @@ internal sealed partial class Workspace
         StopAudio();
         skillFile = null;
         skillCatalog = null;
-        betaFile = null;
-        betaSkills = null;
+        skillRawFolder = null;
+        promotionFile = null;
+        promotionRawFolder = null;
+        promotionCatalog = null;
+        previewBinData = null;
+        localTextFile = null;
+        localSkillText = null;
         previewAvatars = null;
+        previewDepots = null;
         preview = EmptyPreview;
         dump = new("dump", [], TextMime);
         dumpPrepared = true;
@@ -95,8 +104,10 @@ internal sealed partial class Workspace
     private void RefreshPreview(string classText = null)
     {
         var asset = currentAsset;
+        previewBinData = null;
         previewAvatars = null;
         StopAudio();
+        previewDepots = null;
         try
         {
             preview = classText != null ? TextPreview(classText, "class") :
@@ -121,7 +132,8 @@ internal sealed partial class Workspace
     {
         if (!dumpPrepared && currentAsset != null)
         {
-            try { dump = TextPreview(Studio.DumpAsset(currentAsset.Asset), "dump"); }
+            try { dump = TextPreview(currentAsset.RawSourcePath != null && currentAsset.Asset is MiHoYoBinData bin
+                ? Exporter.DumpBinData(bin) : Studio.DumpAsset(currentAsset.Asset), "dump"); }
             catch (Exception ex) { dump = TextPreview("无法读取资源数据。" + ex.Message, "dump"); }
             dumpPrepared = true;
         }

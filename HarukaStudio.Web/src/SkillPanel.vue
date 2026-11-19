@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { bridge } from './bridge'
 
 interface Label { hash: number; text: string | null }
@@ -7,29 +7,39 @@ interface Rank { id: number; level: number; parameters: number[]; labels: Label[
 interface TextRecord { nameHash: number | null; descHash: number | null; name: string | null; description: string | null }
 interface Skill extends TextRecord { id: number; groupId?: number; slot: string; icon?: string | null; cooldown?: number | null; levels?: Rank[] | null }
 interface Passive extends TextRecord { groupId: number; promoteLevel: number; id: number | null }
-interface Result { type: string; revision: number; avatarId: number; depotId: number; source?: string; notices: string[]; skills: Skill[]; passives: Passive[] }
+interface Result { type: string; revision: number; avatarId: number; depotId: number; source?: string | null; notices: string[]; skills: Skill[]; passives: Passive[] }
 const props = defineProps<{ revision: number; avatarId: number; depotId: number; candidates: number[]; hasMap: boolean }>()
+defineEmits<{ importMap: [] }>()
 const depots = computed(() => [...new Set([props.depotId, ...props.candidates].filter(Boolean))])
 const depot = ref(depots.value[0])
 const result = shallowRef<Result>()
+const panel = ref<HTMLElement>()
 const selectedSkill = ref(0)
 const selectedLevel = ref(1)
 const skill = computed(() => result.value?.skills.find(s => s.id === selectedSkill.value))
 const rank = computed(() => skill.value?.levels?.find(l => l.level === selectedLevel.value))
-const missingText = computed(() => props.hasMap ? '词典未收录' : '待导入简中 TextMap')
+const missingText = computed(() => props.hasMap || result.value?.source ? '当前 TextMap 未收录' : '待导入简中 TextMap')
+const hasMissingText = computed(() => !!result.value && (
+  [...result.value.skills, ...result.value.passives].some(row =>
+    (row.nameHash && !row.name) || (row.descHash && !row.description)) ||
+  result.value.skills.some(s => s.levels?.some(level => level.labels.some(label => label.hash && !label.text)))
+))
 
 function request() {
   result.value = undefined
   bridge?.postMessage({ type: 'previewAvatarSkills', revision: props.revision, avatarId: props.avatarId, depotId: depot.value })
 }
-function receive(event: MessageEvent) {
+async function receive(event: MessageEvent) {
   const data = event.data as Result | null
   if (data?.type !== 'avatarSkills' || data.revision !== props.revision ||
       data.avatarId !== props.avatarId || data.depotId !== depot.value) return
   result.value = data
   selectedSkill.value = data.skills[0]?.id ?? 0
+  await nextTick()
+  panel.value?.scrollIntoView({ block: 'start' })
 }
 watch(depot, request)
+watch(() => props.revision, request)
 watch(skill, next => { selectedLevel.value = next?.levels?.[0]?.level ?? 1 })
 onMounted(() => { bridge?.addEventListener('message', receive); request() })
 onUnmounted(() => bridge?.removeEventListener('message', receive))
@@ -62,7 +72,7 @@ const attributes = computed(() => {
 </script>
 
 <template>
-  <section class="skill-panel" aria-label="角色技能">
+  <section ref="panel" class="skill-panel" aria-label="角色技能">
     <label v-if="depots.length > 1">技能组
       <select v-model.number="depot" aria-label="技能组">
         <option v-for="id in depots" :key="id" :value="id">{{ id }}{{ id === props.depotId ? '（默认）' : '' }}</option>
@@ -72,7 +82,10 @@ const attributes = computed(() => {
     <p v-if="!result" role="status">正在读取客户端技能数据…</p>
     <template v-else>
       <p v-for="notice in result.notices" :key="notice">{{ notice }}</p>
-      <details v-if="result.source"><summary>技能简中来源</summary><p>{{ result.source }}</p></details>
+      <details v-if="result.source" class="source"><summary>技能简中来源</summary><p>{{ result.source }}</p></details>
+      <p v-if="hasMissingText">部分文本尚未关联，可导入同版本的简中词典。
+        <button type="button" @click="$emit('importMap')">导入简中 TextMap…</button>
+      </p>
       <label v-if="result.skills.length">技能
         <select v-model.number="selectedSkill" aria-label="技能">
           <option v-for="s in result.skills" :key="s.slot" :value="s.id">{{ s.slot }} · {{ s.name ?? s.id }}</option>
@@ -122,8 +135,8 @@ const attributes = computed(() => {
 p, h4, details { margin: 5px 0; }
 small, .ids { color: var(--studio-muted); font-weight: 400; }
 label { display: block; margin: 6px 0; }
-select { color: var(--studio-text); background: var(--studio-raised); border: 1px solid var(--studio-line); padding: 2px 5px; font: inherit; max-width: 100%; }
-.description { white-space: pre-line; }
+select, button { color: var(--studio-text); background: var(--studio-raised); border: 1px solid var(--studio-line); padding: 2px 5px; font: inherit; max-width: 100%; }
+.description, .source p { white-space: pre-line; }
 .attributes { margin: 5px 0; max-width: 42em; }
 .attributes div { display: flex; justify-content: space-between; gap: 1em; padding: 3px 0; border-bottom: 1px solid var(--studio-line); }
 dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }

@@ -87,6 +87,8 @@ internal sealed partial class Workspace
             case "optionsReady": SendOptions(); return;
             case "optionsCancel": CloseDialog(); return;
             case "optionsReset":
+                skillCatalog = null;
+                promotionCatalog = null;
                 Logger.FileLogging = false;
                 Settings.Default.Reset();
                 ApplySettings();
@@ -97,6 +99,8 @@ internal sealed partial class Workspace
                 if (currentAsset?.Asset is MiHoYoBinData) RefreshPreview();
                 return;
             case "optionsSave":
+                skillCatalog = null;
+                promotionCatalog = null;
                 var settings = Settings.Default;
                 foreach (var (id, value) in optionDraft) settings[Options[id].Setting] = value;
                 settings.convertType = imageDraft;

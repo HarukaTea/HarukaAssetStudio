@@ -25,7 +25,12 @@ namespace HarukaStudio
             string table = result.Avatars != null ? "AvatarExcelConfigData"
                 : result.Depots != null ? "AvatarSkillDepotExcelConfigData"
                 : result.Skills != null ? "AvatarSkillExcelConfigData"
-                : result.Levels != null ? "ProudSkillExcelConfigData" : null;
+                : result.Levels != null ? "ProudSkillExcelConfigData"
+                : result.Promotions != null ? (result.Promotions.IsWeapon ? "WeaponPromoteExcelConfigData" : "AvatarPromoteExcelConfigData")
+                : result.Weapons != null ? "WeaponExcelConfigData"
+                : result.Materials != null ? "MaterialExcelConfigData"
+                : result.MaterialSources != null ? "MaterialSourceDataExcelConfigData"
+                : result.Dungeons != null ? "DungeonExcelConfigData" : null;
             if (table != null)
             {
                 string path = "Data/_ExcelBinOutput/" + table;
@@ -53,7 +58,7 @@ namespace HarukaStudio
 
         private static bool Matches(string path, uint indexHash) => IndexHash(path) == indexHash;
 
-        internal static uint IndexHash(string path)
+        public static uint IndexHash(string path)
         {
             // The 7.2 AssetIndex stores the low path-hash word in MD5 bytes [1,5).
             // All supported ASCII paths plus their Unity type suffix fit one 256-byte block.

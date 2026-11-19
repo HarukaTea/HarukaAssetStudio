@@ -32,6 +32,30 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 工作台启动时读取 `bin/TextMap/CHS/` 中的 JSON 词典。也可用「映射 → 导入简中 TextMap…」为当前会话更换词典，按住 Ctrl 同时选择同一版本的主卷和 Medium 卷。角色名称和描述通常在 Medium 卷中。点击预览内的「简中 TextMap 来源」可查看实际文件。词典格式是以十进制文本哈希为键、原文字符串为值的 JSON 对象。
 
+#### 直接打开已导出的 bin
+
+把同版本的 `111ad972`、`1cb9bcab`、`c768ed2e` 放在同一个目录，直接用「文件」或「文件夹」打开。支持无扩展名的八位索引短名、`.bin` 和 `.MiHoYoBinData`；同目录以短名或表名命名的关联配置会一并加载。选择技能组表，在预览中搜索技能组 ID，点击「查看技能」。例如测试 7.2.52 的 `14901` 可自动关联三个主动技能和四个固有天赋，字段来自文件内容。只有这三张表时，角色身份仍应从角色表核对。
+
+程序先检查原始字节，未识别才尝试当前 XOR 设置。相同内容的重复文件会在关联时去重；不同布局版本的表不会混合关联。单个原始文件上限为 16 MiB。未知负载继续显示字节预览，可沿用导出菜单导出。
+
+#### 突破材料与游戏内获取途径
+
+从角色表点击「查看突破材料」，或选择武器表搜索武器后点击同名按钮。切换突破阶段可查看等级上限、冒险等阶、摩拉、材料数量，以及采集、掉落、兑换等来源文字和关联秘境。展开「字段与关联证据」可核对材料 ID、文本哈希与记录偏移。也可直接从突破表按组查看。
+
+| 内容 | 原生表 | 索引短名 |
+| --- | --- | --- |
+| 角色身份与突破组 | AvatarExcelConfigData | `9930d6e8` |
+| 武器身份与突破组 | WeaponExcelConfigData | `52de0bdd` |
+| 角色突破阶段和消耗 | AvatarPromoteExcelConfigData | `e64e071f` |
+| 武器突破阶段和消耗 | WeaponPromoteExcelConfigData | `8cc6ecc8` |
+| 材料名称、描述和图标 | MaterialExcelConfigData | `b9943871` |
+| 材料获取途径及副本引用 | MaterialSourceDataExcelConfigData | `54302e8e` |
+| 关联副本名称 | DungeonExcelConfigData | `c39aec1e` |
+
+直接加载 `.blk` 或映射条目时，关联表从该包的客户端索引读取；使用原始文件时需把对应表放在同目录。突破组来自 `avatarPromoteId` / `weaponPromoteId`，不会用角色 ID 尾数推测。缺表时保留已读取的 ID 和数量；缺词典时显示哈希及缺失提示。
+
+配置字段由客户端原始负载解析。随包简中词典仍是 Dimbreath 的 7.2.0 主卷与 Medium 卷；测试 7.2.52 另可从本机 Medium 包恢复已验证的 30 条角色及技能文本。该范围外的新材料、新副本和新技能文本需要导入同版本词典。本机全量 TextMap 独立解码尚未完成。获取途径仅显示配置中已解析并可翻译的内容，不包含地图坐标、路线规划或未验证的开放日推断。
+
 #### 从角色找到技能与各级倍率
 
 1. 打开国服 7.2.0 的 `blocks/00/25539185.blk`，在资源列表中查找 `9930d6e8`。已有资源映射时，搜索相同短名，选择「加载到工作台」并选中这一项。
@@ -45,7 +69,7 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 | 每级伤害和冷却 | 技能的 `proudSkillGroupId` 对应多个等级。每级 `paramDescList` 查询简中模板，`paramList` 按模板中的参数序号从 1 起代入 |
 | 固有天赋何时生效 | 技能组的 `inherentProudSkillOpens` 给出天赋组和突破等级，名称与说明取自对应天赋记录 |
 
-四张配置表直接读取自客户端。发布包的完整简中词典取自 Dimbreath 同版公开导出。替换为自己的词典后，缺少的译文会显示缺失，仍可查看技能 ID、参数与原始哈希。当前原生表布局已在国服 7.2.0 验证。其他构建需重新核对表头、记录边界及字段。
+四张配置表直接读取自客户端。发布包的完整简中词典取自 Dimbreath 同版公开导出。替换为自己的词典后，缺少的译文会显示缺失，仍可查看技能 ID、参数与原始哈希。原生技能表布局已在国服 7.2.0 和测试 7.2.52 验证。测试服按整张表的结构读取，同布局新增角色、技能及天赋记录无需添加角色名单；改变字段编码或布局的构建仍须重新核验。
 
 项目内的 `reference/AnimeGameData/7.2.0/` 存放本地 Dimbreath 对照数据，保留 `BinOutput`、`ExcelBinOutput`、`TextMap` 和原始说明文件。用下面的命令可把客户端的四张原生表与项目中的 JSON 按 ID 逐字段比对，并检查每个非零引用的目标。请将第一个路径换为实际数据包路径。
 
@@ -53,10 +77,12 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain "D:/Game/blocks/00/25539185.blk" "reference/AnimeGameData/7.2.0/ExcelBinOutput"
 ```
 
+相同方式可用 `--verify-beta-skill-chain` 校验测试服技能链，用 `--verify-promotions` 校验两版的突破、武器、材料、来源和副本字段。后者会区分已存在的悬空引用与新的缺失。材料表目前只解析已核验的身份字段和图标，不保证未解析尾段的完整性；副本表只对外提供 ID 和三种文本哈希。
+
 #### 用测试服映射找达妮卡的技能（国服 7.2.52 实例）
 
 1. 在「映射浏览」打开 `test3_gitest.map`，搜索 `9930d6e8`，加载 Path ID 为 `536` 的条目。也可以直接打开测试客户端的 `blocks/00/25539185.blk`，再选择 `9930d6e8`。预览会显示「角色配置表 · AvatarExcelConfigData」和 171 条记录。
-2. 在**预览里的「查找角色」**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。此版本的测试服技能预览已验证达妮卡。
+2. 在**预览里的「查找角色」**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。同样可搜 `Anastasya` 或 `10000149` 查看技能。技能引用与哈希按整表解析，可用的简中原文依实际词典覆盖范围显示。
 
 技能 ID 和哈希可以在三张配置表与简中分片中复核。
 
@@ -69,6 +95,16 @@ python scripts/extract_danica_7_2_52.py "D:/MiliastraUGCBeta/Genshin Impact Game
 ```
 
 打开 `Danica_技能原文.txt` 阅读，或用 `Danica_TextMapCHS.json` 查看带标签的原始字符串及十进制哈希。本例固定于已验证构建和角色。其他角色需要从各自的技能组重新取哈希、确认文本分片和行边界。
+
+#### 单文件提取 Anastasya 的技能（国服测试 7.2.52）
+
+将 [extract_anastasya_7_2_52.py](scripts/extract_anastasya_7_2_52.py) 单独发给使用者即可。脚本使用 Python 标准库，调用完整发行目录中的 CLI，从本机四张配置表读取角色 ID、技能组、技能和天赋引用、文本哈希，再从简中 Medium 分片恢复三个主动技能与四个固有天赋的名称和说明。源码中的中文注释说明了 `14901` 等数值、字段偏移和混淆常数的来源。
+
+```powershell
+python scripts/extract_anastasya_7_2_52.py "D:/MiliastraUGCBeta/Genshin Impact Game Beta" --cli "dist/skill-chain/net11.0-windows/HarukaStudio.CLI.exe" --output "artifacts/anastasya-tutorial/result"
+```
+
+输出包括可读的 `Anastasya_技能原文.txt`、按哈希查询的 `Anastasya_TextMapCHS.json`，以及包含角色、引用、字段偏移和文本来源的 `Anastasya_解析结果.json`。运行时无需网络、参考词典或额外参数 JSON。规则限定于已验证的 `7.2.52.49468064` 文件内容，SHA-256 不匹配时拒绝输出。文本参数曾用 Nanoka 同版公开原文校准，尚未实现任意未知文本的通用解码。此脚本保留供复现早期验证；日常使用可直接在新版桌面工作台查看技能。
 
 #### 从本机分片恢复指定的简中技能文本
 

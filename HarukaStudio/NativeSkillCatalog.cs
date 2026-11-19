@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -11,12 +12,17 @@ namespace HarukaStudio
         public IReadOnlyDictionary<uint, NativeAvatarSkill> Skills { get; }
         public ILookup<uint, NativeProudSkill> Levels { get; }
 
-        private NativeSkillCatalog(byte[] depots, byte[] skills, byte[] levels)
+        private NativeSkillCatalog(IEnumerable<BinDataInspection> inspections)
         {
-            Depots = NativeSkillDepot.Inspect(depots)?.ToDictionary(row => row.Id);
-            Skills = NativeAvatarSkills.Inspect(skills)?.ToDictionary(row => row.Id);
-            Levels = NativeProudSkills.Read(levels)?.ToLookup(row => row.GroupId);
+            var tables = inspections.Where(t => t.Avatars != null || t.Depots != null || t.Skills != null || t.Levels != null).ToArray();
+            if (tables.Select(t => t.LayoutVersion).Where(v => v != null).Distinct().Skip(1).Any())
+                throw new InvalidDataException("Skill tables have incompatible native layout versions.");
+            Depots = tables.Where(t => t.Depots != null).Select(t => t.Depots).SingleOrDefault()?.ToDictionary(row => row.Id);
+            Skills = tables.Where(t => t.Skills != null).Select(t => t.Skills).SingleOrDefault()?.ToDictionary(row => row.Id);
+            Levels = tables.Where(t => t.Levels != null).Select(t => t.Levels).SingleOrDefault()?.ToLookup(row => row.GroupId);
         }
+
+        public static NativeSkillCatalog FromInspections(IEnumerable<BinDataInspection> inspections) => new(inspections);
 
         internal static byte[] Payload(SerializedFile file, string table)
         {
@@ -38,7 +44,8 @@ namespace HarukaStudio
             var depots = Payload(file, "AvatarSkillDepotExcelConfigData");
             var skills = Payload(file, "AvatarSkillExcelConfigData");
             var levels = Payload(file, "ProudSkillExcelConfigData");
-            return Task.Run(() => new NativeSkillCatalog(depots, skills, levels));
+            return Task.Run(() => new NativeSkillCatalog(new[] { depots, skills, levels }
+                .Where(data => data != null).Select(data => BinDataInspector.Inspect(data, 0))));
         }
     }
 }

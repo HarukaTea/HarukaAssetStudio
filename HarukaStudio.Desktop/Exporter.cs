@@ -379,7 +379,8 @@ namespace HarukaStudio.Desktop
         {
             if (!TryExportFile(exportPath, item, ".dat", out var exportFullPath))
                 return false;
-            File.WriteAllBytes(exportFullPath, item.Asset.GetRawData());
+            File.WriteAllBytes(exportFullPath, item.RawSourcePath != null && item.Asset is MiHoYoBinData bin
+                ? bin.RawData : item.Asset.GetRawData());
             return true;
         }
 
@@ -569,7 +570,7 @@ namespace HarukaStudio.Desktop
         {
             if (!TryExportFile(exportPath, item, ".txt", out var exportFullPath))
                 return false;
-            var str = item.Asset.Dump();
+            var str = item.RawSourcePath != null && item.Asset is MiHoYoBinData bin ? DumpBinData(bin) : item.Asset.Dump();
             if (str == null && item.Asset is MonoBehaviour m_MonoBehaviour)
             {
                 var m_Type = Studio.MonoBehaviourToTypeTree(m_MonoBehaviour);
@@ -632,6 +633,18 @@ namespace HarukaStudio.Desktop
             var str = JsonConvert.SerializeObject(item.Asset, Formatting.Indented, settings);
             File.WriteAllText(exportFullPath, str);
             return true;
+        }
+
+        internal static string DumpBinData(MiHoYoBinData bin)
+        {
+            var result = BinDataInspector.Inspect(bin.RawData, MiHoYoBinData.Encrypted ? MiHoYoBinData.Key : (byte)0);
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                result.Recognized, result.XorKey, result.LayoutVersion,
+                Json = result.IsJson ? result.Json : (System.Text.Json.JsonElement?)null,
+                result.Avatars, result.Depots, result.Skills, result.Levels, result.Promotions,
+                result.Weapons, result.Materials, result.MaterialSources, result.Dungeons, result.TextMap, result.Effects
+            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
         }
 
         public static string FixFileName(string str)

@@ -53,8 +53,12 @@ internal sealed partial class Workspace
         const int textLimit = 64 * 1024;
         byte key = MiHoYoBinData.Encrypted ? MiHoYoBinData.Key : (byte)0;
         var data = bin.RawData;
-        var result = BinDataInspector.Inspect(data, key, textMap);
+        var result = currentAsset != null && rawBinReports.TryGetValue(currentAsset, out var cached) &&
+            cached.Recognized && cached.TextMap == null && (cached.XorKey == 0 || cached.XorKey == key)
+            ? cached : BinDataInspector.Inspect(data, key, textMap);
         previewAvatars = result.Avatars;
+        previewDepots = result.Depots;
+        previewBinData = result;
         string title, evidence, json = null;
         string[] columns = null;
         IEnumerable<object> rows = null;
@@ -79,7 +83,7 @@ internal sealed partial class Workspace
         else if (result.Depots is { } depots)
         {
             title = "角色技能组表 · AvatarSkillDepotExcelConfigData";
-            evidence = $"{depots.Count} 行通过表头、行边界、四个主动技能槽及五个固有天赋槽校验。";
+            evidence = $"{depots.Count} 行通过记录边界、四个主动技能槽及五个固有天赋槽校验。可按技能组 ID 查看关联技能。";
             columns = ["技能组 ID", "技能槽 1–4", "元素爆发 ID", "固有天赋组（突破等级）"];
             rows = depots.Select(d => new object[] { d.Id, string.Join("，", d.Skills), d.EnergySkill,
                 string.Join("，", d.InherentProudSkills.Where(p => p.GroupId != 0).Select(p => $"{p.GroupId}（{p.PromoteLevel}）")) });
@@ -94,9 +98,50 @@ internal sealed partial class Workspace
         else if (result.Levels is { } levels)
         {
             title = "天赋等级表 · ProudSkillExcelConfigData";
-            evidence = $"{levels.Count} 行通过首尾标记、天赋组、等级与 ID 校验。每行含 25 个数值参数和 20 个倍率模板哈希。";
+            evidence = $"{levels.Count} 行通过记录标记、天赋组、等级与 ID 校验，已解析数值参数及倍率模板哈希。";
             columns = ["记录 ID", "天赋组", "等级", "名称哈希", "描述哈希", "参数 1", "参数 2"];
             rows = levels.Select(l => new object[] { l.Id, l.GroupId, l.Level, l.NameHash, l.DescHash, l.Parameters[0], l.Parameters[1] });
+        }
+        else if (result.Weapons is { } weapons)
+        {
+            title = "武器配置表 · WeaponExcelConfigData";
+            evidence = $"{weapons.Count} 行通过记录边界、武器 ID、图标和文本字段校验。突破组取自 weaponPromoteId。";
+            columns = ["武器 ID", "简中名称", "星级", "突破组", "名称哈希", "描述哈希", "图标", "记录偏移"];
+            rows = weapons.Select(w => new object[] { w.Id, Lookup(w.NameHash), w.RankLevel, w.PromoteId, w.NameHash,
+                w.DescHash, w.Icon, $"0x{w.Offset:X}" });
+        }
+        else if (result.Materials is { } materials)
+        {
+            title = "材料配置表 · MaterialExcelConfigData";
+            evidence = $"已定位 {materials.Count} 条材料记录，解析并核对材料 ID、名称及描述哈希、图标。其余属性与文件末尾完整性尚未验证。";
+            columns = ["材料 ID", "简中名称", "名称哈希", "描述哈希", "图标", "记录偏移"];
+            rows = materials.Select(m => new object[] { m.Id, Lookup(m.NameHash), m.NameHash, m.DescHash, m.Icon, $"0x{m.Offset:X}" });
+        }
+        else if (result.MaterialSources is { } sources)
+        {
+            title = "材料获取途径表 · MaterialSourceDataExcelConfigData";
+            evidence = $"{sources.Count} 行通过材料 ID、文本槽与副本槽边界校验。仅显示词典中可查到的原文，原始哈希保留供核对。";
+            columns = ["材料 ID", "获取途径原文", "文本哈希", "副本 ID", "字段偏移"];
+            rows = sources.Select(s => new object[] { s.Id,
+                string.Join("；", s.TextHashes.Concat(s.JumpHashes).Select(Lookup).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct()),
+                string.Join("，", s.TextHashes.Concat(s.JumpHashes).Where(h => h != 0)),
+                string.Join("，", s.DungeonIds.Concat(s.DungeonGroup).Where(h => h != 0).Distinct()), $"0x{s.Offset:X}" });
+        }
+        else if (result.Dungeons is { } dungeons)
+        {
+            title = "副本配置表 · DungeonExcelConfigData";
+            evidence = $"{dungeons.Count} 行通过副本记录结构及文本字段校验。材料来源的副本引用按 ID 关联到本表。";
+            columns = ["副本 ID", "简中名称", "界面名称", "名称哈希", "界面名称哈希", "描述哈希", "记录偏移"];
+            rows = dungeons.Select(d => new object[] { d.Id, Lookup(d.NameHash), Lookup(d.DisplayNameHash), d.NameHash,
+                d.DisplayNameHash, d.DescHash, $"0x{d.Offset:X}" });
+        }
+        else if (result.Promotions is { } promotions)
+        {
+            title = promotions.IsWeapon ? "武器突破表 · WeaponPromoteExcelConfigData" : "角色突破表 · AvatarPromoteExcelConfigData";
+            evidence = $"{promotions.Rows.Count} 行通过完整记录边界、突破阶段、材料槽及数量校验。可按突破组查看材料与获取途径。";
+            columns = ["突破组", "突破阶段", "等级上限", "冒险等阶", "摩拉", "材料 ID × 数量", "记录偏移"];
+            rows = promotions.Rows.Select(p => new object[] { p.GroupId, p.PromoteLevel, p.UnlockMaxLevel,
+                p.RequiredPlayerLevel, p.CoinCost, string.Join("，", p.CostItems.Where(i => i.Id != 0 && i.Count != 0).Select(i => $"{i.Id} × {i.Count}")), $"0x{p.Offset:X}" });
         }
         else if (result.TextMap is { } volume)
         {
@@ -117,6 +162,7 @@ internal sealed partial class Workspace
             evidence = "探测范围内未能确认负载格式。";
         }
 
+        if (result.LayoutVersion != null) evidence = $"已验证布局 {result.LayoutVersion}。" + evidence;
         var summary = new
         {
             title, evidence, assetPath = BinDataAssetPath.Resolve(currentAsset?.Text, result),
@@ -127,15 +173,19 @@ internal sealed partial class Workspace
             hex = Convert.ToBase64String(data, 0, Math.Min(data.Length, hexLimit)),
             fields = result.Effects?.Fields.Select(f => new { offset = f.Offset, length = f.Length, field = f.Action + ".effectPattern", name = f.Name }),
             totalFields = result.Effects?.Count ?? 0,
-            betaDanicaId = result.Avatars?.IsBeta752 == true
-                ? result.Avatars.Fields.FirstOrDefault(IsBetaDanica)?.Id : null,
+            nativeAvatarText = result.Avatars?.IsBeta752 == true && currentAsset?.SourceFile != null,
+            depotIds = result.Depots?.Select(d => d.Id),
+            weaponIds = result.Weapons?.Select(w => w.Id),
+            promotionKind = result.Promotions != null ? (result.Promotions.IsWeapon ? "weapon" : "avatar") : null,
+            promotionGroups = result.Promotions?.Rows.Select(p => p.GroupId).Distinct(),
             avatars = result.Avatars?.Fields.Select(f => new
             {
                 id = f.Id, nameHash = f.NameHash, descHash = f.DescHash, icon = f.Icon, sideIcon = f.SideIcon,
                 idOffset = f.IdOffset, nameOffset = f.NameHashOffset, descOffset = f.DescHashOffset,
                 name = Lookup(f.NameHash), description = Lookup(f.DescHash),
                 depotId = f.SkillDepotId, candidates = f.CandSkillDepotIds,
-                canPreviewSkills = result.Avatars.IsBeta752 ? IsBetaDanica(f) : f.SkillDepotId != 0 || f.CandSkillDepotIds.Count > 0
+                promoteId = f.AvatarPromoteId,
+                canPreviewSkills = f.SkillDepotId != 0 || f.CandSkillDepotIds.Count > 0
             }),
             json, links, columns, rows, mapSource = textMap?.Source
         };

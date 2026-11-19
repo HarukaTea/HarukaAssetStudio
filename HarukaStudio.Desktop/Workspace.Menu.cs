@@ -128,8 +128,9 @@ internal sealed partial class Workspace
             case "copyCell": if (!string.IsNullOrEmpty(contextCell)) Clipboard.SetText(contextCell); return;
             case "copyImage": CopyPreviewImage(); return;
             case "openSource":
-                if (currentAsset?.SourceFile is { } file && File.Exists(file.originalPath ?? file.fullName))
-                    Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{file.originalPath ?? file.fullName}\"" });
+                var sourcePath = currentAsset?.RawSourcePath ?? currentAsset?.SourceFile?.originalPath ?? currentAsset?.SourceFile?.fullName;
+                if (File.Exists(sourcePath))
+                    Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{sourcePath}\"" });
                 return;
             case "goToScene":
                 if (currentAsset?.TreeNode is { } node)

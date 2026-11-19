@@ -16,44 +16,75 @@ export interface BinDataReport {
   columns: string[] | null
   rows: (string | number | null)[][] | null
   links: { path: string; hash: number; translation: string | null; length?: number | null }[]
-  betaDanicaId: number | null
+  nativeAvatarText: boolean
+  depotIds: number[] | null
+  promotionKind: 'avatar' | 'weapon' | null
+  weaponIds: number[] | null
+  promotionGroups: number[] | null
   avatars: { id: number; nameHash: number; descHash: number; icon: string; sideIcon: string
     idOffset: number; nameOffset: number; descOffset: number; name: string | null; description: string | null
-    depotId: number; candidates: number[]; canPreviewSkills: boolean }[] | null
+    depotId: number; promoteId: number; candidates: number[]; canPreviewSkills: boolean }[] | null
   mapSource: string | null
 }
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { bridge } from './bridge'
 import SkillPanel from './SkillPanel.vue'
+import PromotionPanel from './PromotionPanel.vue'
 const { report, revision } = defineProps<{ report: BinDataReport; revision: number }>()
 defineEmits<{ importMap: [] }>()
 const showHex = ref(!report.recognized)
 const hexKey = ref(report.selectedKey)
 const query = ref('')
 const openAvatar = ref<number | null>(null)
-interface BetaAvatarText { type: string; revision: number; name?: string; description?: string; source?: string; notice?: string }
-const nativeText = ref<BetaAvatarText>()
-function receiveBetaText(event: MessageEvent) {
-  const data = event.data as BetaAvatarText | null
-  if (data?.type === 'betaAvatarText' && data.revision === revision) nativeText.value = data
+const openDepot = ref<number | null>(null)
+const openPromotion = ref<{ kind: 'avatar' | 'weapon'; id?: number; groupId?: number } | null>(null)
+interface NativeAvatarText {
+  type: string; revision: number
+  avatars: { id: number; name: string | null; description: string | null }[]
+  source?: string; notice?: string
+}
+const nativeText = ref<NativeAvatarText>()
+const nativeAvatars = computed(() => new Map(nativeText.value?.avatars.map(a => [a.id, a]) ?? []))
+const depotIds = computed(() => new Set(report.depotIds ?? []))
+const weaponIds = computed(() => new Set(report.weaponIds ?? []))
+const promotionGroups = computed(() => new Set(report.promotionGroups ?? []))
+function togglePromotion(kind: 'avatar' | 'weapon', id?: number, groupId?: number) {
+  const current = openPromotion.value
+  openPromotion.value = current?.kind === kind && current.id === id && current.groupId === groupId
+    ? null : { kind, id, groupId }
+}
+function receiveNativeText(event: MessageEvent) {
+  const data = event.data as NativeAvatarText | null
+  if (data?.type === 'nativeAvatarText' && data.revision === revision) nativeText.value = data
+}
+function requestNativeText() {
+  if (report.nativeAvatarText) bridge?.postMessage({ type: 'previewNativeAvatarText', revision })
 }
 onMounted(() => {
-  if (report.betaDanicaId == null) return
-  bridge?.addEventListener('message', receiveBetaText)
-  bridge?.postMessage({ type: 'previewBetaAvatarText', revision })
+  bridge?.addEventListener('message', receiveNativeText)
+  requestNativeText()
 })
-onUnmounted(() => bridge?.removeEventListener('message', receiveBetaText))
+onUnmounted(() => bridge?.removeEventListener('message', receiveNativeText))
+watch(() => revision, () => {
+  nativeText.value = undefined
+  openAvatar.value = null
+  openDepot.value = null
+  openPromotion.value = null
+  requestNativeText()
+})
 const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
   return report.rows?.filter(row => !needle || row.some(value => value != null && String(value).toLowerCase().includes(needle))) ?? []
 })
 const avatars = computed(() => {
   const needle = query.value.trim().toLowerCase()
-  const rows = report.avatars?.map(a => a.id === report.betaDanicaId && nativeText.value?.name
-    ? { ...a, name: nativeText.value.name, description: nativeText.value.description ?? a.description } : a)
+  const rows = report.avatars?.map(a => {
+    const native = nativeAvatars.value.get(a.id)
+    return native ? { ...a, name: native.name || a.name, description: native.description || a.description } : a
+  })
   return rows?.filter(a => !needle || [a.id, a.icon, a.sideIcon, a.nameHash, a.descHash, a.name].some(
     value => value != null && String(value).toLowerCase().includes(needle))) ?? []
 })
@@ -88,11 +119,31 @@ const hexDump = computed(() => {
       <label>查找字段 <input type="search" v-model="query" placeholder="ID、名称、哈希或数值"></label>
       <p class="muted">匹配 {{ size(matches.length) }} 行<span v-if="matches.length > 40">，显示前 40 行</span>。</p>
       <div class="row-table"><table>
-        <thead><tr><th v-for="c in report.columns" :key="c">{{ c }}</th></tr></thead>
-        <tbody><tr v-for="row in matches.slice(0, 40)" :key="String(row[0])">
+        <thead><tr><th v-for="c in report.columns" :key="c">{{ c }}</th><th v-if="report.depotIds || report.weaponIds || report.promotionGroups">操作</th></tr></thead>
+        <tbody><tr v-for="(row, index) in matches.slice(0, 40)" :key="`${row[0]}:${row[1]}:${index}`">
           <td v-for="(value, i) in row" :key="i">{{ value ?? '—' }}</td>
+          <td v-if="report.depotIds || report.weaponIds || report.promotionGroups">
+            <button v-if="depotIds.has(Number(row[0]))" type="button" :aria-expanded="openDepot === Number(row[0])"
+              @click="openDepot = openDepot === Number(row[0]) ? null : Number(row[0])">
+              {{ openDepot === Number(row[0]) ? '收起技能' : '查看技能' }}
+            </button>
+            <button v-if="weaponIds.has(Number(row[0]))" type="button" :aria-expanded="openPromotion?.id === Number(row[0])"
+              @click="togglePromotion('weapon', Number(row[0]))">
+              {{ openPromotion?.id === Number(row[0]) ? '收起突破材料' : '查看突破材料' }}
+            </button>
+            <button v-if="report.promotionKind && promotionGroups.has(Number(row[0]))" type="button"
+              :aria-expanded="openPromotion?.groupId === Number(row[0])"
+              @click="togglePromotion(report.promotionKind, undefined, Number(row[0]))">
+              {{ openPromotion?.groupId === Number(row[0]) ? '收起突破材料' : '查看突破材料' }}
+            </button>
+          </td>
         </tr></tbody>
       </table></div>
+      <SkillPanel v-if="openDepot != null" :key="openDepot" :revision="revision" :avatar-id="0" :depot-id="openDepot"
+        :candidates="[]" :has-map="!!report.mapSource" @import-map="$emit('importMap')" />
+      <PromotionPanel v-if="openPromotion" :key="`${openPromotion.kind}:${openPromotion.id}:${openPromotion.groupId}`"
+        :revision="revision" :kind="openPromotion.kind" :id="openPromotion.id" :group-id="openPromotion.groupId"
+        @import-map="$emit('importMap')" />
     </section>
     <section v-if="report.fields?.length">
       <h2>{{ report.recognized ? '已解析字段' : '字段线索' }}</h2>
@@ -109,9 +160,9 @@ const hexDump = computed(() => {
       <details v-if="report.mapSource" class="source"><summary>简中 TextMap 来源</summary><p>{{ report.mapSource }}</p></details>
       <button v-else type="button" @click="$emit('importMap')">导入简中 TextMap…</button>
       <template v-if="report.avatars">
-        <p v-if="report.betaDanicaId" class="muted">{{ nativeText?.notice ?? (nativeText?.name
-          ? '达妮卡的角色与技能原文来自本机测试服简中包。其他角色按哈希查询当前词典。'
-          : '正在读取本机测试服的达妮卡简中原文…') }}</p>
+        <p v-if="report.nativeAvatarText" class="muted">{{ nativeText?.notice ?? (nativeText
+          ? '已按文本哈希关联可用的本机角色原文，未收录的文本可通过导入同版本词典补充。'
+          : '正在读取可关联的本机简中原文…') }}</p>
         <label>查找角色 <input v-model="query" type="search" placeholder="中文名、ID、图标或哈希"></label>
         <p v-if="!avatars.length" class="muted">没有匹配的角色。</p>
         <section v-for="a in avatars" :key="a.id" class="avatar-record">
@@ -121,15 +172,20 @@ const hexDump = computed(() => {
             <dt>descTextMapHash</dt><dd>{{ a.descHash }} · 0x{{ hex(a.descOffset, 4) }}<br>{{ a.description ?? (report.mapSource ? '未收录' : '待导入') }}</dd>
             <dt>iconName</dt><dd>{{ a.icon }}</dd><dt>sideIconName</dt><dd>{{ a.sideIcon }}</dd>
             <dt>skillDepotId</dt><dd>{{ a.depotId }}</dd>
+            <template v-if="a.promoteId"><dt>avatarPromoteId</dt><dd>{{ a.promoteId }}</dd></template>
             <template v-if="a.candidates.length"><dt>候选技能组</dt><dd>{{ a.candidates.join('，') }}</dd></template>
           </dl>
-          <details v-if="a.id === report.betaDanicaId && nativeText?.source" class="source">
-            <summary>测试服简中来源</summary><p>{{ nativeText.source }}</p>
+          <details v-if="nativeText?.source && (nativeAvatars.get(a.id)?.name || nativeAvatars.get(a.id)?.description)" class="source">
+            <summary>本机简中来源</summary><p>{{ nativeText.source }}</p>
           </details>
           <button v-if="a.canPreviewSkills" type="button" :aria-expanded="openAvatar === a.id"
             @click="openAvatar = openAvatar === a.id ? null : a.id">{{ openAvatar === a.id ? '收起技能' : '查看技能' }}</button>
           <SkillPanel v-if="openAvatar === a.id" :revision="revision" :avatar-id="a.id" :depot-id="a.depotId"
-            :candidates="a.candidates" :has-map="!!report.mapSource" />
+            :candidates="a.candidates" :has-map="!!report.mapSource" @import-map="$emit('importMap')" />
+          <button v-if="a.promoteId" type="button" :aria-expanded="openPromotion?.kind === 'avatar' && openPromotion.id === a.id"
+            @click="togglePromotion('avatar', a.id)">{{ openPromotion?.kind === 'avatar' && openPromotion.id === a.id ? '收起突破材料' : '查看突破材料' }}</button>
+          <PromotionPanel v-if="openPromotion?.kind === 'avatar' && openPromotion.id === a.id"
+            :revision="revision" kind="avatar" :id="a.id" @import-map="$emit('importMap')" />
         </section>
       </template>
       <table v-else>

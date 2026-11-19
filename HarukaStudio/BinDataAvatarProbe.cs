@@ -6,7 +6,8 @@ using System.Text;
 namespace HarukaStudio
 {
     public sealed record BinDataAvatarField(uint Id, uint NameHash, uint DescHash, string Icon, string SideIcon,
-        int IdOffset, int NameHashOffset, int DescHashOffset, uint SkillDepotId, IReadOnlyList<uint> CandSkillDepotIds);
+        int IdOffset, int NameHashOffset, int DescHashOffset, uint SkillDepotId, IReadOnlyList<uint> CandSkillDepotIds,
+        uint AvatarPromoteId = 0);
 
     public sealed record BinDataAvatarResult(int Count, IReadOnlyList<BinDataAvatarField> Fields, bool IsBeta752 = false);
 
@@ -80,7 +81,11 @@ namespace HarukaStudio
                 BinaryPrimitives.WriteUInt32LittleEndian(repeatedDescription, desc ^ 0xBDB5D1D3u);
                 if (row[(iconStart + icon.Length + 28)..].IndexOf(repeatedDescription) < 0) continue;
                 if (!ReadDepotFields(row[descOffset..iconStart], out uint depotId, out var candidates)) continue;
-                return new(id, name, desc, icon, side, start + 2, start + 22, start + descOffset, depotId, candidates);
+                // The optional four-byte tail follows avatarPromoteId in the long layout.
+                int promoteOffset = row.Length - (tail == 0x596A ? 4 : 8);
+                uint promoteId = BinaryPrimitives.ReadUInt32LittleEndian(row[promoteOffset..]) ^ 0x596A3972u;
+                if (promoteId == 0) continue;
+                return new(id, name, desc, icon, side, start + 2, start + 22, start + descOffset, depotId, candidates, promoteId);
             }
             return null;
         }

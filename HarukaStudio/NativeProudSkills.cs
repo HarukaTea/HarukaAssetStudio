@@ -18,6 +18,7 @@ namespace HarukaStudio
 
         internal static bool MatchesEnvelope(ReadOnlySpan<byte> data, byte xorKey)
         {
+            if (Beta752ProudSkills.MatchesEnvelope(data, xorKey)) return true;
             uint mask = xorKey * 0x01010101u;
             return data.Length == 2132778 && (Word(data, 0) ^ mask) == 0xC702E177 &&
                 (Word(data, data.Length - 4) ^ mask) == 0x440CFCD0;
@@ -25,6 +26,7 @@ namespace HarukaStudio
 
         public static IReadOnlyList<NativeProudSkill> Read(ReadOnlySpan<byte> data)
         {
+            if (Beta752ProudSkills.MatchesEnvelope(data, 0)) return Beta752ProudSkills.Read(data);
             const int rowCount = 6371;
             if (!MatchesEnvelope(data, 0))
                 return null;

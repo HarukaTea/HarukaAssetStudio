@@ -153,6 +153,7 @@ internal sealed partial class Workspace
                 !Confirm("加载这些文件可能超过可用内存。要继续吗？")) return;
 
             ClearWorkspace();
+            if (await TryLoadRawBinData(paths)) return;
             manager.SpecifyUnityVersion = unityVersion;
             manager.Game = Studio.Game;
             manager.FilterData = new AssetFilterData { Items = filter ?? [] };
@@ -202,6 +203,7 @@ internal sealed partial class Workspace
         filterTypes.Clear();
         allTypes = true;
         Studio.exportableAssets = [];
+        rawBinReports.Clear();
         visibleAssets = [];
         Studio.assetsManager.Clear();
         Studio.assemblyLoader.Clear();
@@ -460,10 +462,11 @@ internal sealed partial class Workspace
             var item = visibleAssets[selectedAssets.Min()];
             title = data["名称"] = item.Text;
             data["类型"] = UiText.AssetTypeLabel(item.Type);
-            data["路径 ID"] = item.m_PathID.ToString();
+            data["路径 ID"] = item.RawSourcePath == null ? item.m_PathID.ToString() : "原始负载无 Unity 路径 ID";
             data["大小"] = $"{item.FullSize:N0} 字节";
             if (!string.IsNullOrEmpty(item.Container)) source["容器路径"] = item.Container;
             if (!string.IsNullOrEmpty(item.Hash)) source["SHA-256 哈希"] = item.Hash;
+            if (item.RawSourcePath != null) source["原始文件"] = item.RawSourcePath;
             file = item.SourceFile;
         }
         else if (resourceTab == 0 && sceneSelection is { } node)

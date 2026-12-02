@@ -14,7 +14,20 @@ namespace HarukaStudio
         public Game game;
         public long offset = 0;
         public string fullName;
+        internal string resourceRoot;
         public string originalPath;
+        internal string archivePath;
+        public string SourcePath => archivePath ?? originalPath ?? fullName;
+        public string ArchiveEntry { get; internal set; }
+
+        public string GetSourceExportDirectory(string output)
+        {
+            if (ArchiveEntry != null)
+                return StreamFile.EntryPath(Path.Combine(output, Path.GetFileName(SourcePath) + "_export"), ArchiveEntry);
+            return string.IsNullOrEmpty(originalPath) ? Path.Combine(output, fileName + "_export") :
+                Path.Combine(output, Path.GetFileName(originalPath) + "_export", fileName);
+        }
+
         public string fileName;
         public int[] version = { 0, 0, 0, 0 };
         public BuildType buildType;

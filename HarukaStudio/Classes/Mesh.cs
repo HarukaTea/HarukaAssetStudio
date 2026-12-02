@@ -1085,26 +1085,27 @@ namespace HarukaStudio
                 {
                     firstIndex /= 2;
                 }
+                uint VertexIndex(int index) => checked(m_SubMesh.baseVertex + m_IndexBuffer[firstIndex + index]);
                 var indexCount = m_SubMesh.indexCount;
                 var topology = m_SubMesh.topology;
                 if (topology == GfxPrimitiveType.Triangles)
                 {
                     for (int i = 0; i < indexCount; i += 3)
                     {
-                        m_Indices.Add(m_IndexBuffer[firstIndex + i]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + i + 1]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + i + 2]);
+                        m_Indices.Add(VertexIndex(i));
+                        m_Indices.Add(VertexIndex(i + 1));
+                        m_Indices.Add(VertexIndex(i + 2));
                     }
                 }
                 else if (version[0] < 4 || topology == GfxPrimitiveType.TriangleStrip)
                 {
                     // de-stripify :
                     uint triIndex = 0;
-                    for (int i = 0; i < indexCount - 2; i++)
+                    for (int i = 0; i + 2 < indexCount; i++)
                     {
-                        var a = m_IndexBuffer[firstIndex + i];
-                        var b = m_IndexBuffer[firstIndex + i + 1];
-                        var c = m_IndexBuffer[firstIndex + i + 2];
+                        var a = VertexIndex(i);
+                        var b = VertexIndex(i + 1);
+                        var c = VertexIndex(i + 2);
 
                         // skip degenerates
                         if (a == b || a == c || b == c)
@@ -1131,12 +1132,12 @@ namespace HarukaStudio
                 {
                     for (int q = 0; q < indexCount; q += 4)
                     {
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q + 1]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q + 2]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q + 2]);
-                        m_Indices.Add(m_IndexBuffer[firstIndex + q + 3]);
+                        m_Indices.Add(VertexIndex(q));
+                        m_Indices.Add(VertexIndex(q + 1));
+                        m_Indices.Add(VertexIndex(q + 2));
+                        m_Indices.Add(VertexIndex(q));
+                        m_Indices.Add(VertexIndex(q + 2));
+                        m_Indices.Add(VertexIndex(q + 3));
                     }
                     //fix indexCount
                     m_SubMesh.indexCount = indexCount / 2 * 3;

@@ -23,19 +23,104 @@ namespace HarukaStudio
         /// so peak RAM stays proportional to one bundle instead of the whole .block.
         /// </summary>
         public Action AfterBundleLoaded;
+        internal bool WaitForArchiveMedia;
 
         /// <summary>Number of cached resource streams (for map-builder flush decisions).</summary>
         public int ResourceFileCount => resourceFileReaders.Count;
         public CancellationTokenSource tokenSource = new CancellationTokenSource();
         public List<SerializedFile> assetsFileList = new List<SerializedFile>();
 
-        internal Dictionary<string, int> assetsFileIndexCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        internal Dictionary<string, BinaryReader> resourceFileReaders = new Dictionary<string, BinaryReader>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, SerializedFile> assetsByPath = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<SerializedFile>> assetsByName = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<FileIdentifier, SerializedFile> resolvedExternals = new();
+        private readonly Dictionary<string, BinaryReader> resourceFileReaders = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, FileReader> uniqueArchiveResources = new(StringComparer.OrdinalIgnoreCase);
+
+        private void CacheArchiveResource(FileReader resource)
+        {
+            if (!resourceFileReaders.TryAdd(resource.FullPath, resource))
+            {
+                resource.Dispose();
+                return;
+            }
+            // An archive URI may reference a resource in another CAB. Only an unambiguous name can be used there.
+            if (!uniqueArchiveResources.TryAdd(resource.FileName, resource))
+                uniqueArchiveResources[resource.FileName] = null;
+        }
+
+        internal BinaryReader OpenResource(string fullPath)
+        {
+            if (resourceFileReaders.TryGetValue(fullPath, out var resource)) return resource;
+            if (!File.Exists(fullPath)) return null;
+            resource = new BinaryReader(File.OpenRead(fullPath));
+            resourceFileReaders.Add(fullPath, resource);
+            return resource;
+        }
 
         internal List<string> importFiles = new List<string>();
         internal HashSet<string> importFilesHash = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal HashSet<string> noexistFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        internal HashSet<string> assetsFileListHash = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private void RegisterAssetFile(SerializedFile file)
+        {
+            assetsByPath.Add(file.fullName, file);
+            assetsFileList.Add(file);
+            if (!assetsByName.TryGetValue(file.fileName, out var files))
+                assetsByName.Add(file.fileName, files = new());
+            files.Add(file);
+            resolvedExternals.Clear();
+        }
+
+        private static string ExternalPath(SerializedFile owner, FileIdentifier external)
+        {
+            string path = external.pathName;
+            if (string.IsNullOrEmpty(path)) return null;
+            var directory = Path.GetDirectoryName(owner.fullName);
+            if (path.StartsWith("archive:/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = path["archive:/".Length..].TrimStart('/', '\\');
+                directory = owner.resourceRoot ?? directory;
+            }
+            try { return Path.GetFullPath(path, directory); }
+            catch (ArgumentException) { return null; }
+            catch (NotSupportedException) { return null; }
+        }
+
+        internal SerializedFile ResolveExternal(SerializedFile owner, FileIdentifier external)
+        {
+            if (!resolvedExternals.TryGetValue(external, out var result))
+                resolvedExternals[external] = result = FindExternal(owner, external);
+            return result;
+        }
+
+        private SerializedFile FindExternal(SerializedFile owner, FileIdentifier external)
+        {
+            if (string.IsNullOrEmpty(external.fileName) || !assetsByName.TryGetValue(external.fileName, out var files)) return null;
+            if (files.Count == 1) return files[0];
+            var path = ExternalPath(owner, external);
+            if (path != null && assetsByPath.TryGetValue(path, out var exact)) return exact;
+            var sibling = Path.Combine(Path.GetDirectoryName(owner.fullName), external.fileName);
+            if (assetsByPath.TryGetValue(sibling, out var local)) return local;
+
+            // Prefer a unique match within the bundle, then the block, then its enclosing archive.
+            int best = 0;
+            SerializedFile match = null;
+            foreach (var file in files)
+            {
+                int scope;
+                if (owner.resourceRoot != null && string.Equals(owner.resourceRoot, file.resourceRoot, StringComparison.OrdinalIgnoreCase)) scope = 3;
+                else if (owner.originalPath != null && string.Equals(owner.originalPath, file.originalPath, StringComparison.OrdinalIgnoreCase)) scope = 2;
+                else if (string.Equals(owner.SourcePath, file.SourcePath, StringComparison.OrdinalIgnoreCase)) scope = 1;
+                else continue;
+                if (scope > best)
+                {
+                    best = scope;
+                    match = file;
+                }
+                else if (scope == best) match = null;
+            }
+            return match;
+        }
 
         public class AssetFilterDataItem
         {
@@ -44,27 +129,35 @@ namespace HarukaStudio
             public String Name { get; set; }
             public long PathID { get; set; }
             public long Offset { get; set; } = -1;
+            public string ArchiveEntry { get; set; }
+
+            public static AssetFilterDataItem FromEntry(AssetEntry entry) => new()
+            {
+                Source = entry.Source, Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset,
+                ArchiveEntry = entry.ArchiveEntry
+            };
         }
 
         public class AssetFilterData
         {
             public List<AssetFilterDataItem> Items { get; set; }
-        }
 
-        public class AssetFilterDataItemEqualityComparer : IEqualityComparer<AssetFilterDataItem>
-        {
-            public bool Equals(AssetFilterDataItem? d1, AssetFilterDataItem? d2)
+            public Func<Object, bool> CreateMatcher()
             {
-                if (ReferenceEquals(d1, d2))
-                    return true;
-
-                if (d2 is null || d1 is null)
-                    return false;
-
-                return d1.Type == d2.Type && d1.PathID == d2.PathID && d1.Name.Equals(d2.Name, StringComparison.OrdinalIgnoreCase);
+                if (Items.Count == 0) return _ => true;
+                var bySource = Items.GroupBy(x => Path.GetFullPath(x.Source), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.GroupBy(x => x.ArchiveEntry ?? "", StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(group => group.Key, group => group.Select(x => (x.Offset, x.Type, x.PathID)).ToHashSet(),
+                            StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+                return asset =>
+                {
+                    var file = asset.assetsFile;
+                    if (!bySource.TryGetValue(file.SourcePath, out var members)) return false;
+                    bool Matches(string member) => members.TryGetValue(member, out var entries) &&
+                        (entries.Contains((file.offset, asset.type, asset.m_PathID)) || entries.Contains((-1L, asset.type, asset.m_PathID)));
+                    return Matches("") || (file.ArchiveEntry != null && Matches(file.ArchiveEntry));
+                };
             }
-
-            public int GetHashCode(AssetFilterDataItem d) => HashCode.Combine(d.Name, d.PathID, d.Type);
         }
 
         public AssetFilterData FilterData = new AssetFilterData { Items = new List<AssetFilterDataItem>() };
@@ -77,67 +170,56 @@ namespace HarukaStudio
         }
 
         /// <param name="mergeSplitAssets">
-        /// When false, skips <see cref="ImportHelper.MergeSplitAssets"/> / split-file filtering.
-        /// Map builders already do that once up front; repeating it per file re-scans huge directories.
+        /// Map builders pass false after preparing the selected split inputs once for the batch.
         /// </param>
         public void LoadFiles(string[] files, bool mergeSplitAssets)
-        {
-            if (Silent)
-            {
-                Logger.Silent = true;
-                Progress.Silent = true;
-            }
-
-            string[] toReadFile;
-            if (mergeSplitAssets)
-            {
-                var path = Path.GetDirectoryName(Path.GetFullPath(files[0]));
-                MergeSplitAssets(path);
-                toReadFile = ProcessingSplitFiles(files.ToList());
-            }
-            else
-            {
-                toReadFile = files;
-            }
-
-            if (ResolveDependencies)
-                toReadFile = AssetsHelper.ProcessDependencies(toReadFile);
-            Load(toReadFile);
-
-            if (Silent)
-            {
-                Logger.Silent = false;
-                Progress.Silent = false;
-            }
-        }
+            => LoadFiles(files, mergeSplitAssets, ResolveDependencies);
 
         public void LoadFolder(string path)
+            => LoadFiles(Directory.GetFiles(path, "*.*", SearchOption.AllDirectories), true, false);
+
+        private void LoadFiles(string[] files, bool mergeSplitAssets, bool resolveDependencies)
         {
+            var previousLogSilence = Logger.Silent;
+            var previousProgressSilence = Progress.Silent;
             if (Silent)
             {
                 Logger.Silent = true;
                 Progress.Silent = true;
             }
 
-            MergeSplitAssets(path, true);
-            var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories).ToList();
-            var toReadFile = ProcessingSplitFiles(files);
-            Load(toReadFile);
-
-            if (Silent)
+            try
             {
-                Logger.Silent = false;
-                Progress.Silent = false;
+                var inputs = mergeSplitAssets ? ProcessingSplitFiles(files.ToList()) : files;
+                Load(resolveDependencies ? AssetsHelper.ProcessDependencies(inputs) : inputs);
+            }
+            catch
+            {
+                ClearLoadedAssets();
+                OffsetData.Clear();
+                throw;
+            }
+            finally
+            {
+                importFiles.Clear();
+                importFilesHash.Clear();
+                noexistFiles.Clear();
+                AssetsHelper.ClearOffsets();
+                if (Silent)
+                {
+                    Logger.Silent = previousLogSilence;
+                    Progress.Silent = previousProgressSilence;
+                }
             }
         }
 
         private void Load(string[] files)
         {
+            int firstNewFile = assetsFileList.Count;
             foreach (var file in files)
             {
                 Logger.Verbose($"caching {file} path and name to filter out duplicates");
-                importFiles.Add(file);
-                importFilesHash.Add(Path.GetFileName(file));
+                if (importFilesHash.Add(Path.GetFullPath(file))) importFiles.Add(file);
             }
 
             Progress.Reset();
@@ -153,15 +235,9 @@ namespace HarukaStudio
                 }
             }
 
-            importFiles.Clear();
-            importFilesHash.Clear();
-            noexistFiles.Clear();
-            assetsFileListHash.Clear();
-            AssetsHelper.ClearOffsets();
-
             if (!SkipProcess)
             {
-                ReadAssets();
+                ReadAssets(firstNewFile);
                 ProcessAssets();
             }
         }
@@ -173,7 +249,7 @@ namespace HarukaStudio
             LoadFile(reader);
         }
 
-        private void LoadFile(FileReader reader)
+        private void LoadFile(FileReader reader, string archivePath = null, string resourceRoot = null)
         {
             OffsetData.Clear();
             if (FilterData.Items.Count > 0)
@@ -211,90 +287,64 @@ namespace HarukaStudio
             switch (reader.FileType)
             {
                 case FileType.AssetsFile:
-                    LoadAssetsFile(reader);
+                    if (archivePath == null) LoadAssetsFile(reader);
+                    else LoadAssetsFromMemory(reader, reader.FullPath, resourceRoot, archivePath: archivePath);
                     break;
                 case FileType.BundleFile:
-                    LoadGameBlockFile(reader);
+                    LoadGameBlockFile(reader, archivePath: archivePath);
                     break;
                 case FileType.WebFile:
-                    LoadWebFile(reader);
+                    LoadWebFile(reader, archivePath ?? reader.FullPath);
                     break;
                 case FileType.GZipFile:
-                    LoadFile(DecompressGZip(reader));
+                    LoadFile(DecompressGZip(reader), archivePath, resourceRoot);
                     break;
                 case FileType.BrotliFile:
-                    LoadFile(DecompressBrotli(reader));
+                    LoadFile(DecompressBrotli(reader), archivePath, resourceRoot);
                     break;
                 case FileType.ZipFile:
-                    LoadZipFile(reader);
+                    LoadZipFile(reader, archivePath ?? reader.FullPath);
                     break;
                 case FileType.BlkFile:
                 case FileType.Blb3File:
-                    LoadBlockFile(reader);
+                    LoadBlockFile(reader, archivePath: archivePath);
                     break;
                 case FileType.MhyFile:
-                    LoadGameBlockFile(reader);
+                    LoadGameBlockFile(reader, archivePath: archivePath);
+                    break;
+                case FileType.ResourceFile when archivePath != null:
+                    CacheArchiveResource(reader);
+                    break;
+                default:
+                    reader.Dispose();
                     break;
             }
         }
 
         private void LoadAssetsFile(FileReader reader)
         {
-            if (!assetsFileListHash.Contains(reader.FileName))
+            if (!assetsByPath.ContainsKey(reader.FullPath))
             {
                 Logger.Info($"Loading {reader.FullPath}");
                 try
                 {
                     var assetsFile = new SerializedFile(reader, this);
                     CheckStrippedVersion(assetsFile);
-                    assetsFileList.Add(assetsFile);
-                    assetsFileIndexCache.Add(assetsFile.fileName, assetsFileList.Count - 1);
-                    assetsFileListHash.Add(assetsFile.fileName);
-
-                    // External lookup does recursive Directory.GetFiles scans. Skip it when
-                    // dependencies are not being resolved (map builds, single-file loads) —
-                    // CAB externals are almost never real on-disk files and the
-                    // repeated full-directory scans dominate both CPU and temporary allocations.
-                    if (ResolveDependencies)
-                    {
-                        foreach (var sharedFile in assetsFile.m_Externals)
-                        {
-                            Logger.Verbose($"{assetsFile.fileName} needs external file {sharedFile.fileName}, attempting to look it up...");
-                            var sharedFileName = sharedFile.fileName;
-
-                            if (!importFilesHash.Contains(sharedFileName))
-                            {
-                                var sharedFilePath = Path.Combine(Path.GetDirectoryName(reader.FullPath), sharedFileName);
-                                if (!noexistFiles.Contains(sharedFilePath))
-                                {
-                                    if (!File.Exists(sharedFilePath))
-                                    {
-                                        var findFiles = Directory.GetFiles(Path.GetDirectoryName(reader.FullPath), sharedFileName, SearchOption.AllDirectories);
-                                        if (findFiles.Length > 0)
-                                        {
-                                            Logger.Verbose($"Found {findFiles.Length} matching files, picking first file {findFiles[0]} !!");
-                                            sharedFilePath = findFiles[0];
-                                        }
-                                    }
-                                    if (File.Exists(sharedFilePath))
-                                    {
-                                        importFiles.Add(sharedFilePath);
-                                        importFilesHash.Add(sharedFileName);
-                                    }
-                                    else
-                                    {
-                                        Logger.Verbose("Nothing was found, caching into non existant files to avoid repeated searching !!");
-                                        noexistFiles.Add(sharedFilePath);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    RegisterAssetFile(assetsFile);
                 }
                 catch (Exception e)
                 {
                     Logger.Error($"Error while reading assets file {reader.FullPath}", e);
                     reader.Dispose();
+                    return;
+                }
+                if (ResolveDependencies)
+                {
+                    try { QueueDependencies(assetsByPath[reader.FullPath]); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        Logger.Error($"Error locating dependencies of {reader.FullPath}", e);
+                    }
                 }
             }
             else
@@ -304,41 +354,61 @@ namespace HarukaStudio
             }
         }
 
-        private void LoadAssetsFromMemory(FileReader reader, string originalPath, string unityVersion = null, long originalOffset = 0)
+        private void QueueDependencies(SerializedFile owner)
+        {
+            var directory = Path.GetDirectoryName(owner.fullName);
+            var prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+            foreach (var external in owner.m_Externals)
+            {
+                var name = external.fileName;
+                if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
+                var path = ExternalPath(owner, external);
+                if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                    path = Path.Combine(directory, name);
+                if (importFilesHash.Contains(path) || noexistFiles.Contains(path)) continue;
+                if (!File.Exists(path))
+                {
+                    using var matches = Directory.EnumerateFiles(directory, name, SearchOption.AllDirectories).GetEnumerator();
+                    if (!matches.MoveNext()) { noexistFiles.Add(path); continue; }
+                    var match = matches.Current;
+                    if (matches.MoveNext()) { noexistFiles.Add(path); continue; }
+                    path = match;
+                }
+                if (importFilesHash.Add(path)) importFiles.Add(path);
+            }
+        }
+
+        private void LoadAssetsFromMemory(FileReader reader, string originalPath, string resourceRoot, string unityVersion = null, long originalOffset = 0, string archivePath = null)
         {
             unityVersion = ResolveUnityVersionHint(originalPath, unityVersion);
             Logger.Verbose($"Loading asset file {reader.FileName} from {originalPath}, Unity {unityVersion}, at offset 0x{originalOffset:X8}.");
-            if (!assetsFileListHash.Contains(reader.FileName))
+            if (!assetsByPath.ContainsKey(reader.FullPath))
             {
                 try
                 {
                     var assetsFile = new SerializedFile(reader, this);
                     assetsFile.originalPath = originalPath;
+                    assetsFile.archivePath = archivePath;
+                    if (archivePath != null)
+                        assetsFile.ArchiveEntry = Path.GetRelativePath(archivePath, reader.FullPath).Replace('\\', '/');
+                    assetsFile.resourceRoot = resourceRoot;
                     assetsFile.offset = originalOffset;
                     if (!string.IsNullOrEmpty(unityVersion) && (assetsFile.header.m_Version < SerializedFileFormatVersion.Unknown_7 || assetsFile.IsVersionStripped || assetsFile.unityVersion == "0.0.0"))
                     {
                         assetsFile.SetVersion(unityVersion);
                     }
                     CheckStrippedVersion(assetsFile);
-                    assetsFileList.Add(assetsFile);
-                    assetsFileIndexCache.Add(assetsFile.fileName, assetsFileList.Count - 1);
-                    assetsFileListHash.Add(assetsFile.fileName);
+                    RegisterAssetFile(assetsFile);
                 }
                 catch (Exception e)
                 {
                     Logger.Error($"Error reading asset file {reader.FullPath} from {Path.GetFileName(originalPath)}", e);
-                    // Only retain the reader if we actually cache it; otherwise free its stream.
-                    if (!resourceFileReaders.TryAdd(reader.FileName, reader))
-                    {
-                        reader.Dispose();
-                    }
+                    CacheArchiveResource(reader);
                 }
             }
             else
             {
                 Logger.Info($"Skipping {originalPath} ({reader.FileName})");
-                // Duplicate CAB name inside the same block (or already loaded) — the stream was
-                // freshly allocated by BundleFile.ReadFiles and would otherwise leak until GC.
                 reader.Dispose();
             }
         }
@@ -358,7 +428,7 @@ namespace HarukaStudio
             return unityVersion;
         }
 
-        private void LoadWebFile(FileReader reader)
+        private void LoadWebFile(FileReader reader, string archivePath)
         {
             Logger.Info("Loading " + reader.FullPath);
             try
@@ -366,28 +436,28 @@ namespace HarukaStudio
                 var webFile = new WebFile(reader);
                 foreach (var file in webFile.fileList)
                 {
-                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
+                    var dummyPath = StreamFile.EntryPath(reader.FullPath, file.path);
                     var subReader = new FileReader(dummyPath, file.stream);
                     switch (subReader.FileType)
                     {
                         case FileType.AssetsFile:
-                            LoadAssetsFromMemory(subReader, reader.FullPath);
+                            LoadAssetsFromMemory(subReader, reader.FullPath, reader.FullPath, archivePath: archivePath);
                             break;
                         case FileType.BundleFile:
-                            LoadGameBlockFile(subReader, reader.FullPath);
+                            LoadGameBlockFile(subReader, reader.FullPath, archivePath: archivePath);
                             break;
                         case FileType.Blb3File:
-                            LoadBlockFile(subReader, reader.FullPath);
+                            LoadBlockFile(subReader, reader.FullPath, archivePath);
                             break;
                         case FileType.WebFile:
-                            LoadWebFile(subReader);
+                            LoadWebFile(subReader, archivePath);
                             break;
                         case FileType.ResourceFile:
                             Logger.Verbose("Caching resource stream");
-                            if (!resourceFileReaders.TryAdd(file.fileName, subReader))
-                            {
-                                subReader.Dispose();
-                            }
+                            CacheArchiveResource(subReader);
+                            break;
+                        default:
+                            subReader.Dispose();
                             break;
                     }
                 }
@@ -402,92 +472,54 @@ namespace HarukaStudio
             }
         }
 
-        private void LoadZipFile(FileReader reader)
+        private void LoadZipFile(FileReader reader, string archivePath)
         {
             Logger.Info("Loading " + reader.FileName);
             try
             {
-                using (ZipArchive archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read))
+                using var archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read);
+                var groups = archive.Entries.Where(entry => entry.Name.Length > 0)
+                    .ToLookup(entry =>
+                    {
+                        var name = entry.FullName.Replace('\\', '/');
+                        return IsSplitPart(name) ? name[..name.LastIndexOf('.')] : name;
+                    }, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var group in groups)
                 {
-                    List<string> splitFiles = new List<string>();
-                    Logger.Verbose("Register all files before parsing the assets so that the external references can be found and find split files");
-                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    try
                     {
-                        if (entry.Name.Contains(".split"))
+                        static int PartIndex(ZipArchiveEntry part) =>
+                            int.Parse(Path.GetExtension(part.Name).AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
+                        var parts = group.Where(entry => IsSplitPart(entry.Name)).OrderBy(PartIndex).ToArray();
+                        for (int i = 0; i < parts.Length; i++)
                         {
-                            string baseName = Path.GetFileNameWithoutExtension(entry.Name);
-                            string basePath = Path.Combine(Path.GetDirectoryName(entry.FullName), baseName);
-                            if (!splitFiles.Contains(basePath))
-                            {
-                                splitFiles.Add(basePath);
-                                importFilesHash.Add(baseName);
-                            }
+                            if (PartIndex(parts[i]) != i)
+                                throw new InvalidDataException($"Missing or duplicate ZIP split part {i} for {group.Key}.");
                         }
-                        else
-                        {
-                            importFilesHash.Add(entry.Name);
-                        }
-                    }
-
-                    Logger.Verbose("Merge split files and load the result");
-                    foreach (string basePath in splitFiles)
-                    {
+                        if (parts.Length == 0) parts = [group.Single()];
+                        var fullName = StreamFile.EntryPath(reader.FullPath, group.Key);
+                        var buffer = StreamFile.CreateBuffer(parts.Sum(part => part.Length));
                         try
                         {
-                            Stream splitStream = new MemoryStream();
-                            int i = 0;
-                            while (true)
+                            foreach (var part in parts)
                             {
-                                string path = $"{basePath}.split{i++}";
-                                ZipArchiveEntry entry = archive.GetEntry(path);
-                                if (entry == null)
-                                    break;
-                                using (Stream entryStream = entry.Open())
-                                {
-                                    entryStream.CopyTo(splitStream);
-                                }
+                                using var input = part.Open();
+                                input.CopyTo(buffer, part.Length);
                             }
-                            splitStream.Seek(0, SeekOrigin.Begin);
-                            FileReader entryReader = new FileReader(basePath, splitStream);
-                            LoadFile(entryReader);
+                            buffer.Position = 0;
+                            var entryReader = new FileReader(fullName, buffer);
+                            LoadFile(entryReader, archivePath, reader.FullPath);
                         }
-                        catch (Exception e)
+                        catch
                         {
-                            Logger.Error($"Error while reading zip split file {basePath}", e);
+                            buffer.Dispose();
+                            throw;
                         }
                     }
-
-                    Logger.Verbose("Load all entries");
-                    Logger.Verbose($"Found {archive.Entries.Count} entries");
-                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    catch (Exception e)
                     {
-                        try
-                        {
-                            string dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), reader.FileName, entry.FullName);
-                            Logger.Verbose("Create a new stream to store the deflated stream in and keep the data for later extraction");
-                            Stream streamReader = new MemoryStream();
-                            using (Stream entryStream = entry.Open())
-                            {
-                                entryStream.CopyTo(streamReader);
-                            }
-                            streamReader.Position = 0;
-
-                            FileReader entryReader = new FileReader(dummyPath, streamReader);
-                            LoadFile(entryReader);
-                            if (entryReader.FileType == FileType.ResourceFile)
-                            {
-                                entryReader.Position = 0;
-                                Logger.Verbose("Caching resource file");
-                                if (!resourceFileReaders.TryAdd(entry.Name, entryReader))
-                                {
-                                    entryReader.Dispose();
-                                }
-                            }
-                        }
-                        catch (Exception e)
-                        {
-                            Logger.Error($"Error while reading zip entry {entry.FullName}", e);
-                        }
+                        Logger.Error($"Error while reading ZIP entry {group.Key} from {reader.FileName}", e);
                     }
                 }
             }
@@ -500,7 +532,7 @@ namespace HarukaStudio
                 reader.Dispose();
             }
         }
-        private void LoadBlockFile(FileReader reader, string originalPath = null)
+        private void LoadBlockFile(FileReader reader, string originalPath = null, string archivePath = null)
         {
             Logger.Info("Loading " + reader.FullPath);
             try
@@ -522,12 +554,13 @@ namespace HarukaStudio
                     int? manualTotal = (manualOffsets != null && manualOffsets.Count > 0) ? manualOffsets.Count : (int?)null;
                     foreach (var offset in offsetsEnumerable)
                     {
+                        if (tokenSource.IsCancellationRequested) break;
                         var name = offset.ToString("X8");
                         Logger.Verbose($"Loading Block {name}");
 
-                        var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
+                        var dummyPath = Path.Combine(reader.FullPath, name);
                         var subReader = new FileReader(dummyPath, stream, true);
-                        LoadGameBlockFile(subReader, sourcePath, offset, false);
+                        LoadGameBlockFile(subReader, sourcePath, offset, false, archivePath);
 
                         if (manualTotal.HasValue)
                             Progress.Report(idx + 1, manualTotal.Value);
@@ -547,7 +580,7 @@ namespace HarukaStudio
                 reader.Dispose();
             }
         }
-        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true)
+        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, string archivePath = null)
         {
             if (log)
             {
@@ -573,24 +606,19 @@ namespace HarukaStudio
                 if (file == null)
                     throw new Exception("Unsupported game block file type");
 
-                Logger.Verbose($"file total size: {file.m_Header.size:X8}");
+                Logger.Verbose($"file total size: {(long)file.m_Header.size:X8}");
                 foreach (var innerFile in file.fileList)
                 {
-                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), innerFile.fileName);
+                    var dummyPath = StreamFile.EntryPath(reader.FullPath, (string)innerFile.path);
                     var cabReader = new FileReader(dummyPath, innerFile.stream);
                     if (cabReader.FileType == FileType.AssetsFile)
                     {
-                        LoadAssetsFromMemory(cabReader, originalPath ?? reader.FullPath, file.m_Header.unityRevision, originalOffset);
+                        LoadAssetsFromMemory(cabReader, originalPath ?? reader.FullPath, reader.FullPath, file.m_Header.unityRevision, originalOffset, archivePath);
                     }
                     else
                     {
                         Logger.Verbose("Caching resource stream");
-                        // Dispose immediately on name collision — TryAdd would otherwise drop the
-                        // new stream with no owner while the previous one stays cached.
-                        if (!resourceFileReaders.TryAdd(innerFile.fileName, cabReader))
-                        {
-                            cabReader.Dispose();
-                        }
+                        CacheArchiveResource(cabReader);
                     }
                 }
             }
@@ -606,8 +634,14 @@ namespace HarukaStudio
             finally
             {
                 reader.Dispose();
-                // Notify map builders after each bundle so they can flush entries and free streams.
-                AfterBundleLoaded?.Invoke();
+                if (AfterBundleLoaded != null)
+                {
+                    // A sibling in the enclosing archive may provide the clip or its external bytes later.
+                    bool waiting = archivePath != null && WaitForArchiveMedia && (ResourceFileCount > 0 ||
+                        assetsFileList.Exists(file => file.m_Objects.Exists(obj =>
+                            obj.classID is (int)ClassIDType.AudioClip or (int)ClassIDType.VideoClip)));
+                    if (!waiting) AfterBundleLoaded();
+                }
             }
         }
 
@@ -625,8 +659,7 @@ namespace HarukaStudio
         }
 
         /// <summary>
-        /// Dispose loaded asset/resource streams but keep <see cref="assetsFileListHash"/>
-        /// so subsequent bundles in the same block still skip already-seen CAB names.
+        /// Dispose loaded streams and release their lookup indexes.
         /// </summary>
         public void ClearLoadedAssets()
         {
@@ -645,8 +678,11 @@ namespace HarukaStudio
                 resourceFileReader.Value.Close();
             }
             resourceFileReaders.Clear();
+            uniqueArchiveResources.Clear();
 
-            assetsFileIndexCache.Clear();
+            assetsByPath.Clear();
+            assetsByName.Clear();
+            resolvedExternals.Clear();
         }
 
         public void Clear()
@@ -655,20 +691,25 @@ namespace HarukaStudio
 
             ClearLoadedAssets();
             OffsetData.Clear();
-            assetsFileListHash.Clear();
 
+            ResetCancellation();
+        }
+
+        public void ResetCancellation()
+        {
             tokenSource.Dispose();
             tokenSource = new CancellationTokenSource();
         }
 
-        private void ReadAssets()
+        private void ReadAssets(int firstNewFile)
         {
             Logger.Info("Read assets...");
 
-            var progressCount = assetsFileList.Sum(x => x.m_Objects.Count);
+            var newFiles = assetsFileList.Skip(firstNewFile);
+            var progressCount = newFiles.Sum(x => x.m_Objects.Count);
             int i = 0;
             Progress.Reset();
-            foreach (var assetsFile in assetsFileList)
+            foreach (var assetsFile in newFiles)
             {
                 foreach (var objectInfo in assetsFile.m_Objects)
                 {
@@ -797,14 +838,10 @@ namespace HarukaStudio
                                         Logger.Verbose($"Linking Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} to its parent atlas.");
                                         m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                     }
-                                    else
+                                    else if (m_Sprite.m_SpriteAtlas.TryGet(out var oldAtlas) && oldAtlas.m_IsVariant)
                                     {
-                                        m_Sprite.m_SpriteAtlas.TryGet(out var m_SpriteAtlaOld);
-                                        if (m_SpriteAtlaOld.m_IsVariant)
-                                        {
-                                            Logger.Verbose($"Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} uses an atlas variant. Replacing the variant with its parent atlas.");
-                                            m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
-                                        }
+                                        Logger.Verbose($"Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} uses an atlas variant. Replacing the variant with its parent atlas.");
+                                        m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
                                     }
                                 }
                             }

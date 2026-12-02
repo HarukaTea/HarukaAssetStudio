@@ -1,6 +1,4 @@
 ﻿using System;
-using System.IO;
-using System.Collections.Generic;
 
 namespace HarukaStudio
 {
@@ -10,7 +8,6 @@ namespace HarukaStudio
         public long m_PathID;
 
         private SerializedFile assetsFile;
-        private int index = -2; //-2 - Prepare, -1 - Missing
         
         public string Name => TryGet(out var obj) ? obj.Name : string.Empty;
 
@@ -47,26 +44,8 @@ namespace HarukaStudio
 
             if (m_FileID > 0 && m_FileID - 1 < assetsFile.m_Externals.Count)
             {
-                var assetsManager = assetsFile.assetsManager;
-                var assetsFileList = assetsManager.assetsFileList;
-                var assetsFileIndexCache = assetsManager.assetsFileIndexCache;
-
-                if (index == -2)
-                {
-                    var m_External = assetsFile.m_Externals[m_FileID - 1];
-                    var name = m_External.fileName;
-                    if (!assetsFileIndexCache.TryGetValue(name, out index))
-                    {
-                        index = assetsFileList.FindIndex(x => x.fileName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                        assetsFileIndexCache.Add(name, index);
-                    }
-                }
-
-                if (index >= 0)
-                {
-                    result = assetsFileList[index];
-                    return true;
-                }
+                result = assetsFile.assetsManager.ResolveExternal(assetsFile, assetsFile.m_Externals[m_FileID - 1]);
+                return result != null;
             }
 
             return false;
@@ -110,36 +89,26 @@ namespace HarukaStudio
 
         public void Set(T m_Object)
         {
-            var name = m_Object.assetsFile.fileName;
-            if (string.Equals(assetsFile.fileName, name, StringComparison.OrdinalIgnoreCase))
+            var target = m_Object.assetsFile;
+            if (ReferenceEquals(assetsFile, target))
             {
                 m_FileID = 0;
             }
             else
             {
-                m_FileID = assetsFile.m_Externals.FindIndex(x => string.Equals(x.fileName, name, StringComparison.OrdinalIgnoreCase));
-                if (m_FileID == -1)
+                var index = assetsFile.m_Externals.FindIndex(x => assetsFile.assetsManager.ResolveExternal(assetsFile, x) == target);
+                if (index == -1)
                 {
                     assetsFile.m_Externals.Add(new FileIdentifier
                     {
-                        fileName = m_Object.assetsFile.fileName
+                        fileName = target.fileName, pathName = target.fullName
                     });
                     m_FileID = assetsFile.m_Externals.Count;
                 }
                 else
                 {
-                    m_FileID += 1;
+                    m_FileID = index + 1;
                 }
-            }
-
-            var assetsManager = assetsFile.assetsManager;
-            var assetsFileList = assetsManager.assetsFileList;
-            var assetsFileIndexCache = assetsManager.assetsFileIndexCache;
-
-            if (!assetsFileIndexCache.TryGetValue(name, out index))
-            {
-                index = assetsFileList.FindIndex(x => x.fileName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                assetsFileIndexCache.Add(name, index);
             }
 
             m_PathID = m_Object.m_PathID;

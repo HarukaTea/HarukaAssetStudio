@@ -15,7 +15,7 @@ namespace HarukaStudio.CLI
             !Console.IsOutputRedirected &&
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR"));
 
-        public static void Init(string[] args)
+        public static int Init(string[] args)
         {
             var rootCommand = RegisterOptions();
             var parseResult = CommandLineParser.Parse(rootCommand, args, new ParserConfiguration());
@@ -26,13 +26,14 @@ namespace HarukaStudio.CLI
                 WriteHelpTitle();
             }
 
-            parseResult.Invoke(new InvocationConfiguration());
+            int exitCode = parseResult.Invoke(new InvocationConfiguration());
 
             if (interactiveHelp)
             {
                 Console.WriteLine("Example:");
                 Console.WriteLine("""  .\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --types Texture2D Sprite""");
             }
+            return exitCode;
         }
 
         private static void WriteHelpTitle()
@@ -143,6 +144,7 @@ namespace HarukaStudio.CLI
             {
                 Description = "Specify unity class type(s)",
                 AllowMultipleArgumentsPerToken = true,
+                Arity = ArgumentArity.OneOrMore,
                 HelpName = "Texture2D|Shader:Parse|Sprite:Both|etc.."
             };
             NameFilter = new Option<Regex[]>("--names")
@@ -211,7 +213,14 @@ namespace HarukaStudio.CLI
             };
 
             LoggerFlags.Validators.Add(FilterValidator);
-            TypeFilter.Validators.Add(FilterValidator);
+            TypeFilter.Validators.Add(result =>
+            {
+                foreach (var token in result.Tokens)
+                {
+                    try { ParseTypeFilter(token.Value); }
+                    catch (FormatException ex) { result.AddError(ex.Message); }
+                }
+            });
             NameFilter.Validators.Add(FilterValidator);
             ContainerFilter.Validators.Add(FilterValidator);
             AIFile.Validators.Add(LegalPathValidator);
@@ -251,6 +260,17 @@ namespace HarukaStudio.CLI
             MapType.DefaultValueFactory = _ => ExportListType.XML;
         }
         
+        internal static (ClassIDType Type, TypeFlag Flags) ParseTypeFilter(string value)
+        {
+            var parts = value.Split(':');
+            var flags = TypeFlag.Both;
+            if (parts.Length > 2 || parts[0].Contains(',') ||
+                !Enum.TryParse<ClassIDType>(parts[0], true, out var type) || !Enum.IsDefined(type) ||
+                (parts.Length == 2 && (!Enum.TryParse(parts[1], true, out flags) || !Enum.IsDefined(flags))))
+                throw new FormatException($"Invalid --types value '{value}'. Expected a Unity class name with an optional Parse, Export, Both or None flag.");
+            return (type, flags);
+        }
+
         public byte ParseKey(string value)
         {
             if (value.StartsWith("0x"))
@@ -314,8 +334,10 @@ namespace HarukaStudio.CLI
             var values = result.Tokens.Select(x => x.Value).ToArray();
             if (values.Length == 1 && File.Exists(values[0]))
             {
+                int lineNumber = 0;
                 foreach (var line in File.ReadLines(values[0]))
                 {
+                    lineNumber++;
                     if (string.IsNullOrWhiteSpace(line))
                     {
                         continue;
@@ -325,8 +347,10 @@ namespace HarukaStudio.CLI
                     {
                         items.Add(new Regex(line, RegexOptions.IgnoreCase));
                     }
-                    catch (ArgumentException)
+                    catch (ArgumentException ex)
                     {
+                        result.AddError($"{values[0]}({lineNumber}): {ex.Message}");
+                        return [];
                     }
                 }
             }

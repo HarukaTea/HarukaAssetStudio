@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace HarukaStudio
@@ -14,7 +14,7 @@ namespace HarukaStudio
     }
     public sealed class MiHoYoBinData : Object
     {
-        private static Regex ASCII = new Regex("[^\u0020-\u007E]", RegexOptions.Compiled);
+        private static readonly Regex ASCII = new Regex("[^\u0020-\u007E]", RegexOptions.Compiled);
 
         public static bool Exportable;
         public static bool Encrypted;
@@ -38,53 +38,46 @@ namespace HarukaStudio
             RawData = reader.ReadBytes(length);
         }
 
-        public string AsString => Type switch
+        private static readonly JsonSerializerOptions JsonFormat = new()
         {
-            MiHoYoBinDataType.JSON => JToken.Parse(DataStr).ToString(Formatting.Indented),
-            MiHoYoBinDataType.Bytes => ASCII.Replace(DataStr, string.Empty),
-            _ => "",
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
-        public new object Dump() => Type switch
+
+        public string AsString => Dump() switch
         {
-            MiHoYoBinDataType.JSON => AsString,
-            MiHoYoBinDataType.Bytes => Data,
-            _ => null,
+            string json => json,
+            byte[] bytes => ASCII.Replace(Encoding.UTF8.GetString(bytes), string.Empty),
+            _ => string.Empty
         };
-        private string DataStr => Encoding.UTF8.GetString(Data);
+
+        public new object Dump()
+        {
+            var bytes = ResolveData(out var json);
+            return json.ValueKind == JsonValueKind.Undefined ? bytes : JsonSerializer.Serialize(json, JsonFormat);
+        }
 
         public MiHoYoBinDataType Type
         {
             get
             {
-                try
-                {
-                    var asToken = JToken.Parse(DataStr);
-                    if (asToken.Type == JTokenType.Object || asToken.Type == JTokenType.Array)
-                        return MiHoYoBinDataType.JSON;
-                }
-                catch (Exception)
-                {
-                    return MiHoYoBinDataType.Bytes;
-                }
-                return MiHoYoBinDataType.None;
+                ResolveData(out var json);
+                return json.ValueKind == JsonValueKind.Undefined ? MiHoYoBinDataType.Bytes : MiHoYoBinDataType.JSON;
             }
         }
 
-        private byte[] Data
+        private byte[] ResolveData(out JsonElement json)
         {
-            get
-            {
-                if (Encrypted)
-                {
-                    byte[] bytes = new byte[RawData.Length];
-                    for (int i = 0; i < RawData.Length; i++)
-                    {
-                        bytes[i] = (byte)(RawData[i] ^ Key);
-                    }
-                    return bytes;
-                }
-                else return RawData;
-            }
+            byte key = Encrypted ? Key : (byte)0;
+            if (BinDataInspector.TryReadJson(RawData, out json) || key == 0 ||
+                BinDataInspector.Inspect(RawData, 0).Recognized)
+                return RawData;
+
+            var decoded = new byte[RawData.Length];
+            for (int i = 0; i < decoded.Length; i++)
+                decoded[i] = (byte)(RawData[i] ^ key);
+            BinDataInspector.TryReadJson(decoded, out json);
+            return decoded;
         }
     }
 }

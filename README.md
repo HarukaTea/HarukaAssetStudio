@@ -26,7 +26,7 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 ### 查看原神 BinData 与简中原文
 
-直接打开 `.blk`，或从资源映射选择「加载到工作台」，再在资源列表中选中 `MiHoYoBinData`。预览会显示识别依据、采用的原始或 XOR 字节，以及可核实的字段。「十六进制与 ASCII」可以切换查看两种字节。未识别的条目默认展开字节视图。二进制导出继续使用导出选项中的 XOR 设置。
+直接打开 `.blk`，或从资源映射选择「加载到工作台」，再在资源列表中选中 `MiHoYoBinData`。预览会显示识别依据、采用的原始或 XOR 字节，以及可核实的字段。「十六进制与 ASCII」可以切换查看两种字节。未识别的条目默认展开字节视图。转换导出优先保留已识别的明文，支持 JSON 对象、数组和标量。未识别的二进制负载仍按导出选项中的 XOR 设置写出。
 
 在国服 7.2.0 的 `blocks/00/25539185.blk` 中选择 `9930d6e8`，在角色记录中输入 `10000015` 或「凯亚」，即可查看两个文本哈希、字段偏移、简中译文和图标名。能力配置预览列出已验证的特效引用。游戏 TextMap 分片预览列出计数、已解析的文本哈希和可核对的记录边界。
 
@@ -88,33 +88,6 @@ dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain 
 
 1. 技能组表 `111ad972`（Path ID 552）的主动槽为 `[11471,11472,0,0]`，爆发为 `11475`。在技能表 `1cb9bcab`（553）对这些 ID 读取 `nameTextMapHash` 和 `descTextMapHash`。固有天赋沿组内引用去等级表 `c768ed2e`（1606）查。
 2. 以战技 `11472` 为例，名称哈希 `3429938205 % 512 = 29`，描述哈希 `2705002896 % 512 = 400`。在本版简中 Medium 卷 `blocks/01/36619619.blk`，这两个分片的索引短名分别是 `32454409`（Path ID 215）、`ba68a85b`（339）。手动导出分片时关闭「处理已加密的 MiHoYoBinData」，保留原始负载。分片号只能定位文件，具体记录还要核对自己的哈希和下一条记录边界。
-3. 在仓库根目录运行下面的命令，可以一次导出三个主动技能和四个固有天赋的完整说明。脚本调用已发布的 HarukaStudio CLI 从本机包读取 14 个分片，按已核验的字节范围恢复 UTF-8。其他位置的 CLI 可用 `--cli` 指定。
-
-```powershell
-python scripts/extract_danica_7_2_52.py "D:/MiliastraUGCBeta/Genshin Impact Game Beta" --output "artifacts/beta-danika/result"
-```
-
-打开 `Danica_技能原文.txt` 阅读，或用 `Danica_TextMapCHS.json` 查看带标签的原始字符串及十进制哈希。本例固定于已验证构建和角色。其他角色需要从各自的技能组重新取哈希、确认文本分片和行边界。
-
-#### 单文件提取 Anastasya 的技能（国服测试 7.2.52）
-
-将 [extract_anastasya_7_2_52.py](scripts/extract_anastasya_7_2_52.py) 单独发给使用者即可。脚本使用 Python 标准库，调用完整发行目录中的 CLI，从本机四张配置表读取角色 ID、技能组、技能和天赋引用、文本哈希，再从简中 Medium 分片恢复三个主动技能与四个固有天赋的名称和说明。源码中的中文注释说明了 `14901` 等数值、字段偏移和混淆常数的来源。
-
-```powershell
-python scripts/extract_anastasya_7_2_52.py "D:/MiliastraUGCBeta/Genshin Impact Game Beta" --cli "dist/skill-chain/net11.0-windows/HarukaStudio.CLI.exe" --output "artifacts/anastasya-tutorial/result"
-```
-
-输出包括可读的 `Anastasya_技能原文.txt`、按哈希查询的 `Anastasya_TextMapCHS.json`，以及包含角色、引用、字段偏移和文本来源的 `Anastasya_解析结果.json`。运行时无需网络、参考词典或额外参数 JSON。规则限定于已验证的 `7.2.52.49468064` 文件内容，SHA-256 不匹配时拒绝输出。文本参数曾用 Nanoka 同版公开原文校准，尚未实现任意未知文本的通用解码。此脚本保留供复现早期验证；日常使用可直接在新版桌面工作台查看技能。
-
-#### 从本机分片恢复指定的简中技能文本
-
-国服 7.2.0 的 Medium 卷可做一次小范围复现。在工作台关闭「处理已加密的 MiHoYoBinData」，从 `blocks/01/36619619.blk` 和 `blocks/02/30482679.blk` 将简中和繁中的 512 个原始分片分别导出到两个目录。准备同版本、保留键顺序的 `TextMap_MediumCHT.json` 作繁中参照。使用 Python 3.10 或更高版本执行以下命令，路径换为实际位置。
-
-```powershell
-python scripts/recover_textmap_chs.py --chs D:/raw/CHS --cht D:/raw/CHT --reference D:/reference/TextMap_MediumCHT.json --hash 1929962560 2068254014 163571110 3421660542 --output Local_TextMapCHS.json --evidence Local_TextMap_evidence.json
-```
-
-`Local_TextMapCHS.json` 可直接导入工作台。其中包括霜袭说明、1 级伤害模板，以及 5 级的伤害与冷却模板。证据文件记录源分片及字节偏移。使用这份局部词典时，按角色 ID `10000015`、技能 ID `10074` 查找。六字节短名「霜袭」尚未从其名称记录独立恢复。换版本时应使用对应构建的数据和参照。
 
 批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
 

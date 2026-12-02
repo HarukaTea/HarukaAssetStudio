@@ -172,8 +172,7 @@ namespace HarukaStudio
         public static float HalfToSingle(Half half)
         {
             uint result = mantissaTable[offsetTable[half.value >> 10] + (half.value & 0x3ff)] + exponentTable[half.value >> 10];
-            byte[] uintBytes = BitConverter.GetBytes(result);
-            return BitConverter.ToSingle(uintBytes, 0);
+            return BitConverter.UInt32BitsToSingle(result);
         }
         public static Half SingleToHalf(float single)
         {

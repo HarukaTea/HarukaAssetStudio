@@ -8,6 +8,7 @@ internal sealed partial class Workspace
 {
     private const string ChineseLanguage = "CHS";
     private BinDataTextMap textMap;
+    private int textMapRevision;
     private static readonly JsonSerializerOptions PrettyJson = new()
     {
         WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -20,31 +21,42 @@ internal sealed partial class Workspace
         await RunOperation(() => LoadTextMap(paths));
     }
 
-    private async Task LoadBundledTextMap()
+    private async Task LoadTextMap(string[] paths = null, bool startup = false)
     {
-        var directory = Path.Combine(AppContext.BaseDirectory, "TextMap", "CHS");
-        if (Directory.Exists(directory))
-        {
-            var paths = Directory.GetFiles(directory, "*.json");
-            if (paths.Length > 0) await LoadTextMap(paths);
-        }
-    }
-
-    private async Task LoadTextMap(string[] paths)
-    {
-        SetStatus("正在读取简体中文 TextMap…");
+        // A manual import or reset can finish while the bundled volumes are still being read.
+        var revision = textMapRevision;
+        var previousStatus = status;
+        if (!startup) SetStatus("正在读取简体中文 TextMap…");
         try
         {
-            textMap = await Task.Run(() => BinDataTextMap.Load(paths, ChineseLanguage));
+            var loaded = await Task.Run(() =>
+            {
+                if (paths == null)
+                {
+                    var directory = Path.Combine(AppContext.BaseDirectory, "TextMap", "CHS");
+                    paths = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.json") : [];
+                }
+                return paths.Length > 0 ? BinDataTextMap.Load(paths, ChineseLanguage) : null;
+            });
+            if (disposed || revision != textMapRevision) return;
+            if (loaded == null)
+            {
+                if (!startup) SetStatus("就绪");
+                return;
+            }
+            textMap = loaded;
+            if (!startup) textMapRevision++;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidDataException)
         {
+            if (disposed || revision != textMapRevision) return;
             Logger.Warning("Could not import Chinese TextMap: " + ex.Message);
-            SetStatus("简中 TextMap 导入失败。请选择以十进制文本哈希为键、译文为值的 JSON 字典，同一哈希的原文须一致。");
+            if (!startup || !busy) SetStatus("简中 TextMap 导入失败。请选择以十进制文本哈希为键、译文为值的 JSON 字典，同一哈希的原文须一致。");
             return;
         }
-        if (currentAsset?.Asset is MiHoYoBinData) RefreshPreview();
-        SetStatus($"已加载 {paths.Length} 份简中 TextMap，共 {textMap.Count:N0} 条。");
+        if (preview.Mode == "bindata") RefreshPreview();
+        if (!startup || (!busy && status == previousStatus))
+            SetStatus($"已加载 {paths.Length} 份简中 TextMap，共 {textMap.Count:N0} 条。");
     }
 
     private PreviewContent BinDataPreview(MiHoYoBinData bin)
@@ -66,7 +78,12 @@ internal sealed partial class Workspace
         string Lookup(uint hash) => textMap != null && textMap.TryGet(ChineseLanguage, hash, out var text) ? text : null;
         if (result.IsJson)
         {
-            title = result.Json.ValueKind == JsonValueKind.Object ? "JSON 对象" : "JSON 数组";
+            title = result.Json.ValueKind switch
+            {
+                JsonValueKind.Object => "JSON 对象",
+                JsonValueKind.Array => "JSON 数组",
+                _ => "JSON 标量"
+            };
             evidence = "整个负载通过 UTF-8 和 JSON 结构校验。";
             json = result.Json.GetRawText();
             if (json.Length <= 8192) json = JsonSerializer.Serialize(result.Json, PrettyJson);
@@ -187,7 +204,7 @@ internal sealed partial class Workspace
                 promoteId = f.AvatarPromoteId,
                 canPreviewSkills = f.SkillDepotId != 0 || f.CandSkillDepotIds.Count > 0
             }),
-            json, links, columns, rows, mapSource = textMap?.Source
+            json, links, columns, rows, virtualizeRows = result.Materials != null, mapSource = textMap?.Source
         };
         return new("bindata", JsonSerializer.SerializeToUtf8Bytes(summary), "application/json; charset=utf-8");
     }

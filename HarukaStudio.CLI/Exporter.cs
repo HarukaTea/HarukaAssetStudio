@@ -3,6 +3,7 @@ using Newtonsoft.Json.Converters;
 using System.Buffers.Binary;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -36,7 +37,7 @@ namespace HarukaStudio.CLI
             {
                 if (!TryExportFile(exportPath, item, ".tex", out var exportFullPath))
                     return false;
-                File.WriteAllBytes(exportFullPath, m_Texture2D.image_data.GetData());
+                m_Texture2D.image_data.WriteData(exportFullPath, overwrite: false);
                 return true;
             }
         }
@@ -44,14 +45,14 @@ namespace HarukaStudio.CLI
         public static bool ExportAudioClip(AssetItem item, string exportPath)
         {
             var m_AudioClip = (AudioClip)item.Asset;
-            var m_AudioData = m_AudioClip.m_AudioData.GetData();
-            if (m_AudioData == null || m_AudioData.Length == 0)
+            if (m_AudioClip.m_Size == 0)
                 return false;
             var converter = new AudioClipConverter(m_AudioClip);
-            if (Properties.Settings.Default.convertAudio && converter.IsSupport)
+            bool convertToWav = Properties.Settings.Default.convertAudio && converter.IsSupport;
+            if (!TryExportFile(exportPath, item, convertToWav ? ".wav" : converter.GetExtensionName(), out var exportFullPath))
+                return false;
+            if (convertToWav)
             {
-                if (!TryExportFile(exportPath, item, ".wav", out var exportFullPath))
-                    return false;
                 var buffer = converter.ConvertToWav();
                 if (buffer == null)
                     return false;
@@ -59,9 +60,7 @@ namespace HarukaStudio.CLI
             }
             else
             {
-                if (!TryExportFile(exportPath, item, converter.GetExtensionName(), out var exportFullPath))
-                    return false;
-                File.WriteAllBytes(exportFullPath, m_AudioData);
+                m_AudioClip.m_AudioData.WriteData(exportFullPath, overwrite: false);
             }
             return true;
         }
@@ -206,43 +205,22 @@ namespace HarukaStudio.CLI
 
         public static bool ExportMiHoYoBinData(AssetItem item, string exportPath)
         {
-            string exportFullPath;
-            if (item.Asset is MiHoYoBinData m_MiHoYoBinData)
+            if (item.Asset is not MiHoYoBinData bin) return false;
+            switch (bin.Dump())
             {
-                switch (m_MiHoYoBinData.Type)
-                {
-                    case MiHoYoBinDataType.JSON:
-
-                        if (!TryExportFile(exportPath, item, ".json", out exportFullPath))
-                            return false;
-                        var json = m_MiHoYoBinData.Dump() as string;
-                        if (json.Length != 0)
-                        {
-                            File.WriteAllText(exportFullPath, json);
-                            return true;
-                        }
-                        break;
-                    case MiHoYoBinDataType.Bytes:
-                        var extension = ".bin";
-                        if (Properties.Settings.Default.restoreExtensionName)
-                        {
-                            if (!string.IsNullOrEmpty(item.Container))
-                            {
-                                extension = Path.GetExtension(item.Container);
-                            }
-                        }
-                        if (!TryExportFile(exportPath, item, extension, out exportFullPath))
-                            return false;
-                        var bytes = m_MiHoYoBinData.Dump() as byte[];
-                        if (!bytes.IsNullOrEmpty())
-                        {
-                            File.WriteAllBytes(exportFullPath, bytes);
-                            return true;
-                        }
-                        break;
-                }
+                case string json:
+                    if (!TryExportFile(exportPath, item, ".json", out var jsonPath)) return false;
+                    File.WriteAllText(jsonPath, json);
+                    return true;
+                case byte[] bytes when bytes.Length > 0:
+                    var extension = Properties.Settings.Default.restoreExtensionName && !string.IsNullOrEmpty(item.Container)
+                        ? Path.GetExtension(item.Container) : ".bin";
+                    if (!TryExportFile(exportPath, item, extension, out var binaryPath)) return false;
+                    File.WriteAllBytes(binaryPath, bytes);
+                    return true;
+                default:
+                    return false;
             }
-            return false;
         }
 
         public static bool ExportFont(AssetItem item, string exportPath)
@@ -284,7 +262,7 @@ namespace HarukaStudio.CLI
             }
             for (int v = 0; v < m_Mesh.m_VertexCount; v++)
             {
-                sb.AppendFormat("v {0} {1} {2}\r\n", -m_Mesh.m_Vertices[v * c], m_Mesh.m_Vertices[v * c + 1], m_Mesh.m_Vertices[v * c + 2]);
+                sb.AppendFormat(CultureInfo.InvariantCulture, "v {0} {1} {2}\r\n", -m_Mesh.m_Vertices[v * c], m_Mesh.m_Vertices[v * c + 1], m_Mesh.m_Vertices[v * c + 2]);
             }
             #endregion
 
@@ -302,7 +280,7 @@ namespace HarukaStudio.CLI
                 }
                 for (int v = 0; v < m_Mesh.m_VertexCount; v++)
                 {
-                    sb.AppendFormat("vt {0} {1}\r\n", m_Mesh.m_UV0[v * c], m_Mesh.m_UV0[v * c + 1]);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "vt {0} {1}\r\n", m_Mesh.m_UV0[v * c], m_Mesh.m_UV0[v * c + 1]);
                 }
             }
             #endregion
@@ -320,12 +298,19 @@ namespace HarukaStudio.CLI
                 }
                 for (int v = 0; v < m_Mesh.m_VertexCount; v++)
                 {
-                    sb.AppendFormat("vn {0} {1} {2}\r\n", -m_Mesh.m_Normals[v * c], m_Mesh.m_Normals[v * c + 1], m_Mesh.m_Normals[v * c + 2]);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "vn {0} {1} {2}\r\n", -m_Mesh.m_Normals[v * c], m_Mesh.m_Normals[v * c + 1], m_Mesh.m_Normals[v * c + 2]);
                 }
             }
             #endregion
 
             #region Face
+            string faceFormat = (m_Mesh.m_UV0?.Length > 0, m_Mesh.m_Normals?.Length > 0) switch
+            {
+                (true, true) => "f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}\r\n",
+                (true, false) => "f {0}/{0} {1}/{1} {2}/{2}\r\n",
+                (false, true) => "f {0}//{0} {1}//{1} {2}//{2}\r\n",
+                _ => "f {0} {1} {2}\r\n"
+            };
             int sum = 0;
             for (var i = 0; i < m_Mesh.m_SubMeshes.Count; i++)
             {
@@ -334,14 +319,15 @@ namespace HarukaStudio.CLI
                 var end = sum + indexCount / 3;
                 for (int f = sum; f < end; f++)
                 {
-                    sb.AppendFormat("f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}\r\n", m_Mesh.m_Indices[f * 3 + 2] + 1, m_Mesh.m_Indices[f * 3 + 1] + 1, m_Mesh.m_Indices[f * 3] + 1);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, faceFormat, m_Mesh.m_Indices[f * 3 + 2] + 1, m_Mesh.m_Indices[f * 3 + 1] + 1, m_Mesh.m_Indices[f * 3] + 1);
                 }
                 sum = end;
             }
             #endregion
 
             sb.Replace("NaN", "0");
-            File.WriteAllText(exportFullPath, sb.ToString());
+            using var writer = File.CreateText(exportFullPath);
+            writer.Write(sb);
             return true;
         }
 
@@ -352,7 +338,7 @@ namespace HarukaStudio.CLI
             {
                 if (!TryExportFile(exportPath, item, Path.GetExtension(m_VideoClip.m_OriginalPath), out var exportFullPath))
                     return false;
-                m_VideoClip.m_VideoData.WriteData(exportFullPath);
+                m_VideoClip.m_VideoData.WriteData(exportFullPath, overwrite: false);
                 return true;
             }
             return false;
@@ -391,7 +377,7 @@ namespace HarukaStudio.CLI
         {
             if (!TryExportFile(exportPath, item, ".dat", out var exportFullPath))
                 return false;
-            File.WriteAllBytes(exportFullPath, item.Asset.GetRawData());
+            item.Asset.WriteRawData(exportFullPath);
             return true;
         }
 

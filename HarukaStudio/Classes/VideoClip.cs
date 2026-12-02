@@ -23,6 +23,13 @@ namespace HarukaStudio
         public string m_OriginalPath;
         public StreamedResource m_ExternalResources;
 
+        public override string GetHash(bool overrides = false)
+        {
+            var metadata = base.GetHash(overrides);
+            return string.IsNullOrEmpty(m_ExternalResources.m_Source) || m_ExternalResources.m_Size == 0
+                ? $"video:{metadata}" : $"video:{metadata}:{m_VideoData.ComputeHash():x}";
+        }
+
         public VideoClip(ObjectReader reader) : base(reader)
         {
             m_OriginalPath = reader.ReadAlignedString();

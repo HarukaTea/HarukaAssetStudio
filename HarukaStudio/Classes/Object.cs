@@ -1,7 +1,4 @@
-using K4os.Hash.xxHash;
 using Newtonsoft.Json;
-using System;
-using System.Buffers;
 using System.Collections.Specialized;
 
 namespace HarukaStudio
@@ -53,7 +50,7 @@ namespace HarukaStudio
             }
         }
 
-        public string GetHash(bool overrides = false)
+        public virtual string GetHash(bool overrides = false)
         {
             if (type == ClassIDType.Texture2D && overrides)
             {
@@ -77,30 +74,8 @@ namespace HarukaStudio
             long pos = reader.Position;
             reader.Reset();
 
-            var hasher = new XXH64();
-            int remaining = (int)byteSize;
-            // 64KB chunks keep peak temporary memory flat regardless of object size.
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(0x10000);
-            try
-            {
-                while (remaining > 0)
-                {
-                    int toRead = Math.Min(remaining, buffer.Length);
-                    int read = reader.Read(buffer, 0, toRead);
-                    if (read <= 0)
-                    {
-                        break;
-                    }
-                    hasher.Update(buffer, 0, read);
-                    remaining -= read;
-                }
-                return hasher.Digest();
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-                reader.Position = pos;
-            }
+            try { return reader.BaseStream.ComputeHash(byteSize); }
+            finally { reader.Position = pos; }
         }
 
         public string Dump()
@@ -143,10 +118,15 @@ namespace HarukaStudio
         {
             Logger.Verbose($"Dumping raw data for object {m_PathID} in {assetsFile.fileName}...");
             long pos = reader.Position;
-            reader.Reset();
-            byte[] data = reader.ReadBytes((int)byteSize);
-            reader.Position = pos;
-            return data;
+            try { return new ResourceReader(reader, reader.byteStart, byteSize).GetData(); }
+            finally { reader.Position = pos; }
+        }
+
+        public void WriteRawData(string path)
+        {
+            long pos = reader.Position;
+            try { new ResourceReader(reader, reader.byteStart, byteSize).WriteData(path, overwrite: false); }
+            finally { reader.Position = pos; }
         }
     }
 }

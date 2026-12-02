@@ -21,6 +21,7 @@ namespace HarukaStudio
             public uint Id { get; set; }
             public uint Offset { get; set; }
         }
+        [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)]
         public Dictionary<int, BlockInfo> Assets { get; set; }
         public List<uint> SortList { get; set; }
 

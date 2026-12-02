@@ -12,9 +12,8 @@ namespace HarukaStudio.Desktop;
 internal sealed partial class Workspace
 {
     private static readonly (string Name, int Width)[] MapColumns =
-        [("名称", 160), ("容器路径", 165), ("源文件", 120), ("路径 ID", 135), ("类型", 148), ("SHA-256 哈希", 240)];
+        [("名称", 160), ("容器路径", 165), ("源文件", 120), ("路径 ID", 135), ("类型", 148), ("资源哈希", 240)];
     private static readonly int[] SearchColumns = [0, 1, 2, 3, 5];
-    private static readonly AssetEntryComparer MapIdentity = new();
 
     private sealed record MapDocument(string Path, List<AssetEntry> Entries, ClassIDType[] Types);
     private sealed record MapQuery(string Text, string[] Fields, bool Regex, HashSet<ClassIDType> Types)
@@ -23,22 +22,107 @@ internal sealed partial class Workspace
     }
 
     private sealed record MapComparison(List<AssetEntry> MainOnly, List<AssetEntry> OtherOnly,
-        List<AssetEntry> Changed, Dictionary<AssetEntry, AssetEntry> OtherVersions)
+        List<AssetEntry> Changed, Dictionary<AssetEntry, AssetEntry> OtherVersions, int Unverified)
     {
         public static MapComparison Create(List<AssetEntry> main, List<AssetEntry> other)
         {
-            var otherByIdentity = other.ToLookup(entry => entry, MapIdentity);
-            var changed = new List<AssetEntry>();
-            var otherVersions = new Dictionary<AssetEntry, AssetEntry>(ReferenceEqualityComparer.Instance);
-            foreach (var entry in main)
+            static bool SizeOnly(string hash) => hash?.StartsWith("size:", StringComparison.Ordinal) == true;
+            static bool LegacyAudio(AssetEntry entry) => entry.Type == ClassIDType.AudioClip &&
+                entry.Hash?.StartsWith("audio:", StringComparison.Ordinal) != true;
+            static bool LegacyVideo(AssetEntry entry) => entry.Type == ClassIDType.VideoClip &&
+                entry.Hash?.StartsWith("video:", StringComparison.Ordinal) != true;
+            static bool HasMember(AssetEntry entry) => !string.IsNullOrEmpty(entry.ArchiveEntry);
+            static bool NoMember(AssetEntry entry) => !HasMember(entry);
+
+            var memberIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int MemberId(AssetEntry entry)
             {
-                var match = otherByIdentity[entry].FirstOrDefault(otherEntry => otherEntry.Hash != entry.Hash);
-                if (match == null) continue;
-                changed.Add(entry);
-                otherVersions.Add(entry, match);
+                if (!memberIds.TryGetValue(entry.ArchiveEntry, out int id))
+                {
+                    id = memberIds.Count + 1;
+                    memberIds.Add(entry.ArchiveEntry, id);
+                }
+                return id;
             }
 
-            return new(main.Except(other, MapIdentity).ToList(), other.Except(main, MapIdentity).ToList(), changed, otherVersions);
+            var heads = new Dictionary<(string Name, string Container, long PathID, int Member, string Hash), int>(other.Count);
+            var next = new int[other.Count];
+            var used = new bool[other.Count];
+            var paired = new int[main.Count];
+            Array.Fill(paired, -1);
+            int pairCount = 0;
+            void Pair(bool byHash, bool byMember = false, Predicate<AssetEntry> mainFilter = null, Predicate<AssetEntry> otherFilter = null)
+            {
+                if (pairCount == main.Count || pairCount == other.Count) return;
+                (string, string, long, int, string) Key(AssetEntry entry) =>
+                    (entry.Name, entry.Container, entry.PathID, byMember ? MemberId(entry) : 0, byHash ? entry.Hash : null);
+                heads.Clear();
+                // Prepend in reverse so ties always consume the earliest unused entry.
+                for (int i = other.Count - 1; i >= 0; i--)
+                {
+                    if (used[i] || otherFilter?.Invoke(other[i]) == false) continue;
+                    var key = Key(other[i]);
+                    next[i] = heads.GetValueOrDefault(key, -1);
+                    heads[key] = i;
+                }
+                for (int i = 0; i < main.Count; i++)
+                {
+                    if (paired[i] >= 0 || mainFilter?.Invoke(main[i]) == false) continue;
+                    var key = Key(main[i]);
+                    if (!heads.TryGetValue(key, out int match) || match < 0) continue;
+                    paired[i] = match;
+                    heads[key] = next[match];
+                    used[match] = true;
+                    pairCount++;
+                }
+            }
+
+            if (main.Exists(HasMember) && other.Exists(HasMember))
+            {
+                Pair(byHash: true, byMember: true, HasMember, HasMember);
+                Pair(byHash: false, byMember: true, HasMember, HasMember);
+                // Fall back only when at least one of the two entries lacks a member path.
+                bool mainMissing = main.Exists(NoMember), otherMissing = other.Exists(NoMember);
+                foreach (bool byHash in new[] { true, false })
+                {
+                    if (otherMissing) Pair(byHash, mainFilter: HasMember, otherFilter: NoMember);
+                    if (mainMissing) Pair(byHash, mainFilter: NoMember);
+                }
+            }
+            else
+            {
+                Pair(byHash: true);
+                Pair(byHash: false);
+            }
+
+            int unverified = 0;
+            var mainOnly = new List<AssetEntry>();
+            var changed = new List<AssetEntry>();
+            var otherVersions = new Dictionary<AssetEntry, AssetEntry>(ReferenceEqualityComparer.Instance);
+            for (int i = 0; i < main.Count; i++)
+            {
+                var entry = main[i];
+                var match = paired[i];
+                if (match < 0) { mainOnly.Add(entry); continue; }
+                var peer = other[match];
+                var otherHash = peer.Hash;
+                if (string.IsNullOrEmpty(entry.Hash) || string.IsNullOrEmpty(otherHash) || SizeOnly(entry.Hash) != SizeOnly(otherHash) ||
+                    LegacyAudio(entry) != LegacyAudio(peer) || LegacyVideo(entry) || LegacyVideo(peer))
+                {
+                    unverified++;
+                    continue;
+                }
+                if (entry.Hash == otherHash)
+                {
+                    if (SizeOnly(entry.Hash) || LegacyAudio(entry)) unverified++;
+                }
+                else
+                {
+                    changed.Add(entry);
+                    otherVersions[entry] = peer;
+                }
+            }
+            return new(mainOnly, other.Where((_, i) => !used[i]).ToList(), changed, otherVersions, unverified);
         }
     }
 
@@ -101,7 +185,8 @@ internal sealed partial class Workspace
         Send(new
         {
             type = "mapControls", main = Document(mainMap), other = Document(otherMap), busy, updating = mapRefresh != null,
-            compare = compareMode, results = visibleMap.Count, notice = mapNotice, noticeError = mapNoticeError, queryError = mapQueryError,
+            compare = compareMode, results = visibleMap.Count, notice = mapNotice.Length == 0 && mapComparison?.Unverified > 0
+                ? $"有 {mapComparison.Unverified:N0} 对条目缺少可比较的内容哈希。请用当前版本重建旧映射后再比较。" : mapNotice, noticeError = mapNoticeError, queryError = mapQueryError,
             counts = new[] { mainMap?.Entries.Count ?? 0, mapComparison?.MainOnly.Count ?? 0, mapComparison?.OtherOnly.Count ?? 0,
                 mapComparison?.Changed.Count ?? 0 },
             types = (mainMap?.Types ?? []).Concat(otherMap?.Types ?? []).Concat(mapQuery.Types).Distinct()
@@ -175,20 +260,51 @@ internal sealed partial class Workspace
         PublishMap();
     }
 
+    private sealed class MapMatcher(string text, bool regex)
+    {
+        private readonly Regex expression = regex
+            ? new Regex(text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout)
+            : null;
+        private readonly bool canMatchId = regex || (text.Length <= 20 &&
+            text.AsSpan(text.StartsWith('-') ? 1 : 0).IndexOfAnyExceptInRange('0', '9') < 0);
+
+        public bool Matches(AssetEntry entry, int column)
+        {
+            if (column == 3) return canMatchId && MatchesId(entry.PathID);
+            var input = MapText(entry, column);
+            return expression?.IsMatch(input) ?? input.Contains(text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool MatchesId(long pathId)
+        {
+            Span<char> id = stackalloc char[20]; // long.MinValue with its sign
+            pathId.TryFormat(id, out int length, provider: CultureInfo.InvariantCulture);
+            return expression?.IsMatch(id[..length]) ?? id[..length].Contains(text, StringComparison.Ordinal);
+        }
+    }
+
     private static IReadOnlyList<AssetEntry> FilterMap(IReadOnlyList<AssetEntry> entries, MapQuery query, int sort,
         bool reverse, CancellationToken cancellation)
     {
-        Func<string, bool> Matcher(string value)
-        {
-            if (!query.Regex) return input => input.Contains(value, StringComparison.OrdinalIgnoreCase);
-            var expression = new Regex(value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeout);
-            return expression.IsMatch;
-        }
-
-        var global = query.Text.Length == 0 ? null : Matcher(query.Text);
+        var global = query.Text.Length == 0 ? null : new MapMatcher(query.Text, query.Regex);
         var fields = query.Fields.Select((value, index) => (value, column: SearchColumns[index]))
             .Where(field => field.value.Length != 0)
-            .Select(field => (matches: Matcher(field.value), field.column)).ToArray();
+            .Select(field => (matcher: new MapMatcher(field.value, query.Regex), field.column)).ToArray();
+
+        bool MatchesGlobal(AssetEntry entry)
+        {
+            foreach (var column in SearchColumns)
+                if (global.Matches(entry, column)) return true;
+            return false;
+        }
+
+        bool MatchesFields(AssetEntry entry)
+        {
+            foreach (var field in fields)
+                if (!field.matcher.Matches(entry, field.column)) return false;
+            return true;
+        }
+
         if (global != null || fields.Length > 0 || query.Types.Count > 0)
         {
             var filtered = new List<AssetEntry>();
@@ -200,8 +316,8 @@ internal sealed partial class Workspace
                     throw new RegexMatchTimeoutException();
                 var entry = entries[i];
                 if (query.Types.Count > 0 && !query.Types.Contains(entry.Type)) continue;
-                if (global != null && !SearchColumns.Any(column => global(MapText(entry, column)))) continue;
-                if (fields.All(field => field.matches(MapText(entry, field.column)))) filtered.Add(entry);
+                if (global != null && !MatchesGlobal(entry)) continue;
+                if (MatchesFields(entry)) filtered.Add(entry);
             }
             entries = filtered;
         }
@@ -410,18 +526,20 @@ internal sealed partial class Workspace
             ReportMap("正在查找源文件…");
             try
             {
-                var locations = await Task.Run(() => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-                    .GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(group => group.Key, group => group.Last(), StringComparer.OrdinalIgnoreCase));
+                var locations = await Task.Run(() => FindMapSources(folder, entries));
                 if (disposed) return;
                 int changed = 0;
+                int ambiguous = 0;
                 foreach (var entry in entries)
                 {
-                    if (string.IsNullOrEmpty(entry.Source) || !locations.TryGetValue(Path.GetFileName(entry.Source), out var newPath)) continue;
+                    if (string.IsNullOrEmpty(entry.Source) || !locations.TryGetValue(entry.Source, out var newPath)) continue;
+                    if (newPath == null) { ambiguous++; continue; }
                     entry.Source = newPath;
                     changed++;
                 }
-                ReportMap($"已重新定位 {changed:N0} / {entries.Count:N0} 项源文件。");
+                var notice = $"已重新定位 {changed:N0} / {entries.Count:N0} 项源文件。";
+                if (ambiguous > 0) notice += $"另有 {ambiguous:N0} 项有多个同名候选，已保留原路径。请选择更具体的文件夹。";
+                ReportMap(notice);
                 await RefreshMap(preserveSelection: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -430,6 +548,37 @@ internal sealed partial class Workspace
                 ReportMap("无法扫描该文件夹，请检查路径和访问权限。", true);
             }
         });
+    }
+
+    private static Dictionary<string, string> FindMapSources(string folder, IReadOnlyList<AssetEntry> entries)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var sources = entries.Select(entry => entry.Source).Where(path => !string.IsNullOrEmpty(path)).Distinct(comparer).ToArray();
+        var names = sources.Select(Path.GetFileName).ToHashSet(comparer);
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Where(path => names.Contains(Path.GetFileName(path))).ToLookup(Path.GetFileName, comparer);
+        var result = new Dictionary<string, string>(comparer);
+        foreach (var source in sources)
+        {
+            var normalized = source.Replace('/', '\\');
+            var segments = normalized.Split('\\');
+            var name = Path.GetFileName(normalized);
+            if (!files.Contains(name)) continue;
+            string best = null;
+            int bestLength = 0;
+            foreach (var path in files[name])
+            {
+                if (comparer.Equals(path, normalized)) { best = path; break; }
+                var relative = Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar);
+                int length = 0;
+                while (length < segments.Length && length < relative.Length &&
+                    comparer.Equals(segments[^(length + 1)], relative[^(length + 1)])) length++;
+                if (length == bestLength) best = null;
+                else if (length > bestLength) { bestLength = length; best = path; }
+            }
+            result.Add(source, best);
+        }
+        return result;
     }
 
     private async Task UseMapSelection(bool export)
@@ -443,8 +592,8 @@ internal sealed partial class Workspace
             {
                 var available = selected.Select(entry => entry.Source).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
                     .Where(File.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                return selected.Where(entry => entry.Source != null && available.Contains(entry.Source)).Select(entry => new AssetFilterDataItem
-                    { Source = entry.Source, Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset }).ToList();
+                return selected.Where(entry => entry.Source != null && available.Contains(entry.Source))
+                    .Select(AssetFilterDataItem.FromEntry).ToList();
             });
             ReportMap(entries.Count == 0 ? "选中项的源文件无法访问。可通过「管理映射」重新定位源文件。" : "", entries.Count == 0);
         });
@@ -463,6 +612,7 @@ internal sealed partial class Workspace
         ClearWorkspace();
         var manager = Studio.assetsManager;
         var groups = entries.GroupBy(x => x.Source).ToArray();
+        int exported = 0;
         foreach (var group in groups)
         {
             manager.Game = Studio.Game;
@@ -475,11 +625,14 @@ internal sealed partial class Workspace
                 return Studio.exportableAssets.ToList();
             });
             if (manager.tokenSource.IsCancellationRequested) break;
-            await Studio.ExportAssets(output, assets, ExportType.Convert, false);
+            exported += await Studio.ExportAssets(output, assets, ExportType.Convert, false);
+            if (manager.tokenSource.IsCancellationRequested) break;
             manager.Clear();
             Studio.exportableAssets.Clear();
         }
+        bool cancelled = manager.tokenSource.IsCancellationRequested;
         ClearWorkspace();
-        if (Properties.Settings.Default.openAfterExport) Studio.OpenFolderInExplorer(output);
+        if (cancelled) SetStatus($"已中止导出。已导出 {exported:N0} / {entries.Count:N0} 项。");
+        else if (Properties.Settings.Default.openAfterExport) Studio.OpenFolderInExplorer(output);
     });
 }

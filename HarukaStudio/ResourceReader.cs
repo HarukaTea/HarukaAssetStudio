@@ -4,7 +4,6 @@ namespace HarukaStudio
 {
     public class ResourceReader
     {
-        private bool needSearch;
         private string path;
         private SerializedFile assetsFile;
         private long offset;
@@ -15,7 +14,6 @@ namespace HarukaStudio
 
         public ResourceReader(string path, SerializedFile assetsFile, long offset, long size)
         {
-            needSearch = true;
             this.path = path;
             this.assetsFile = assetsFile;
             this.offset = offset;
@@ -31,60 +29,87 @@ namespace HarukaStudio
 
         private BinaryReader GetReader()
         {
-            if (needSearch)
-            {
-                var resourceFileName = Path.GetFileName(path);
-                if (assetsFile.assetsManager.resourceFileReaders.TryGetValue(resourceFileName, out reader))
-                {
-                    needSearch = false;
-                    return reader;
-                }
-                var assetsFileDirectory = Path.GetDirectoryName(assetsFile.fullName);
-                var resourceFilePath = Path.Combine(assetsFileDirectory, resourceFileName);
-                if (!File.Exists(resourceFilePath))
-                {
-                    var findFiles = Directory.GetFiles(assetsFileDirectory, resourceFileName, SearchOption.AllDirectories);
-                    if (findFiles.Length > 0)
-                    {
-                        resourceFilePath = findFiles[0];
-                    }
-                }
-                if (File.Exists(resourceFilePath))
-                {
-                    needSearch = false;
-                    reader = new BinaryReader(File.OpenRead(resourceFilePath));
-                    assetsFile.assetsManager.resourceFileReaders.TryAdd(resourceFileName, reader);
-                    return reader;
-                }
-                throw new FileNotFoundException($"Can't find the resource file {resourceFileName}");
-            }
-            else
-            {
+            if (reader != null) return reader;
+            var manager = assetsFile.assetsManager;
+            var directory = Path.GetDirectoryName(assetsFile.fullName);
+            var name = Path.GetFileName(path);
+            const string archivePrefix = "archive:/";
+            bool archive = path.StartsWith(archivePrefix, System.StringComparison.OrdinalIgnoreCase);
+            var relative = archive ? path[archivePrefix.Length..].TrimStart('/', '\\') :
+                Path.IsPathRooted(path) ? name : path;
+            // Older assets also store authoring-machine paths. Retain the local filename fallback.
+            if (System.Array.Exists(relative.Split('/', '\\'), part => part.TrimEnd(' ') == "..")) relative = name;
+            var root = assetsFile.resourceRoot ?? directory;
+            var requested = Path.GetFullPath(StreamFile.EntryPath(archive ? root : directory, relative));
+            reader = manager.OpenResource(requested) ?? manager.OpenResource(Path.Combine(directory, name));
+            if (reader != null) return reader;
+            if (assetsFile.resourceRoot != null && (reader = manager.OpenResource(Path.Combine(root, name))) != null)
                 return reader;
+            var diskDirectory = Path.GetDirectoryName(assetsFile.SourcePath);
+            reader = manager.OpenResource(Path.GetFullPath(StreamFile.EntryPath(diskDirectory, relative))) ??
+                manager.OpenResource(Path.Combine(diskDirectory, name));
+            if (reader != null) return reader;
+            if (archive && manager.uniqueArchiveResources.TryGetValue(name, out var external) && external != null)
+                return reader = external;
+            if (Directory.Exists(diskDirectory))
+            {
+                using var files = Directory.EnumerateFiles(diskDirectory, name, SearchOption.AllDirectories).GetEnumerator();
+                if (files.MoveNext())
+                {
+                    var resolved = files.Current;
+                    if (files.MoveNext()) throw new IOException($"Multiple resource files named {name} under {diskDirectory}.");
+                    return reader = manager.OpenResource(resolved) ?? throw new FileNotFoundException("Resource disappeared.", resolved);
+                }
             }
+            throw new FileNotFoundException($"Can't find the resource file {name}", path);
         }
 
         public byte[] GetData()
         {
-            var binaryReader = GetReader();
-            binaryReader.BaseStream.Position = offset;
-            return binaryReader.ReadBytes((int)size);
+            var data = new byte[checked((int)size)];
+            GetData(data);
+            return data;
         }
 
         public void GetData(byte[] buff)
         {
-            var binaryReader = GetReader();
-            binaryReader.BaseStream.Position = offset;
-            binaryReader.Read(buff, 0, (int)size);
+            var stream = GetReader().BaseStream;
+            stream.Position = offset;
+            stream.ReadExactly(buff, 0, checked((int)size));
         }
 
-        public void WriteData(string path)
+        internal ulong ComputeHash()
         {
-            var binaryReader = GetReader();
-            binaryReader.BaseStream.Position = offset;
-            using (var writer = File.OpenWrite(path))
+            var stream = GetReader().BaseStream;
+            long previous = stream.Position;
+            try
             {
-                binaryReader.BaseStream.CopyTo(writer, size);
+                stream.Position = offset;
+                return stream.ComputeHash(size);
+            }
+            finally { stream.Position = previous; }
+        }
+
+        public void WriteData(string path) => WriteData(path, true);
+
+        public void WriteData(string path, bool overwrite)
+        {
+            var stream = GetReader().BaseStream;
+            var temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetRandomFileName());
+            var writer = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            try
+            {
+                using (writer)
+                {
+                    stream.Position = offset;
+                    stream.CopyTo(writer, size);
+                }
+                File.Move(temporary, path, overwrite);
+            }
+            catch
+            {
+                File.Delete(temporary);
+                throw;
             }
         }
     }

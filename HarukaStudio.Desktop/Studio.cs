@@ -37,6 +37,7 @@ namespace HarukaStudio.Desktop
             var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories);
             for (int i = 0; i < files.Length; i++)
             {
+                if (assetsManager.tokenSource.IsCancellationRequested) break;
                 var file = files[i];
                 var fileOriPath = Path.GetDirectoryName(file);
                 var fileSavePath = fileOriPath.Replace(path, savePath);
@@ -52,6 +53,7 @@ namespace HarukaStudio.Desktop
             Progress.Reset();
             for (var i = 0; i < fileNames.Length; i++)
             {
+                if (assetsManager.tokenSource.IsCancellationRequested) break;
                 var fileName = fileNames[i];
                 extractedCount += ExtractFile(fileName, savePath);
                 Progress.Report(i + 1, fileNames.Length);
@@ -63,14 +65,13 @@ namespace HarukaStudio.Desktop
         {
 
             int extractedCount = 0;
-            var reader = new FileReader(fileName);
+            using var reader = new FileReader(fileName);
             if (reader.FileType == FileType.BundleFile)
                 extractedCount += ExtractBundleFile(reader, savePath);
             else if (reader.FileType == FileType.WebFile)
                 extractedCount += ExtractWebDataFile(reader, savePath);
             else if (reader.FileType is FileType.BlkFile or FileType.Blb3File)
                 extractedCount += ExtractBlockFile(reader, savePath);
-            else reader.Dispose();
             return extractedCount;
         }
         private static int ExtractBundleFile(FileReader reader, string savePath)
@@ -83,7 +84,7 @@ namespace HarukaStudio.Desktop
                 if (bundleFile.fileList != null && bundleFile.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, bundleFile.fileList);
+                    return StreamFile.ExtractAll(extractPath, bundleFile.fileList, assetsManager.tokenSource.Token);
                 }
             }
             catch (NotSupportedException error)
@@ -99,23 +100,18 @@ namespace HarukaStudio.Desktop
             using (reader)
             {
                 StatusStripUpdate($"正在解压 {reader.FileName}…");
-                List<StreamFile> files = null;
                 try
                 {
-                    files = new Blb3File(reader).fileList;
+                    var files = new Blb3File(reader).fileList;
                     var extractPath = useOuterFolder && reader.Remaining == 0
                         ? savePath
                         : Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, files);
+                    return StreamFile.ExtractAll(extractPath, files, assetsManager.tokenSource.Token);
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or OverflowException)
                 {
                     Logger.Error($"Error extracting BLB3 file {reader.FullPath}", error);
                     return 0;
-                }
-                finally
-                {
-                    files?.ForEach(file => file.stream.Dispose());
                 }
             }
         }
@@ -128,7 +124,7 @@ namespace HarukaStudio.Desktop
             if (webFile.fileList != null && webFile.fileList.Count > 0)
             {
                 var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                return ExtractStreamFile(extractPath, webFile.fileList);
+                return StreamFile.ExtractAll(extractPath, webFile.fileList, assetsManager.tokenSource.Token);
             }
             return 0;
         }
@@ -146,6 +142,7 @@ namespace HarukaStudio.Desktop
                     : BlkUtils.Decrypt(reader, (Blk)Game);
                 do
                 {
+                    if (assetsManager.tokenSource.IsCancellationRequested) break;
                     stream.Offset = stream.AbsolutePosition;
                     var dummyPath = Path.Combine(reader.FullPath, stream.AbsolutePosition.ToString("X8"));
                     using var subReader = new FileReader(dummyPath, stream, true);
@@ -183,7 +180,7 @@ namespace HarukaStudio.Desktop
                 if (mhy0File.fileList != null && mhy0File.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, mhy0File.fileList);
+                    return StreamFile.ExtractAll(extractPath, mhy0File.fileList, assetsManager.tokenSource.Token);
                 }
             }
             catch (InvalidCastException)
@@ -193,38 +190,6 @@ namespace HarukaStudio.Desktop
             return 0;
         }
 
-        private static int ExtractStreamFile(string extractPath, List<StreamFile> fileList)
-        {
-            int extractedCount = 0;
-            if (fileList == null || fileList.Count == 0)
-            {
-                return 0;
-            }
-            foreach (var file in fileList)
-            {
-                var filePath = Path.Combine(extractPath, file.path);
-                var fileDirectory = Path.GetDirectoryName(filePath);
-                if (!Directory.Exists(fileDirectory))
-                {
-                    Directory.CreateDirectory(fileDirectory);
-                }
-                if (!File.Exists(filePath))
-                {
-                    if (file.stream == null)
-                    {
-                        continue;
-                    }
-                    using (var fileStream = File.Create(filePath))
-                    {
-                        file.stream.CopyTo(fileStream);
-                    }
-                    extractedCount += 1;
-                }
-                file.stream.Dispose();
-            }
-            return extractedCount;
-        }
-
         public static void UpdateContainers()
         {
             if (exportableAssets.Count > 0)
@@ -232,23 +197,14 @@ namespace HarukaStudio.Desktop
                 Logger.Info("Updating Containers...");
                 foreach (var asset in exportableAssets)
                 {
-                    if (int.TryParse(asset.Container, out var value))
-                    {
-                        var last = unchecked((uint)value);
-                        var name = Path.GetFileNameWithoutExtension(asset.SourceFile.originalPath);
-                        if (uint.TryParse(name, out var id))
-                        {
-                            var path = ResourceIndex.GetContainer(id, last);
-                            if (!string.IsNullOrEmpty(path))
-                            {
-                                asset.Container = path;
-                                if (asset.Type == ClassIDType.MiHoYoBinData)
-                                {
-                                    asset.Text = Path.GetFileNameWithoutExtension(path);
-                                }
-                            }
-                        }
-                    }
+                    var original = asset.IndexSource ?? (Container: asset.Container, Name: asset.Text);
+                    if (!int.TryParse(original.Container, out var hash) ||
+                        !uint.TryParse(Path.GetFileNameWithoutExtension(asset.SourceFile?.originalPath), out var block)) continue;
+                    asset.IndexSource = original;
+                    var path = ResourceIndex.GetContainer(block, unchecked((uint)hash));
+                    asset.Container = string.IsNullOrEmpty(path) ? original.Container : path;
+                    if (asset.Type == ClassIDType.MiHoYoBinData)
+                        asset.Text = string.IsNullOrEmpty(path) ? original.Name : Path.GetFileNameWithoutExtension(path);
                 }
                 Logger.Info("Update complete.");
             }
@@ -266,9 +222,12 @@ namespace HarukaStudio.Desktop
             var containers = new List<(PPtr<Object>, string)>();
             Progress.Reset();
             Logger.Info($"Loading {objectCount} objects from {assetsManager.assetsFileList.Count} files.");
-            var assetBundleName = "";
+            var useBundleName = Properties.Settings.Default.useBundleContainerName;
+            static (string Path, long Offset) BundleLocation(SerializedFile file) =>
+                (file.originalPath ?? file.fullName, file.offset);
+            var bundleNames = new Dictionary<(string Path, long Offset), string>();
 
-            var fastAssetItemFilterData = new HashSet<AssetFilterDataItem>(assetsManager.FilterData.Items, new AssetFilterDataItemEqualityComparer());
+            var matchesMap = assetsManager.FilterData.CreateMatcher();
             // AssetMap stores the name from IndexObject, which MiHoYoBinData itself lacks.
             foreach (var indexObject in assetsManager.assetsFileList.SelectMany(file => file.Objects.OfType<IndexObject>()))
             {
@@ -287,18 +246,6 @@ namespace HarukaStudio.Desktop
                 }
             }
 
-            bool MatchesMapFilter(Object asset)
-            {
-                if (fastAssetItemFilterData.Count == 0) return true;
-                string name = asset.Name;
-                if (asset is MiHoYoBinData data)
-                    name = mihoyoBinDataNames.TryGetValue(data, out var indexed) ? indexed.Name : nameof(MiHoYoBinData);
-                return fastAssetItemFilterData.Contains(new AssetFilterDataItem
-                {
-                    Source = asset.assetsFile.fullName, Name = name, PathID = asset.m_PathID, Type = asset.type
-                });
-            }
-
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
                 foreach (var asset in assetsFile.Objects)
@@ -309,7 +256,8 @@ namespace HarukaStudio.Desktop
                         return (string.Empty, Array.Empty<SceneNode>().ToList());
                     }
 
-                    if (asset is not AssetBundle && asset is not ResourceManager && !MatchesMapFilter(asset))
+                    var selected = matchesMap(asset);
+                    if (asset is not AssetBundle && asset is not ResourceManager && !selected)
                     {
                         Logger.Verbose($"Skipping {(asset.Name.Length > 0 ? asset.Name : "unnamed asset")}: excluded by the filter.");
                         continue;
@@ -341,7 +289,14 @@ namespace HarukaStudio.Desktop
                             exportable = ClassIDType.PlayerSettings.CanExport();
                             break;
                         case AssetBundle m_AssetBundle:
-                            assetBundleName = m_AssetBundle.Name;
+                            var bundleName = m_AssetBundle.Name;
+                            if (useBundleName && !string.IsNullOrEmpty(bundleName))
+                            {
+                                // Without an explicit preload link, only an unambiguous owner can name the asset.
+                                var location = BundleLocation(assetsFile);
+                                if (!bundleNames.TryAdd(location, bundleName) && bundleNames[location] != bundleName)
+                                    bundleNames[location] = null;
+                            }
                             if (!SkipContainer)
                             {
                                 foreach (var m_Container in m_AssetBundle.m_Container)
@@ -356,16 +311,13 @@ namespace HarukaStudio.Desktop
                                             Logger.Warning($"preloadIndex {preloadIndex} is out of preloadTable range");
                                             break;
                                         default:
+                                            string containerName = useBundleName && !string.IsNullOrEmpty(bundleName) && int.TryParse(m_Container.Key, out _)
+                                                ? bundleName : m_Container.Key;
                                             for (int k = preloadIndex; k < preloadEnd; k++)
                                             {
-                                                string containerName = m_Container.Key;
-                                                if (int.TryParse(m_Container.Key, out _) && Properties.Settings.Default.useBundleContainerName)
-                                                {
-                                                    containerName = assetBundleName;
-                                                }
                                                 try
                                                 {
-                                                    containers.Add((m_AssetBundle.m_PreloadTable[k], m_Container.Key));
+                                                    containers.Add((m_AssetBundle.m_PreloadTable[k], containerName));
                                                 } catch
                                                 {
                                                     Logger.Info($"Failed to add container {m_Container.Key}");
@@ -407,7 +359,7 @@ namespace HarukaStudio.Desktop
                     {
                         assetItem.Text = assetItem.TypeString + assetItem.UniqueID;
                     }
-                    if (Properties.Settings.Default.displayAll || exportable)
+                    if (selected && (Properties.Settings.Default.displayAll || exportable))
                     {
                         exportableAssets.Add(assetItem);
                     }
@@ -425,7 +377,7 @@ namespace HarukaStudio.Desktop
                 {
                     assetItem.Text = indexed.Name;
                     if (indexed.Hash is int hash)
-                        assetItem.Container = Properties.Settings.Default.useBundleContainerName ? assetBundleName : hash.ToString();
+                        assetItem.Container = bundleNames.GetValueOrDefault(BundleLocation(data.assetsFile)) ?? hash.ToString();
                 }
             }
             if (!SkipContainer)
@@ -474,7 +426,7 @@ namespace HarukaStudio.Desktop
                             return (string.Empty, Array.Empty<SceneNode>().ToList());
                         }
 
-                        if (obj is not GameObject && !MatchesMapFilter(obj))
+                        if (obj is not GameObject && !matchesMap(obj))
                         {
                             Logger.Verbose($"Skipping {(obj.Name.Length > 0 ? obj.Name : "unnamed asset")}: excluded by the filter.");
                             continue;
@@ -612,8 +564,9 @@ namespace HarukaStudio.Desktop
             return typeMap;
         }
 
-        public static Task ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport)
+        public static Task<int> ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport)
         {
+            var cancellation = assetsManager.tokenSource.Token;
             return Task.Run(() =>
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo("en-US");
@@ -624,6 +577,7 @@ namespace HarukaStudio.Desktop
                 Progress.Reset();
                 foreach (var asset in toExportAssets)
                 {
+                    if (cancellation.IsCancellationRequested) break;
                     string exportPath;
                     switch ((AssetGroupOption)Properties.Settings.Default.assetGroupOption)
                     {
@@ -641,18 +595,9 @@ namespace HarukaStudio.Desktop
                             }
                             break;
                         case AssetGroupOption.BySource: //source file
-                            if (asset.RawSourcePath != null)
-                            {
-                                exportPath = Path.Combine(savePath, Path.GetFileName(asset.RawSourcePath) + "_export");
-                            }
-                            else if (string.IsNullOrEmpty(asset.SourceFile.originalPath))
-                            {
-                                exportPath = Path.Combine(savePath, asset.SourceFile.fileName + "_export");
-                            }
-                            else
-                            {
-                                exportPath = Path.Combine(savePath, Path.GetFileName(asset.SourceFile.originalPath) + "_export", asset.SourceFile.fileName);
-                            }
+                            exportPath = asset.RawSourcePath != null
+                                ? Path.Combine(savePath, Path.GetFileName(asset.RawSourcePath) + "_export")
+                                : asset.SourceFile.GetSourceExportDirectory(savePath);
                             break;
                         default:
                             exportPath = savePath;
@@ -660,6 +605,7 @@ namespace HarukaStudio.Desktop
                     }
                     exportPath += Path.DirectorySeparatorChar;
                     StatusStripUpdate($"[{exportedCount}/{toExportCount}] 正在导出{UiText.AssetTypeLabel(asset.Type)}：{asset.Text}");
+                    if (cancellation.IsCancellationRequested) break;
                     try
                     {
 
@@ -699,6 +645,11 @@ namespace HarukaStudio.Desktop
                     Progress.Report(++i, toExportCount);
                 }
 
+                if (cancellation.IsCancellationRequested)
+                {
+                    StatusStripUpdate($"已中止导出。已导出 {exportedCount:N0} / {toExportCount:N0} 项。");
+                    return exportedCount;
+                }
                 var statusText = exportedCount == 0 ? "没有导出资源。" : $"已导出 {exportedCount:N0} 项资源。";
 
                 if (toExportCount > exportedCount)
@@ -712,6 +663,7 @@ namespace HarukaStudio.Desktop
                 {
                     OpenFolderInExplorer(savePath);
                 }
+                return exportedCount;
             });
         }
 
@@ -744,7 +696,9 @@ namespace HarukaStudio.Desktop
                                 writer.WriteValue(asset.TypeString);
                                 writer.WriteEndElement();
                                 writer.WriteElementString("PathID", asset.m_PathID.ToString());
-                                writer.WriteElementString("Source", asset.RawSourcePath ?? asset.SourceFile.fullName);
+                                writer.WriteElementString("Source", asset.RawSourcePath ?? asset.SourceFile.SourcePath);
+                                if (asset.SourceFile?.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.SourceFile.ArchiveEntry);
+                                if (asset.SourceFile != null) writer.WriteElementString("Offset", XmlConvert.ToString(asset.SourceFile.offset));
                                 writer.WriteElementString("Size", asset.FullSize.ToString());
                                 writer.WriteEndElement();
                             }

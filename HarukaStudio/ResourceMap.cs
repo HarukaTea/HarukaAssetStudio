@@ -40,16 +40,11 @@ namespace HarukaStudio
                     if (extension == ".map")
                     {
                         // Deserialize map
-                        parsed = MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
+                        parsed = ReadMessagePack(stream);
                     }
                     else if (extension == ".json")
                     {
-                        // Deserialize json
-                        using var reader = new StreamReader(stream);
-                        using var json = new JsonTextReader(reader);
-                        var serializer = JsonSerializer.CreateDefault();
-                        serializer.CheckAdditionalContent = true;
-                        parsed = serializer.Deserialize<AssetMap>(json);
+                        parsed = ReadJson(stream);
                     }
                     else
                     {
@@ -77,6 +72,28 @@ namespace HarukaStudio
                 Logger.Error("AssetMap was not loaded");
                 return -1;
             }
+        }
+
+        internal static AssetMap ReadMessagePack(Stream stream)
+        {
+            using var paths = StringCache.BeginScope();
+            return MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
+        }
+
+        internal static AssetMap ReadJson(Stream stream, bool allowLegacyArray = false)
+        {
+            using var paths = StringCache.BeginScope();
+            using var reader = new StreamReader(stream);
+            using var json = new JsonTextReader(reader);
+            var serializer = JsonSerializer.CreateDefault();
+            serializer.CheckAdditionalContent = true;
+            do
+            {
+                if (!json.Read()) throw new InvalidDataException("Empty AssetMap.");
+            } while (json.TokenType == JsonToken.Comment);
+            if (allowLegacyArray && json.TokenType == JsonToken.StartArray)
+                return new AssetMap { GameType = GameType.GI, AssetEntries = serializer.Deserialize<List<AssetEntry>>(json) };
+            return serializer.Deserialize<AssetMap>(json);
         }
 
         public static void Clear()

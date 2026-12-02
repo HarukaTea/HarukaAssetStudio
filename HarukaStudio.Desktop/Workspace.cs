@@ -25,7 +25,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         Properties.SettingsMigration.ImportPreviousSettings();
         ApplySettings();
         Logger.FileLogging = Settings.Default.enableFileLogging;
-        await LoadBundledTextMap();
+        var bundledText = LoadTextMap(startup: true);
         Progress.Default = new Progress<int>(value => { progress = value; SendStatus(); });
         Studio.StatusStripUpdate = SetStatus;
         UpdateConsole();
@@ -54,6 +54,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         if (!development)
             core.SetVirtualHostNameToFolderMapping(page.Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
         core.Navigate(page.AbsoluteUri);
+        await bundledText;
     }
 
     private bool IsPage(string source, bool frame)
@@ -139,6 +140,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
     private async Task RunOperation(Func<Task> action)
     {
         if (busy || disposed) return;
+        if (Studio.assetsManager.tokenSource.IsCancellationRequested) Studio.assetsManager.ResetCancellation();
         busy = true;
         SendStatus();
         SendMenus();
@@ -179,6 +181,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         disposed = true;
         mapRefresh?.Cancel();
         Studio.assetsManager.tokenSource.Cancel();
+        ReleasePreviewImage();
         DisposeAudio();
         logWindow?.Dispose();
         browser.Dispose();

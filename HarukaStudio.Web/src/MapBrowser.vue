@@ -32,13 +32,13 @@ interface Selection {
   } | null
 }
 
-const searchFields = ['名称', '容器路径', '源文件', '路径 ID', 'SHA-256 哈希']
+const searchFields = ['名称', '容器路径', '源文件', '路径 ID', '资源哈希']
 const comparisonLabels = ['主映射全部', '仅主映射', '仅对比映射', '内容不同']
 const detailFields = [
   { column: 1, label: '容器路径' },
   { column: 2, label: '源文件' },
   { column: 3, label: '路径 ID' },
-  { column: 5, label: 'SHA-256 哈希' },
+  { column: 5, label: '资源哈希' },
 ]
 const emptyQuery = (): Query => ({ text: '', fields: searchFields.map(() => ''), regex: false, types: [] })
 const format = (count: number) => count.toLocaleString('zh-CN')
@@ -307,7 +307,7 @@ onUnmounted(() => {
                 </dd>
               </div>
               <div v-if="selection.detail.compared" class="detail-field difference">
-                <dt>SHA-256 哈希（对比映射）</dt>
+                <dt>资源哈希（对比映射）</dt>
                 <dd>
                   <span>{{ selection.detail.compared.hash || '—' }}</span>
                   <button v-if="selection.detail.compared.hash" type="button" class="quiet" :disabled="blocked"

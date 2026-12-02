@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -35,12 +36,16 @@ internal static class Program
                 return 2;
             }
             CheckFormatsAndMaps(scratch);
+            CheckArchiveInputs(scratch);
+            CheckDuplicateAssetNames(scratch);
+            CheckMapFailureRecovery(scratch);
             CheckSettings();
             CheckCommandLine(scratch);
             CheckDesktopWorkspace();
             CheckBinData(scratch);
             CheckNativeLibraries();
             CheckImageExport();
+            CheckStreamedExport(scratch);
             Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, Web desktop bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
@@ -57,6 +62,104 @@ internal static class Program
         }
     }
 
+    private static void CheckArchiveInputs(string scratch)
+    {
+        byte[] WebData(byte value)
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            var signature = "UnityWebData1.0\0"u8;
+            var name = "shared.resS"u8;
+            int headerEnd = signature.Length + 16 + name.Length;
+            writer.Write(signature);
+            writer.Write(headerEnd);
+            writer.Write(headerEnd);
+            writer.Write(1);
+            writer.Write(name.Length);
+            writer.Write(name);
+            writer.Write(value);
+            return stream.ToArray();
+        }
+
+        var first = WebData(11);
+        using var input = new EndianBinaryReader(new MemoryStream(first));
+        var unpack = Path.Combine(scratch, "unpacked-web");
+        Assert(StreamFile.ExtractAll(unpack, new WebFile(input).fileList) == 1 &&
+            File.ReadAllBytes(Path.Combine(unpack, "shared.resS")).SequenceEqual(new byte[] { 11 }), "UnityWebData extraction changed the payload.");
+
+        var zipPath = Path.Combine(scratch, "split.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            foreach (var (folder, bytes) in new[] { ("A", first), ("B", WebData(22)) })
+            {
+                int middle = bytes.Length / 2;
+                using (var tail = zip.CreateEntry(folder + "/data.web.split1").Open()) tail.Write(bytes.AsSpan(middle));
+                using (var head = zip.CreateEntry(folder + "/data.web.split0").Open()) head.Write(bytes.AsSpan(0, middle));
+            }
+        }
+
+        var manager = new AssetsManager { Game = GameManager.GetGame(GameType.GI) };
+        try
+        {
+            int errors = Logger.ErrorCount;
+            manager.LoadFiles(zipPath);
+            Assert(manager.ResourceFileCount == 2 && Logger.ErrorCount == errors, "ZIP fragments were skipped or loaded twice.");
+            foreach (var (folder, expected) in new[] { ("B", (byte)22), ("A", (byte)11) })
+            {
+                var owner = (SerializedFile)RuntimeHelpers.GetUninitializedObject(typeof(SerializedFile));
+                owner.fullName = Path.Combine(zipPath, folder, "data.web", "scene.assets");
+                owner.assetsManager = manager;
+                Assert(new ResourceReader("shared.resS", owner, 0, 1).GetData()[0] == expected,
+                    "External resource came from a different archive entry.");
+            }
+        }
+        finally { manager.Clear(); }
+    }
+
+    private static void CheckDuplicateAssetNames(string scratch)
+    {
+        var path = Path.Combine(scratch, "duplicates.zip");
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            foreach (var member in new[] { "A/shared.assets", "B/shared.assets" })
+            {
+                using var stream = archive.CreateEntry(member).Open();
+                // Version 1 header followed by empty little-endian metadata.
+                foreach (var field in new[] { 16, 32, 1, 16 }) WriteInt32(stream, field);
+                stream.Write(new byte[16]);
+            }
+        }
+        var manager = new AssetsManager { Game = GameManager.GetGame(GameType.GI) };
+        try
+        {
+            manager.LoadFiles(path);
+            Assert(manager.assetsFileList.Count == 2, "A same-named archive member was dropped.");
+            var a = manager.assetsFileList[0];
+            var b = manager.assetsFileList[1];
+            Assert(a.GetSourceExportDirectory(scratch) != b.GetSourceExportDirectory(scratch),
+                "By-source export combined two different archive members.");
+            var first = new MiHoYoBinData([1]) { assetsFile = a, m_PathID = 1 };
+            var second = new MiHoYoBinData([2]) { assetsFile = b, m_PathID = 1 };
+            a.AddObject(first);
+            b.AddObject(second);
+            var pointer = new PPtr<MiHoYoBinData>(0, 1, a);
+            pointer.Set(second);
+            Assert(pointer.m_FileID > 0 && pointer.Cast<MiHoYoBinData>().TryGet(out var found) && found == second,
+                "Cross-file reference resolved to a same-named owner.");
+            var filter = new AssetsManager.AssetFilterDataItem { Source = path, ArchiveEntry = "B/shared.assets", PathID = 1, Type = second.type };
+            manager.FilterData.Items.Add(filter);
+            var matches = manager.FilterData.CreateMatcher();
+            Assert(!matches(first) && matches(second), "Map selection lost the archive member identity.");
+        }
+        finally { manager.Clear(); }
+
+        var loose = Path.Combine(scratch, "unused.resS");
+        File.WriteAllBytes(loose, [1, 2, 3, 4]);
+        manager.LoadFiles(loose);
+        using var exclusive = File.Open(loose, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        manager.Clear();
+    }
+
     private static void CheckImageExport()
     {
         using var source = ImageExtensions.CreateBitmapFromBgra(
@@ -68,6 +171,72 @@ internal static class Program
         using var decoded = SKBitmap.Decode(png);
         Assert(decoded is { Width: 1, Height: 2 } && decoded.GetPixel(0, 0) == SKColors.Blue &&
             decoded.GetPixel(0, 1) == SKColors.Red, "PNG export changed the cropped pixels or orientation.");
+    }
+
+    private static void CheckStreamedExport(string scratch)
+    {
+        var path = Path.Combine(scratch, "clip.mp4");
+        byte[] sample = [1, 2, 3, 4];
+        using var reader = new BinaryReader(new MemoryStream(sample));
+        var truncated = new ResourceReader(reader, 1, sample.Length);
+        try
+        {
+            truncated.WriteData(path);
+            throw new InvalidOperationException("Truncated streamed export reported success.");
+        }
+        catch (EndOfStreamException) { }
+        Assert(!File.Exists(path), "Truncated streamed export left an incomplete file.");
+        new ResourceReader(reader, 0, sample.Length).WriteData(path);
+        Assert(File.ReadAllBytes(path).SequenceEqual(sample), "Retry lost streamed payload bytes.");
+
+        var file = (SerializedFile)RuntimeHelpers.GetUninitializedObject(typeof(SerializedFile));
+        file.header = new SerializedFileHeader();
+        file.m_TargetPlatform = BuildTarget.StandaloneWindows64;
+        var info = new ObjectInfo { byteStart = 1, byteSize = 4, classID = (int)ClassIDType.TextAsset };
+        using var source = new MemoryStream();
+        source.Write(sample);
+        using var objectReader = new ObjectReader(new EndianBinaryReader(source), file, info, GameManager.GetGame(GameType.GI));
+        var asset = new HarukaStudio.Object(objectReader);
+        source.Position = 2;
+        var folder = Directory.CreateDirectory(Path.Combine(scratch, "raw")).FullName;
+        var rawPath = Path.Combine(folder, "asset.dat");
+        try
+        {
+            asset.WriteRawData(rawPath);
+            throw new InvalidOperationException("Truncated raw object reported success.");
+        }
+        catch (EndOfStreamException) { }
+        Assert(source.Position == 2 && !Directory.EnumerateFiles(folder).Any(), "Failed raw export changed position or left a file.");
+        source.Position = source.Length;
+        source.Write([5, 6]);
+        source.Position = 2;
+        asset.WriteRawData(rawPath);
+        Assert(source.Position == 2 && File.ReadAllBytes(rawPath).SequenceEqual(new byte[] { 2, 3, 4, 5 }),
+            "Raw export retry lost its object boundary or reader position.");
+
+        var unpacked = Path.Combine(scratch, "unpacked");
+        var entry = new StreamFile { path = "entry.bin", stream = new InterruptedCopy() };
+        try
+        {
+            StreamFile.ExtractAll(unpacked, [entry]);
+            throw new InvalidOperationException("Interrupted unpack reported success.");
+        }
+        catch (IOException) { }
+        Assert(!Directory.EnumerateFileSystemEntries(unpacked).Any(), "Interrupted unpack left a partial file.");
+        entry.stream = new MemoryStream(sample);
+        Assert(StreamFile.ExtractAll(unpacked, [entry]) == 1, "Unpack retry skipped the entry.");
+        entry.stream = new InterruptedCopy();
+        Assert(StreamFile.ExtractAll(unpacked, [entry]) == 0 && File.ReadAllBytes(Path.Combine(unpacked, entry.path)).SequenceEqual(sample),
+            "Unpacking over a completed entry changed its contents.");
+    }
+
+    private sealed class InterruptedCopy : MemoryStream
+    {
+        public override void CopyTo(Stream destination, int bufferSize)
+        {
+            destination.WriteByte(123);
+            throw new IOException("Simulated source read failure.");
+        }
     }
 
     private static void CheckBinData(string scratch)
@@ -83,6 +252,21 @@ internal static class Program
             BinDataTextMap.ReadHashFields(raw.Json).Single().Hash == kaeya &&
             index.TryGet("zh-CN", kaeya, out var text) && text == "凯亚",
             "BinData must choose the validated payload and resolve its named hash.");
+        var previous = (MiHoYoBinData.Encrypted, MiHoYoBinData.Key);
+        try
+        {
+            MiHoYoBinData.Encrypted = true;
+            MiHoYoBinData.Key = 0x93;
+            foreach (var scalar in new[] { "42", "null", "true", "\"text\"" })
+            {
+                var bytes = Encoding.UTF8.GetBytes(scalar);
+                var encrypted = bytes.Select(b => (byte)(b ^ 0x93)).ToArray();
+                Assert(new MiHoYoBinData(bytes).Dump() as string == scalar &&
+                    new MiHoYoBinData(encrypted).Dump() as string == scalar,
+                    "Plain and encrypted JSON scalars must export as complete JSON values.");
+            }
+        }
+        finally { (MiHoYoBinData.Encrypted, MiHoYoBinData.Key) = previous; }
         Assert(!BinDataInspector.Inspect("Eff_Kaeya_IceShield_Impact_Breath"u8, 0x93).Recognized,
             "An isolated effect name must not identify a binary record.");
         Assert(BinDataInspector.Inspect([0x01, 0x7F, 0x82, 0xC9, 0xFE], 0x93) is { Recognized: false, XorKey: 0 },
@@ -116,10 +300,46 @@ internal static class Program
         Assert(ResourceMap.FromFile(mapPath) == 1 && (int)ResourceMap.GetGameType() == liveId, "Legacy MessagePack map failed.");
 
         var jsonPath = Path.Combine(scratch, "legacy.json");
-        const string liveJson = """{"GameType":2,"AssetEntries":[{"Name":"原神","PathID":42}]}""";
+        const string liveJson = """{"GameType":2,"AssetEntries":[{"Name":"原神","PathID":42,"Source":"legacy.blk"}]}""";
         File.WriteAllText(jsonPath, liveJson);
         Assert(ResourceMap.FromFile(jsonPath) == 1 && (int)ResourceMap.GetGameType() == liveId, "Legacy JSON map failed.");
         Assert(ResourceMap.GetEntries().Single() is { Name: "原神", PathID: 42 }, "JSON entry data was lost.");
+
+        string[] ReadJsonSources() => AssetsHelper.ParseAssetMap(jsonPath, ExportListType.JSON, [], [], []);
+        var entryJson = """[{"Name":"原神","Source":"sample.blk","PathID":42}]""";
+        File.WriteAllText(jsonPath, $$"""{"GameType":"GI","AssetEntries":{{entryJson}}}""");
+        Assert(ReadJsonSources().SequenceEqual(["sample.blk"]), "CLI cannot reload the exported JSON map format.");
+        File.WriteAllText(jsonPath, entryJson);
+        Assert(ReadJsonSources().SequenceEqual(["sample.blk"]), "Legacy CLI JSON array map failed.");
+        Assert(StringCache.Count == 0, "CLI JSON reads retained a path cache.");
+
+        var xmlPath = Path.Combine(scratch, "selection.xml");
+        File.WriteAllText(xmlPath, "<Assets/>");
+        Assert(!AssetsHelper.ReadAssetMapEntries(xmlPath, ExportListType.XML, [], [], []).Any(), "Empty XML map failed.");
+        File.WriteAllText(xmlPath, """
+            <Assets><Asset><Name>A &amp; B</Name><Container>Art &amp; Audio</Container><Type>Mesh</Type>
+            <PathID>42</PathID><Source>A &amp; B.blk</Source></Asset></Assets>
+            """);
+        var xmlEntry = AssetsHelper.ReadAssetMapEntries(xmlPath, ExportListType.XML, [], [new("^A & B$")], [new("^Art & Audio$")]).Single();
+        Assert(xmlEntry is { Source: "A & B.blk", PathID: 42, Type: ClassIDType.Mesh, Offset: -1 }, "Legacy XML selection lost its identity.");
+
+        var split = Path.Combine(scratch, "fixture.bundle");
+        File.WriteAllBytes(split + ".split0", bundle[..20]);
+        File.WriteAllBytes(split + ".split2", bundle[40..]);
+        try { ImportHelper.MergeSplitAssets(scratch); }
+        catch (FileNotFoundException) { }
+        Assert(!File.Exists(split), "An incomplete split set published a truncated file.");
+        File.WriteAllBytes(split + ".split1", bundle[20..40]);
+        File.WriteAllBytes(split, bundle[..20]); // Truncated output from an older release.
+        ImportHelper.MergeSplitAssets(scratch);
+        Assert(File.ReadAllBytes(split).SequenceEqual(bundle), "Retry with complete parts did not recover the bundle.");
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bundle));
+        Assert(File.ReadLines(split + ".split.sha256").First() == digest, "Split marker does not match the published data.");
+        var replacement = bundle[..20];
+        replacement[^1] ^= 1;
+        File.WriteAllBytes(split + ".split0", replacement);
+        ImportHelper.MergeSplitAssets(scratch);
+        Assert(File.ReadAllBytes(split).SequenceEqual(replacement.Concat(bundle[20..])), "Equal-length split update used stale bytes.");
 
         using var reader = new FileReader(Path.Combine(scratch, "fixture.bundle"), new MemoryStream(bundle));
         Assert(reader.FileType == FileType.BundleFile, "UnityFS was not recognized.");
@@ -158,11 +378,40 @@ internal static class Program
             File.WriteAllText(rejectedPath, liveJson + "{}");
             Assert(ResourceMap.FromFile(rejectedPath) == -1, "Trailing JSON content was accepted.");
             Assert(ReferenceEquals(ResourceMap.GetEntries(), activeEntries), "Rejected map replaced the active entries.");
+            Assert(StringCache.Count == 0, "Rejected map retained a path cache.");
         }
         finally
         {
             Console.SetOut(output);
         }
+    }
+
+    private static void CheckMapFailureRecovery(string scratch)
+    {
+        var xml = Path.Combine(scratch, "prior.xml");
+        var json = Path.Combine(scratch, "prior.json");
+        File.WriteAllText(xml, "original XML");
+        File.WriteAllText(json, "original JSON");
+        using (File.Open(json, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try
+            {
+                AssetsHelper.BuildAssetMap([], "prior", GameManager.GetGame(GameType.GI), scratch,
+                    ExportListType.XML | ExportListType.JSON).GetAwaiter().GetResult();
+                throw new InvalidOperationException("Publishing a locked map unexpectedly succeeded.");
+            }
+            catch (IOException) { }
+            Assert(File.ReadAllText(xml) == "original XML" && File.ReadAllText(json) == "original JSON",
+                "Partial publication replaced an existing map.");
+        }
+
+        var index = Path.Combine(scratch, "index.json");
+        File.WriteAllText(index, """{"Assets":{"1":{"Id":10}},"SubAssets":{"1":[{"PathHashLast":20,"Name":"asset.bytes"}]}}""");
+        Assert(ResourceIndex.TryLoad(index), "Valid AssetIndex rejected.");
+        File.WriteAllText(index, "{");
+        Assert(!ResourceIndex.TryLoad(index) && ResourceIndex.GetContainer(10, 20) == "asset.bytes",
+            "A failed AssetIndex load replaced the active lookup.");
+        ResourceIndex.Clear();
     }
 
     private static void CheckSettings()
@@ -184,6 +433,15 @@ internal static class Program
         var output = Path.Combine(scratch, "export");
         var result = CommandLineParser.Parse(command, [input, output], new ParserConfiguration());
         Assert(result.Errors.Count == 0 && result.GetValue(gameOption) == "GI", "CLI default must be Genshin Live.");
+        Assert(command.Parse([input, output, "--types", "textasset:Parse", "VideoClip"]).Errors.Count == 0,
+            "CLI rejected valid case-insensitive type filters.");
+        foreach (var invalid in new[] { "TextAset", "TextAsset:Invalid", "TextAsset:Both:extra" })
+            Assert(command.Parse([input, output, "--types", "VideoClip", invalid]).Errors.Count > 0,
+                $"CLI accepted invalid type filter {invalid}.");
+        var regexFile = Path.Combine(scratch, "names.txt");
+        File.WriteAllText(regexFile, "^valid$\n[");
+        var badFilter = CommandLineParser.Parse(command, [input, output, "--names", regexFile], new ParserConfiguration());
+        Assert(badFilter.Errors.Any(error => error.Message.Contains(regexFile + "(2)")), "Invalid regex file lost the offending line.");
         foreach (var game in GameManager.GetGameNames())
         {
             var accepted = CommandLineParser.Parse(command, [input, output, "--game", game], new ParserConfiguration());
@@ -205,6 +463,18 @@ internal static class Program
             "The offline WebView frontend was not copied to the desktop output.");
 
         var workspace = assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
+        var comparison = workspace.GetNestedType("MapComparison", BindingFlags.NonPublic);
+        var compare = comparison.GetMethod("Create");
+        var a = new AssetEntry { Name = "same", PathID = 1, Hash = "first", ArchiveEntry = "A/shared.assets" };
+        var b = a with { Hash = "second", ArchiveEntry = "B/shared.assets" };
+        var swapped = compare.Invoke(null, [new List<AssetEntry> { a, b },
+            new List<AssetEntry> { b with { Hash = a.Hash }, a with { Hash = b.Hash } }]);
+        var changed = (List<AssetEntry>)comparison.GetProperty("Changed").GetValue(swapped);
+        Assert(changed.SequenceEqual([a, b]), "Swapped archive member payloads disappeared from the comparison.");
+        var oldClip = a with { Type = ClassIDType.VideoClip, ArchiveEntry = null };
+        var newClip = oldClip with { Hash = "video:first:bytes", ArchiveEntry = a.ArchiveEntry };
+        var legacy = compare.Invoke(null, [new List<AssetEntry> { oldClip }, new List<AssetEntry> { newClip }]);
+        Assert((int)comparison.GetProperty("Unverified").GetValue(legacy) == 1, "Legacy video hash was treated as comparable.");
         const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;
         var imageChoices = (Dictionary<string, HarukaStudio.ImageFormat>)workspace.GetField("ImageChoices", privateStatic).GetValue(null);
         Assert(imageChoices["topng"] == HarukaStudio.ImageFormat.Png, "Saved PNG export format changed.");

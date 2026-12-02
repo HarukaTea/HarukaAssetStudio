@@ -126,7 +126,7 @@ namespace HarukaStudio
                         goto case "UnityFS";
                     }
                     ReadHeaderAndBlocksInfo(reader);
-                    using (var blocksStream = CreateBlocksStream(reader.FullPath))
+                    using (var blocksStream = CreateBlocksStream())
                     {
                         ReadBlocksAndDirectory(reader, blocksStream);
                         ReadFiles(blocksStream, reader.FullPath);
@@ -135,7 +135,7 @@ namespace HarukaStudio
                 case "UnityFS":
                     ReadHeader(reader);
                     ReadBlocksInfoAndDirectory(reader);
-                    using (var blocksStream = CreateBlocksStream(reader.FullPath))
+                    using (var blocksStream = CreateBlocksStream())
                     {
                         ReadBlocks(reader, blocksStream);
                         ReadFiles(blocksStream, reader.FullPath);
@@ -203,7 +203,7 @@ namespace HarukaStudio
             reader.Position = m_Header.size;
         }
 
-        private Stream CreateBlocksStream(string path)
+        private Stream CreateBlocksStream()
         {
             Stream blocksStream;
             var uncompressedSizeSum = m_BlocksInfo.Sum(x => (long)x.uncompressedSize);
@@ -221,7 +221,7 @@ namespace HarukaStudio
                 /*var memoryMappedFile = MemoryMappedFile.CreateNew(null, uncompressedSizeSum);
                 assetsDataStream = memoryMappedFile.CreateViewStream();*/
                 Logger.Verbose($"Using temp file for large decompressed blocks ({uncompressedSizeSum} bytes)");
-                blocksStream = new FileStream(path + ".temp", FileMode.Create, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
+                blocksStream = StreamFile.OpenTemporary();
             }
             else
             {
@@ -267,55 +267,9 @@ namespace HarukaStudio
 
         public void ReadFiles(Stream blocksStream, string path)
         {
-            Logger.Verbose($"Writing files from blocks stream...");
-
-            fileList = new List<StreamFile>();
-            // Prefer zero-copy slices over the decompressed block buffer when possible.
             ArraySegment<byte> shared = default;
-            bool hasShared = blocksStream is MemoryStream memoryStream
-                             && memoryStream.TryGetBuffer(out shared)
-                             && shared.Array != null;
-
-            for (int i = 0; i < m_DirectoryInfo.Count; i++)
-            {
-                var node = m_DirectoryInfo[i];
-                var file = new StreamFile();
-                fileList.Add(file);
-                file.path = node.path;
-                file.fileName = Path.GetFileName(node.path);
-                if (node.size >= int.MaxValue)
-                {
-                    /*var memoryMappedFile = MemoryMappedFile.CreateNew(null, entryinfo_size);
-                    file.stream = memoryMappedFile.CreateViewStream();*/
-                    var extractPath = path + "_unpacked" + Path.DirectorySeparatorChar;
-                    Directory.CreateDirectory(extractPath);
-                    file.stream = new FileStream(extractPath + file.fileName, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite);
-                    blocksStream.Position = node.offset;
-                    blocksStream.CopyTo(file.stream, node.size);
-                    file.stream.Position = 0;
-                }
-                else if (hasShared
-                         && node.offset >= 0
-                         && node.offset <= int.MaxValue
-                         && node.size <= int.MaxValue
-                         && node.offset + node.size <= shared.Count)
-                {
-                    // View into the shared decompressed buffer — no per-CAB copy.
-                    file.stream = new MemoryStream(
-                        shared.Array,
-                        shared.Offset + (int)node.offset,
-                        (int)node.size,
-                        writable: false,
-                        publiclyVisible: true);
-                }
-                else
-                {
-                    file.stream = new MemoryStream((int)node.size);
-                    blocksStream.Position = node.offset;
-                    blocksStream.CopyTo(file.stream, node.size);
-                    file.stream.Position = 0;
-                }
-            }
+            if (blocksStream is MemoryStream memory) memory.TryGetBuffer(out shared);
+            fileList = StreamFile.ReadEntries(blocksStream, m_DirectoryInfo, shared);
         }
 
         private void ReadHeader(FileReader reader)

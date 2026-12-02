@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'packaging/TerminalAssets.ps1')
+. (Join-Path $PSScriptRoot 'build-cli.ps1') -FunctionsOnly
 Push-Location -LiteralPath $PSScriptRoot
 $dist = Join-Path $PSScriptRoot 'dist'
 if ($ReleaseFolder) {

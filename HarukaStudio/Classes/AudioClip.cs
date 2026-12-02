@@ -31,6 +31,13 @@ namespace HarukaStudio
         public long m_Size; //ulong
         public ResourceReader m_AudioData;
 
+        public override string GetHash(bool overrides = false)
+        {
+            var metadata = base.GetHash(overrides);
+            return string.IsNullOrEmpty(m_Source) || m_Size == 0
+                ? $"audio:{metadata}" : $"audio:{metadata}:{m_AudioData.ComputeHash():x}";
+        }
+
         public AudioClip(ObjectReader reader) : base(reader)
         {
             if (version[0] < 5)

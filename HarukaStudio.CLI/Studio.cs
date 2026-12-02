@@ -62,15 +62,13 @@ namespace HarukaStudio.CLI
         public static int ExtractFile(string fileName, string savePath)
         {
             int extractedCount = 0;
-            var reader = new FileReader(fileName);
+            using var reader = new FileReader(fileName);
             if (reader.FileType == FileType.BundleFile)
                 extractedCount += ExtractBundleFile(reader, savePath);
             else if (reader.FileType == FileType.WebFile)
                 extractedCount += ExtractWebDataFile(reader, savePath);
             else if (reader.FileType == FileType.BlkFile)
                 extractedCount += ExtractBlkFile(reader, savePath);
-            else
-                reader.Dispose();
             return extractedCount;
         }
 
@@ -84,7 +82,7 @@ namespace HarukaStudio.CLI
                 if (bundleFile.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, bundleFile.fileList);
+                    return StreamFile.ExtractAll(extractPath, bundleFile.fileList);
                 }
             }
             catch (NotSupportedException error)
@@ -103,7 +101,7 @@ namespace HarukaStudio.CLI
             if (webFile.fileList.Count > 0)
             {
                 var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                return ExtractStreamFile(extractPath, webFile.fileList);
+                return StreamFile.ExtractAll(extractPath, webFile.fileList);
             }
             return 0;
         }
@@ -149,7 +147,7 @@ namespace HarukaStudio.CLI
                 if (mhy0File.fileList.Count > 0)
                 {
                     var extractPath = Path.Combine(savePath, reader.FileName + "_unpacked");
-                    return ExtractStreamFile(extractPath, mhy0File.fileList);
+                    return StreamFile.ExtractAll(extractPath, mhy0File.fileList);
                 }
             }
             catch (InvalidCastException)
@@ -157,30 +155,6 @@ namespace HarukaStudio.CLI
                 Logger.Error($"Game type mismatch, Expected {nameof(Mhy)} but got {Game.Name} ({Game.GetType().Name}) !!");
             }
             return 0;
-        }
-
-        private static int ExtractStreamFile(string extractPath, List<StreamFile> fileList)
-        {
-            int extractedCount = 0;
-            foreach (var file in fileList)
-            {
-                var filePath = Path.Combine(extractPath, file.path);
-                var fileDirectory = Path.GetDirectoryName(filePath);
-                if (!Directory.Exists(fileDirectory))
-                {
-                    Directory.CreateDirectory(fileDirectory);
-                }
-                if (!File.Exists(filePath))
-                {
-                    using (var fileStream = File.Create(filePath))
-                    {
-                        file.stream.CopyTo(fileStream);
-                    }
-                    extractedCount += 1;
-                }
-                file.stream.Dispose();
-            }
-            return extractedCount;
         }
 
         public static void UpdateContainers()
@@ -253,6 +227,12 @@ namespace HarukaStudio.CLI
                 }
             }
 
+            if (assetsManager.FilterData.Items.Count > 0)
+            {
+                var matchesMap = assetsManager.FilterData.CreateMatcher();
+                exportableAssets.RemoveAll(item => !matchesMap(item.Asset));
+                return;
+            }
             var matches = exportableAssets.Where(x =>
             {
                 var isMatchRegex = nameFilters.IsNullOrEmpty() || nameFilters.Any(y => y.IsMatch(x.Text));
@@ -378,14 +358,7 @@ namespace HarukaStudio.CLI
                         }
                         break;
                     case AssetGroupOption.BySource: //source file
-                        if (string.IsNullOrEmpty(asset.SourceFile.originalPath))
-                        {
-                            exportPath = Path.Combine(savePath, asset.SourceFile.fileName + "_export");
-                        }
-                        else
-                        {
-                            exportPath = Path.Combine(savePath, Path.GetFileName(asset.SourceFile.originalPath) + "_export", asset.SourceFile.fileName);
-                        }
+                        exportPath = asset.SourceFile.GetSourceExportDirectory(savePath);
                         break;
                     default:
                         exportPath = savePath;
@@ -464,6 +437,8 @@ namespace HarukaStudio.CLI
                             writer.WriteEndElement();
                             writer.WriteElementString("PathID", asset.PathID.ToString());
                             writer.WriteElementString("Source", asset.Source);
+                            if (asset.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.ArchiveEntry);
+                            writer.WriteElementString("Offset", XmlConvert.ToString(asset.Offset));
                             writer.WriteEndElement();
                         }
                         writer.WriteEndElement();

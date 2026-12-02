@@ -13,7 +13,7 @@ namespace HarukaStudio
         IReadOnlyList<NativeMaterialSource> MaterialSources = null, IReadOnlyList<NativeDungeon> Dungeons = null,
         string LayoutVersion = null)
     {
-        public bool IsJson => Json.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
+        public bool IsJson => Json.ValueKind != JsonValueKind.Undefined;
         public bool Recognized => IsJson || Avatars != null || TextMap != null || Depots != null ||
             Skills != null || Levels != null || Promotions != null || Weapons != null || Materials != null ||
             MaterialSources != null || Dungeons != null || Effects?.Recognized == true;
@@ -45,18 +45,8 @@ namespace HarukaStudio
 
         private static BinDataInspection InspectCandidate(ReadOnlySpan<byte> bytes, int totalLength, byte key, BinDataTextMap index)
         {
-            var json = bytes.StartsWith("\uFEFF"u8) ? bytes[3..] : bytes;
-            if (bytes.Length == totalLength && totalLength <= JsonProbeLimit && LooksLikeJson(json))
-            {
-                if (Utf8.IsValid(json))
-                {
-                    try
-                    {
-                        return new(key, JsonSerializer.Deserialize<JsonElement>(json));
-                    }
-                    catch (JsonException) { }
-                }
-            }
+            if (bytes.Length == totalLength && totalLength <= JsonProbeLimit && TryReadJson(bytes, out var json))
+                return new(key, json);
             if (bytes.Length == totalLength)
             {
                 if (BinDataAvatarProbe.Inspect(bytes) is { } avatars) return new(key, Avatars: avatars, LayoutVersion: Version(avatars.IsBeta752));
@@ -76,12 +66,25 @@ namespace HarukaStudio
 
         private static string Version(bool beta) => beta ? "7.2.52" : "7.2.0";
 
+        internal static bool TryReadJson(ReadOnlySpan<byte> bytes, out JsonElement json)
+        {
+            json = default;
+            if (bytes.StartsWith("\uFEFF"u8)) bytes = bytes[3..];
+            if (!LooksLikeJson(bytes) || !Utf8.IsValid(bytes)) return false;
+            try
+            {
+                json = JsonSerializer.Deserialize<JsonElement>(bytes);
+                return true;
+            }
+            catch (JsonException) { return false; }
+        }
+
         private static bool LooksLikeJson(ReadOnlySpan<byte> bytes)
         {
             foreach (int value in bytes)
             {
                 if (value is not (' ' or '\r' or '\n' or '\t'))
-                    return value is '{' or '[';
+                    return value is '{' or '[' or '"' or '-' or 't' or 'f' or 'n' or >= '0' and <= '9';
             }
             return false;
         }

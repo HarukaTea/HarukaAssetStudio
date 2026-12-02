@@ -1,4 +1,7 @@
-﻿using System.IO;
+﻿using K4os.Hash.xxHash;
+using System;
+using System.Buffers;
+using System.IO;
 
 namespace HarukaStudio
 {
@@ -8,17 +11,39 @@ namespace HarukaStudio
 
         public static void CopyTo(this Stream source, Stream destination, long size)
         {
-            var buffer = new byte[BufferSize];
-            for (var left = size; left > 0; left -= BufferSize)
+            ArgumentOutOfRangeException.ThrowIfNegative(size);
+            if (size == 0) return;
+            var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(size, BufferSize));
+            try
             {
-                int toRead = BufferSize < left ? BufferSize : (int)left;
-                int read = source.Read(buffer, 0, toRead);
-                destination.Write(buffer, 0, read);
-                if (read != toRead)
+                while (size > 0)
                 {
-                    return;
+                    int count = (int)Math.Min(size, buffer.Length);
+                    source.ReadExactly(buffer, 0, count);
+                    destination.Write(buffer, 0, count);
+                    size -= count;
                 }
             }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
+        }
+
+        internal static ulong ComputeHash(this Stream source, long size)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(size);
+            var hasher = new XXH64();
+            var buffer = ArrayPool<byte>.Shared.Rent(0x10000);
+            try
+            {
+                while (size > 0)
+                {
+                    int count = (int)Math.Min(size, buffer.Length);
+                    source.ReadExactly(buffer, 0, count);
+                    hasher.Update(buffer, 0, count);
+                    size -= count;
+                }
+                return hasher.Digest();
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
         }
 
         public static void AlignStream(this Stream stream)

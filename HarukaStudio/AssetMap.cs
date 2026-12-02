@@ -7,11 +7,21 @@ namespace HarukaStudio
 {
     public static class StringCache
     {
-        private static readonly HashSet<string> _cache = new(StringComparer.Ordinal);
+        // AssetEntry setters run synchronously during map deserialization and bundle processing.
+        [ThreadStatic] private static HashSet<string> _cache;
+
+        internal static IDisposable BeginScope() => new Scope();
+
+        private sealed class Scope : IDisposable
+        {
+            private readonly HashSet<string> previous = _cache;
+            public Scope() => _cache = new(StringComparer.Ordinal);
+            public void Dispose() => _cache = previous;
+        }
 
         public static string Get(string value)
         {
-            if (value == null) return null;
+            if (value == null || _cache == null) return value;
 
             if (_cache.TryGetValue(value, out var cached))
                 return cached;
@@ -21,15 +31,14 @@ namespace HarukaStudio
         }
 
         /// <summary>
-        /// Drop interned strings. Call between map-build files so unique asset names
-        /// from already-flushed entries do not accumulate across an entire game dump.
+        /// Drop paths interned in the current synchronous map operation.
         /// </summary>
         public static void Clear()
         {
-            _cache.Clear();
+            _cache?.Clear();
         }
 
-        public static int Count => _cache.Count;
+        public static int Count => _cache?.Count ?? 0;
     }
 
     [MessagePackObject]
@@ -85,6 +94,14 @@ namespace HarukaStudio
 
         [Key(6)]
         public long Offset { get; set; } = -1;
+
+        private string _archiveEntry;
+        [Key(7), Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string ArchiveEntry
+        {
+            get => _archiveEntry;
+            set => _archiveEntry = StringCache.Get(value?.Replace('\\', '/'));
+        }
 
         private string GetPropertyValue(string propertyName)
         {

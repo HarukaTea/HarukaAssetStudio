@@ -14,11 +14,12 @@ internal sealed partial class Workspace
     private static readonly string[] ExplorerTabs = ["场景层级", "资源列表", "资源类型"];
     private static readonly string[] PreviewTabs = ["预览", "序列化数据"];
     private static readonly (string Name, int Width)[] AssetColumns =
-        [("名称", 210), ("容器路径", 240), ("类型", 155), ("路径 ID", 140), ("大小", 85), ("SHA-256 哈希", 260)];
+        [("名称", 210), ("容器路径", 240), ("类型", 155), ("路径 ID", 140), ("大小", 85), ("资源哈希", 260)];
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
     private readonly HashSet<int> selectedAssets = [];
     private readonly HashSet<ClassIDType> filterTypes = [];
     private List<SceneNode> sceneRoots = [];
+    private (List<SceneNode> Roots, string Query, List<SceneNode> Nodes) sceneMatches;
     private List<AssetItem> visibleAssets = [];
     private readonly List<(SceneNode Node, int Depth)> sceneRows = [];
     private List<(TypeTreeItem Item, string Version)> classes = [];
@@ -27,6 +28,7 @@ internal sealed partial class Workspace
     private bool reverseSort, allTypes = true, showErrors = true, includeClips, mergeModels;
     private SceneNode sceneSelection;
     private AssetItem currentAsset;
+    private AssetItem contextAsset;
     private string assetSearch = "", sceneSearch = "", unityVersion = "";
     private string openDirectory = "", saveDirectory = "";
     private string cabName = "", bothName = "", contextCell = "", activeDialog = "";
@@ -144,16 +146,15 @@ internal sealed partial class Workspace
             if (paths is [var list] && Path.GetExtension(list).Equals(".txt", StringComparison.OrdinalIgnoreCase) && File.Exists(list))
                 paths = File.ReadAllLines(list).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
             var manager = Studio.assetsManager;
-            var size = await Task.Run(() => paths.Sum(path => Directory.Exists(path)
-                ? Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-                    .Sum(file => new FileInfo(file).Length)
-                : File.Exists(path) ? new FileInfo(path).Length : 0));
+            var files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
+                ? Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
+                : [path]).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            var size = await Task.Run(() => files.Sum(path => File.Exists(path) ? new FileInfo(path).Length : 0));
             var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
             if (GlobalMemoryStatusEx(ref memory) && size * 8.5 > memory.AvailablePhysical &&
                 !Confirm("加载这些文件可能超过可用内存。要继续吗？")) return;
 
             ClearWorkspace();
-            if (await TryLoadRawBinData(paths)) return;
             manager.SpecifyUnityVersion = unityVersion;
             manager.Game = Studio.Game;
             manager.FilterData = new AssetFilterData { Items = filter ?? [] };
@@ -162,14 +163,15 @@ internal sealed partial class Workspace
             SetStatus("正在加载资源…");
             var result = await Task.Run(() =>
             {
-                if (paths.Length == 1 && Directory.Exists(paths[0])) manager.LoadFolder(paths[0]);
-                else manager.LoadFiles(paths);
-                if (manager.assetsFileList.Count == 0 || manager.tokenSource.IsCancellationRequested)
-                    return (Name: "", Roots: new List<SceneNode>(), Classes: new List<(TypeTreeItem, string)>());
-                var (name, roots) = Studio.BuildAssetData();
+                var inputs = files.ToLookup(path => filter == null && IsRawBinFile(path));
+                var unityFiles = inputs[false].ToArray();
+                if (unityFiles.Length > 0) manager.LoadFiles(unityFiles);
+                var (name, roots) = manager.assetsFileList.Count > 0 && !manager.tokenSource.IsCancellationRequested
+                    ? Studio.BuildAssetData() : ("", new List<SceneNode>());
+                var rawReports = ReadRawBinData(inputs[true].ToArray());
                 var definitions = Studio.BuildClassStructure().SelectMany(version => version.Value.Values
                     .Select(item => (item, version.Key))).ToList();
-                return (Name: name, Roots: roots, Classes: definitions);
+                return (Name: name, Roots: roots, Classes: definitions, RawReports: rawReports);
             });
             if (manager.tokenSource.IsCancellationRequested)
             {
@@ -179,13 +181,23 @@ internal sealed partial class Workspace
             }
             sceneRoots = result.Roots;
             classes = result.Classes;
+            rawBinReports = result.RawReports;
+            Studio.exportableAssets.AddRange(rawBinReports.Keys);
             if (manager.assetsFileList.FirstOrDefault() is { } first)
                 window.Title = $"HarukaStudio {Program.DisplayVersion} - " +
                     $"{(string.IsNullOrEmpty(result.Name) ? "原神" : result.Name)} - {first.unityVersion} - {first.m_TargetPlatform}";
+            if (rawBinReports.Count > 0)
+            {
+                resourceTab = 1;
+                if (manager.assetsFileList.Count == 0) window.Title = $"HarukaStudio {Program.DisplayVersion} - 原始 BinData";
+                SendChrome();
+            }
             FilterAssets();
             RebuildScene();
             SendTreeState("classes");
-            SetStatus(manager.assetsFileList.Count == 0 ? "没有可加载的 Unity 文件。" :
+            SetStatus(rawBinReports.Count > 0
+                ? $"已加载 {manager.assetsFileList.Count:N0} 个 Unity 文件和 {rawBinReports.Count:N0} 份原始 BinData，识别 {rawBinReports.Values.Count(report => report.Recognized):N0} 份。"
+                : manager.assetsFileList.Count == 0 ? "没有可加载的 Unity 文件。" :
                 $"已加载 {manager.assetsFileList.Count:N0} 个文件，共 {Studio.exportableAssets.Count:N0} 项可导出资源。");
         });
 
@@ -197,6 +209,7 @@ internal sealed partial class Workspace
         sortColumn = -1;
         reverseSort = false;
         sceneRoots = [];
+        sceneMatches = default;
         sceneSearch = assetSearch = "";
         classes = [];
         selectedAssets.Clear();
@@ -219,8 +232,16 @@ internal sealed partial class Workspace
         assetRevision++;
         selectionAnchor = -1;
         selectedAssets.Clear();
+        contextAsset = null;
+        contextCell = "";
+        if (currentAsset != null)
+        {
+            currentAsset = null;
+            ResetPreview();
+        }
         SendAssetState();
         SendInspector();
+        SendMenus();
     }
 
     private void SendAssetState() => Send(new
@@ -256,13 +277,19 @@ internal sealed partial class Workspace
     private void SortAssets()
     {
         if (sortColumn < 0) return;
-        IComparable Value(AssetItem item) => sortColumn switch
+        visibleAssets.Sort((a, b) =>
         {
-            0 => item.Text, 1 => item.Container, 2 => item.TypeString,
-            3 => item.m_PathID, 4 => item.FullSize, _ => item.Hash
-        };
-        visibleAssets.Sort((a, b) => Comparer<IComparable>.Default.Compare(
-            Value(reverseSort ? b : a), Value(reverseSort ? a : b)));
+            if (reverseSort) (a, b) = (b, a);
+            return sortColumn switch
+            {
+                0 => string.Compare(a.Text, b.Text, StringComparison.CurrentCulture),
+                1 => string.Compare(a.Container, b.Container, StringComparison.CurrentCulture),
+                2 => string.Compare(a.TypeString, b.TypeString, StringComparison.CurrentCulture),
+                3 => a.m_PathID.CompareTo(b.m_PathID),
+                4 => a.FullSize.CompareTo(b.FullSize),
+                _ => string.Compare(a.Hash, b.Hash, StringComparison.CurrentCulture)
+            };
+        });
     }
 
     private void HandleAssets(string type, JsonElement message)
@@ -285,7 +312,6 @@ internal sealed partial class Workspace
                 break;
             case "assetSearch":
                 FilterAssets();
-                SendMenus();
                 break;
             case "assetSort" when column >= 0 && column < AssetColumns.Length:
                 reverseSort = sortColumn == column && !reverseSort;
@@ -298,9 +324,10 @@ internal sealed partial class Workspace
                 break;
             case "assetContext" when index >= 0 && index < count && column >= 0 && column < AssetColumns.Length:
                 if (!selectedAssets.Contains(index)) SelectAsset(index, false, false);
-                contextCell = visibleAssets[index].Cells()[column];
+                contextAsset = visibleAssets[index];
+                contextCell = contextAsset.Cells()[column];
                 ShowContext(message, Action("copyCell", "复制文本"), Action("exportSelectedAssetsMenuItem", "导出选中的资源"),
-                    Action("goToScene", "在场景层级中定位", currentAsset?.TreeNode != null), Action("openSource", "显示源文件"),
+                    Action("goToScene", "在场景层级中定位", contextAsset.TreeNode != null), Action("openSource", "显示源文件"),
                     Action("exportAnimatorClips", "导出动画器及选中的动画剪辑", Selection().Any(x => x.Type == ClassIDType.Animator)));
                 break;
             case "assetPreviewKey":
@@ -341,6 +368,11 @@ internal sealed partial class Workspace
     {
         sceneRows.Clear();
         AppendScene(sceneRoots, 0);
+        PublishScene(reveal);
+    }
+
+    private void PublishScene(bool reveal)
+    {
         sceneRevision++;
         SendTreeState("scene", reveal ? sceneRows.FindIndex(x => x.Node == sceneSelection) : -1);
     }
@@ -427,20 +459,37 @@ internal sealed partial class Workspace
     {
         try
         {
-            var filter = new Regex(query, RegexOptions.IgnoreCase, RegexTimeout);
-            IEnumerable<SceneNode> Descendants(IEnumerable<SceneNode> nodes) =>
-                nodes.SelectMany(node => Descendants(node.Nodes).Prepend(node));
-            var matches = Descendants(sceneRoots).Where(node => filter.IsMatch(node.Text)).ToList();
+            if (sceneMatches.Roots != sceneRoots || sceneMatches.Query != query)
+            {
+                var filter = new Regex(query, RegexOptions.IgnoreCase, RegexTimeout);
+                var found = new List<SceneNode>();
+                var pending = new Stack<SceneNode>();
+                for (int i = sceneRoots.Count - 1; i >= 0; i--) pending.Push(sceneRoots[i]);
+                while (pending.TryPop(out var node))
+                {
+                    if (filter.IsMatch(node.Text)) found.Add(node);
+                    for (int i = node.Nodes.Count - 1; i >= 0; i--) pending.Push(node.Nodes[i]);
+                }
+                sceneMatches = (sceneRoots, query, found);
+            }
+            var matches = sceneMatches.Nodes;
             if (matches.Count == 0) { SetStatus("找不到匹配的场景节点。"); return; }
             int match = sceneSearch == query ? (matches.IndexOf(sceneSelection) + 1) % matches.Count : 0;
             sceneSearch = query;
             sceneSelection = matches[match];
+            bool expanded = false;
             foreach (var node in all ? matches : [sceneSelection])
             {
                 if (check) CheckNode(parents ? node.Parent ?? node : node, true);
-                for (var parent = node.Parent; parent != null; parent = parent.Parent) parent.Expanded = true;
+                for (var parent = node.Parent; parent != null; parent = parent.Parent)
+                {
+                    if (parent.Expanded) continue;
+                    parent.Expanded = true;
+                    expanded = true;
+                }
             }
-            RebuildScene(true);
+            if (expanded) RebuildScene(true);
+            else PublishScene(true);
         }
         catch (ArgumentException ex) { SetStatus("搜索表达式无效。" + ex.Message); }
         catch (RegexMatchTimeoutException) { SetStatus("执行搜索表达式超时。"); }
@@ -465,7 +514,7 @@ internal sealed partial class Workspace
             data["路径 ID"] = item.RawSourcePath == null ? item.m_PathID.ToString() : "原始负载无 Unity 路径 ID";
             data["大小"] = $"{item.FullSize:N0} 字节";
             if (!string.IsNullOrEmpty(item.Container)) source["容器路径"] = item.Container;
-            if (!string.IsNullOrEmpty(item.Hash)) source["SHA-256 哈希"] = item.Hash;
+            if (!string.IsNullOrEmpty(item.Hash)) source["资源哈希"] = item.Hash;
             if (item.RawSourcePath != null) source["原始文件"] = item.RawSourcePath;
             file = item.SourceFile;
         }

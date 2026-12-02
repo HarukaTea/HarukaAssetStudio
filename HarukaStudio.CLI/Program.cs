@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using HarukaStudio.CLI.Properties;
 using Newtonsoft.Json;
 using static HarukaStudio.CLI.Studio;
@@ -12,13 +11,13 @@ namespace HarukaStudio.CLI
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static int Main(string[] args)
         {
             CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("en-US");
-            CommandLine.Init(args);
+            return CommandLine.Init(args);
         }
 
-        public static void Run(Options o)
+        public static int Run(Options o)
         {
             try
             {
@@ -28,65 +27,33 @@ namespace HarukaStudio.CLI
                 {
                     Console.WriteLine("Invalid Game !!");
                     Console.WriteLine(GameManager.SupportedGames());
-                    return;
+                    return 1;
                 }
 
+                var filters = o.TypeFilter?.Select(OptionsBinder.ParseTypeFilter).ToArray() ?? [];
                 Studio.Game = game;
                 Logger.Default = new ConsoleLogger { UseColor = CommandLine.UseColor };
                 Logger.Flags = o.LoggerFlags.Aggregate((e, x) => e |= x);
                 Logger.FileName = "cli-log.txt";
                 Logger.FileLogging = Settings.Default.enableFileLogging;
+                int previousErrors = Logger.ErrorCount;
                 AssetsHelper.Minimal = Settings.Default.minimalAssetMap;
                 AssetsHelper.SetUnityVersion(o.UnityVersion);
 
                 TypeFlags.SetTypes(TypeFlags.ParseTypes(Settings.Default.types));
 
-                var classTypeFilter = Array.Empty<ClassIDType>();
-                if (!o.TypeFilter.IsNullOrEmpty())
+                var classTypeFilter = filters.Select(filter => filter.Type).ToArray();
+                if (filters.Length > 0)
                 {
                     var exportTexture2D = false;
                     var exportMaterial = false;
-                    var classTypeFilterList = new List<ClassIDType>();
-                    for (int i = 0; i < o.TypeFilter.Length; i++)
+                    foreach (var (type, flags) in filters)
                     {
-                        var typeStr = o.TypeFilter[i];
-                        var type = ClassIDType.UnknownType;
-                        var flag = TypeFlag.Both;
-                    
-                        try
-                        {
-                            if (typeStr.Contains(':'))
-                            {
-                                var param = typeStr.Split(':');
-                    
-                                flag = (TypeFlag)Enum.Parse(typeof(TypeFlag), param[1], true);
-                    
-                                typeStr = param[0];
-                            }
-                    
-                            type = (ClassIDType)Enum.Parse(typeof(ClassIDType), typeStr, true);
-
-                            if (type == ClassIDType.Texture2D)
-                            {
-                                exportTexture2D = flag.HasFlag(TypeFlag.Export);
-                            }
-                            else if (type == ClassIDType.Material)
-                            {
-                                exportMaterial = flag.HasFlag(TypeFlag.Export);
-                            }
-                    
-                            TypeFlags.SetType(type, flag.HasFlag(TypeFlag.Parse), flag.HasFlag(TypeFlag.Export));
-                    
-                            classTypeFilterList.Add(type);
-                        }
-                        catch(Exception e)
-                        {
-                            Logger.Error($"{typeStr} has invalid format, skipping...");
-                            continue;
-                        }
+                        bool export = flags.HasFlag(TypeFlag.Export);
+                        if (type == ClassIDType.Texture2D) exportTexture2D = export;
+                        else if (type == ClassIDType.Material) exportMaterial = export;
+                        TypeFlags.SetType(type, flags.HasFlag(TypeFlag.Parse), export);
                     }
-
-                    classTypeFilter = classTypeFilterList.ToArray();
 
                     if (ClassIDType.GameObject.CanExport() || ClassIDType.Animator.CanExport())
                     {
@@ -124,7 +91,7 @@ namespace HarukaStudio.CLI
 
                 if (o.AIFile != null && game.Type.IsGI())
                 {
-                    ResourceIndex.FromFile(o.AIFile.FullName);
+                    if (!ResourceIndex.TryLoad(o.AIFile.FullName)) return 1;
                 }
 
                 if (o.DummyDllFolder != null)
@@ -132,49 +99,55 @@ namespace HarukaStudio.CLI
                     assemblyLoader.Load(o.DummyDllFolder.FullName);
                 }
 
-                Logger.Info("Scanning for files...");
-                var files = o.Input.Attributes.HasFlag(FileAttributes.Directory) ? Directory.GetFiles(o.Input.FullName, "*.*", SearchOption.AllDirectories).OrderBy(x => x.Length).ToArray() : new string[] { o.Input.FullName };
-                Logger.Info($"Found {files.Length} files");
+                bool directoryInput = Directory.Exists(o.Input.FullName);
+                if (!directoryInput && !File.Exists(o.Input.FullName))
+                    throw new FileNotFoundException("Input path does not exist.", o.Input.FullName);
+                string baseFolder = directoryInput ? o.Input.FullName : o.Input.DirectoryName;
+                string[] files;
+                ILookup<string, AssetEntry> mapEntries = null;
 
-                if (o.MapOp.HasFlag(MapOpType.CABMap))
+                bool loadMap = o.MapOp.HasFlag(MapOpType.Load);
+                bool cabMap = o.MapOp.HasFlag(MapOpType.CABMap);
+                bool assetMap = o.MapOp.HasFlag(MapOpType.AssetMap);
+                if (loadMap && cabMap)
                 {
-                    if (o.MapOp.HasFlag(MapOpType.Load))
-                    {
-                        AssetsHelper.BuildCABMap(files, o.MapName, o.Input.FullName, game);
-                    }
-                    else
-                    {
-                        AssetsHelper.LoadCABMapInternal(o.MapName);
-                        assetsManager.ResolveDependencies = true;
-                    }
+                    if (!AssetsHelper.LoadCABMapInternal(o.MapName)) return 1;
+                    assetsManager.ResolveDependencies = true;
                 }
-                if (o.MapOp.HasFlag(MapOpType.AssetMap))
+                if (loadMap && assetMap)
                 {
-                    if (o.MapOp.HasFlag(MapOpType.Load))
-                    {
-                        files = AssetsHelper.ParseAssetMap(o.MapName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter);
-                    }
-                    else
-                    {
-                        Task.Run(() => AssetsHelper.BuildAssetMap(files, o.MapName, game, o.Output.FullName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter)).Wait();
-                    }
+                    mapEntries = AssetsHelper.ReadAssetMapEntries(o.MapName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter)
+                        .ToLookup(entry => Path.GetFullPath(entry.Source), StringComparer.OrdinalIgnoreCase);
+                    files = mapEntries.Select(group => group.Key).ToArray();
                 }
-                if (o.MapOp.HasFlag(MapOpType.Both))
+                else
                 {
-                    Task.Run(() => AssetsHelper.BuildBoth(files, o.MapName, o.Input.FullName, game, o.Output.FullName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter)).Wait();
+                    Logger.Info("Scanning for files...");
+                    files = directoryInput
+                        ? Directory.EnumerateFiles(o.Input.FullName, "*.*", SearchOption.AllDirectories).OrderBy(x => x.Length).ToArray()
+                        : [o.Input.FullName];
                 }
-                if (o.MapOp.Equals(MapOpType.None) || o.MapOp.HasFlag(MapOpType.Load))
+                Logger.Info($"Found {files.Length} files");
+                if (o.MapOp.HasFlag(MapOpType.Both) || (!loadMap && cabMap && assetMap))
+                    AssetsHelper.BuildBoth(files, o.MapName, baseFolder, game, o.Output.FullName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter).GetAwaiter().GetResult();
+                else if (!loadMap && cabMap)
+                    AssetsHelper.BuildCABMap(files, o.MapName, baseFolder, game);
+                else if (!loadMap && assetMap)
+                    AssetsHelper.BuildAssetMap(files, o.MapName, game, o.Output.FullName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter).GetAwaiter().GetResult();
+
+                if (files.Length > 0 && (o.MapOp.Equals(MapOpType.None) || loadMap))
                 {
                     var i = 0;
 
-                    var path = Path.GetDirectoryName(Path.GetFullPath(files[0]));
-                    ImportHelper.MergeSplitAssets(path);
                     var toReadFile = ImportHelper.ProcessingSplitFiles(files.ToList());
 
                     var fileList = new List<string>(toReadFile);
                     foreach (var file in fileList)
                     {
-                        assetsManager.LoadFiles(file);
+                        assetsManager.FilterData.Items = mapEntries == null ? [] :
+                            mapEntries[file].Select(AssetsManager.AssetFilterDataItem.FromEntry).ToList();
+                        if (mapEntries != null && assetsManager.FilterData.Items.Count == 0) continue;
+                        assetsManager.LoadFiles([file], mergeSplitAssets: false);
                         if (assetsManager.assetsFileList.Count > 0)
                         {
                             BuildAssetData(classTypeFilter, o.NameFilter, o.ContainerFilter, ref i);
@@ -190,12 +163,14 @@ namespace HarukaStudio.CLI
                     File.WriteAllLines("./Maps/VOStrings_Sorted.txt", VOStrings.Distinct().OrderBy(p => p));
                     File.WriteAllLines("./Maps/EventStrings_Sorted.txt", EventStrings.Distinct().OrderBy(p => p));
                 }
+                return Logger.ErrorCount == previousErrors ? 0 : 1;
             }
             catch (Exception e)
             {
-                Console.WriteLine(e);
+                Console.Error.WriteLine(e);
                 if (Logger.FileLogging && Logger.Flags.HasFlag(LoggerEvent.Error))
                     Logger.File.Log(LoggerEvent.Error, e.ToString());
+                return 1;
             }
             finally
             {

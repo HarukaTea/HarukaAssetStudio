@@ -22,6 +22,7 @@ internal sealed partial class Workspace
     private AssetIndexVersionItem[] indexVersions = [];
     private string indexVersion = "无";
     private bool cabLoaded, fetchingVersions;
+    private CancellationTokenSource mapCancellation;
 
     private Menu[] GetMenus()
     {
@@ -97,7 +98,7 @@ internal sealed partial class Workspace
         if (id == "cancel")
         {
             Studio.assetsManager.tokenSource.Cancel();
-            AssetsHelper.tokenSource.Cancel();
+            mapCancellation?.Cancel();
             return;
         }
         if (busy) return;
@@ -114,8 +115,9 @@ internal sealed partial class Workspace
             case "reset":
                 ClearWorkspace(); AssetsHelper.Clear(); ClearMapBrowser();
                 textMap = null;
+                textMapRevision++;
                 cabLoaded = false;
-                SetStatus("就绪"); await RunOperation(LoadBundledTextMap); return;
+                SetStatus("就绪"); await RunOperation(() => LoadTextMap()); return;
             case "exportAllAssetsMenuItem": await ExportSelection("all", ExportType.Convert); return;
             case "exportSelectedAssetsMenuItem": await ExportSelection("selected", ExportType.Convert); return;
             case "exportFilteredAssetsMenuItem": await ExportSelection("filtered", ExportType.Convert); return;
@@ -128,12 +130,12 @@ internal sealed partial class Workspace
             case "copyCell": if (!string.IsNullOrEmpty(contextCell)) Clipboard.SetText(contextCell); return;
             case "copyImage": CopyPreviewImage(); return;
             case "openSource":
-                var sourcePath = currentAsset?.RawSourcePath ?? currentAsset?.SourceFile?.originalPath ?? currentAsset?.SourceFile?.fullName;
+                var sourcePath = contextAsset?.RawSourcePath ?? contextAsset?.SourceFile?.SourcePath;
                 if (File.Exists(sourcePath))
                     Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{sourcePath}\"" });
                 return;
             case "goToScene":
-                if (currentAsset?.TreeNode is { } node)
+                if (contextAsset?.TreeNode is { } node)
                 {
                     sceneSelection = node;
                     for (var parent = node.Parent; parent != null; parent = parent.Parent) parent.Expanded = true;
@@ -189,14 +191,13 @@ internal sealed partial class Workspace
                 }
                 break;
             case "loadIndex":
-                if (PickFiles("资源索引（JSON）|*.json", false) is [var path]) await LoadIndex(() => Task.FromResult(path));
+                if (PickFiles("资源索引（JSON）|*.json", false) is [var path]) await LoadIndex(() => Task.FromResult(path), "无");
                 return;
             case "importTextMap": await ImportTextMap(); return;
             case "indexVersion":
                 if (indexVersions.FirstOrDefault(x => x.ToString() == value) is { } version)
                 {
-                    indexVersion = value;
-                    await LoadIndex(() => AIVersionManager.FetchAI(version.Version));
+                    await LoadIndex(() => AIVersionManager.FetchAI(version.Version), value);
                     UpdateVersions();
                 }
                 return;
@@ -301,7 +302,8 @@ internal sealed partial class Workspace
         await RunOperation(async () =>
         {
             var count = await Task.Run(() => folder ? Studio.ExtractFolder(paths[0], output) : Studio.ExtractFile(paths, output));
-            SetStatus($"已解包 {count:N0} 个文件。");
+            SetStatus(Studio.assetsManager.tokenSource.IsCancellationRequested
+                ? $"已中止解包，已写出 {count:N0} 个文件。" : $"已解包 {count:N0} 个文件。");
         });
     }
 
@@ -326,17 +328,24 @@ internal sealed partial class Workspace
             !Confirm($"要替换现有的 CAB 依赖映射「{name}」吗？")) return;
         if (PickFolder("选择游戏文件夹") is not { } folder) return;
         if (command == "buildBoth" && (output = PickFolder("选择导出文件夹", true)) == null) return;
-        await RunOperation(() => Task.Run(async () =>
+        await RunOperation(async () =>
         {
-            AssetsHelper.SetUnityVersion(unityVersion);
-            var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
-            switch (command)
+            using var source = new CancellationTokenSource();
+            mapCancellation = source;
+            try
             {
-                case "buildCab": AssetsHelper.BuildCABMap(files, name, folder, Studio.Game); break;
-                case "buildBoth": await AssetsHelper.BuildBoth(files, name, folder, Studio.Game, output, format); break;
-                default: await AssetsHelper.BuildAssetMap(files, name, Studio.Game, output, format); break;
+                AssetsHelper.SetUnityVersion(unityVersion);
+                var files = await Task.Run(() => Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+                switch (command)
+                {
+                    case "buildCab": await Task.Run(() => AssetsHelper.BuildCABMap(files, name, folder, Studio.Game, source.Token)); break;
+                    case "buildBoth": await AssetsHelper.BuildBoth(files, name, folder, Studio.Game, output, format, cancellationToken: source.Token); break;
+                    default: await AssetsHelper.BuildAssetMap(files, name, Studio.Game, output, format, cancellationToken: source.Token); break;
+                }
             }
-        }));
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { SetStatus("已取消生成映射。"); }
+            finally { mapCancellation = null; }
+        });
     }
 
     private async Task LoadIndexVersions()
@@ -353,12 +362,13 @@ internal sealed partial class Workspace
         SendMenus();
     }
 
-    private Task LoadIndex(Func<Task<string>> fetch) => RunOperation(async () =>
+    private Task LoadIndex(Func<Task<string>> fetch, string version) => RunOperation(async () =>
     {
         if (Studio.SkipContainer) { SetStatus("容器路径解析已停用。"); return; }
         var path = await fetch();
         if (string.IsNullOrEmpty(path)) return;
-        await Task.Run(() => ResourceIndex.FromFile(path));
+        if (!await Task.Run(() => ResourceIndex.TryLoad(path))) { SetStatus("资源索引加载失败。"); return; }
+        indexVersion = version;
         Studio.UpdateContainers();
         FilterAssets();
     });

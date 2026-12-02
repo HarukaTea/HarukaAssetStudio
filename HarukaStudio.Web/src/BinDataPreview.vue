@@ -15,6 +15,7 @@ export interface BinDataReport {
   json: string | null
   columns: string[] | null
   rows: (string | number | null)[][] | null
+  virtualizeRows: boolean
   links: { path: string; hash: number; translation: string | null; length?: number | null }[]
   nativeAvatarText: boolean
   depotIds: number[] | null
@@ -39,6 +40,10 @@ const showHex = ref(!report.recognized)
 const hexKey = ref(report.selectedKey)
 const query = ref('')
 const rowTable = ref<HTMLElement>()
+const rowHeight = 28
+const scrollTop = ref(0)
+const viewportHeight = ref(0)
+let tableResize: ResizeObserver | undefined
 const openAvatar = ref<number | null>(null)
 const openDepot = ref<number | null>(null)
 const openPromotion = ref<{ kind: 'avatar' | 'weapon'; id?: number; groupId?: number } | null>(null)
@@ -65,10 +70,19 @@ function requestNativeText() {
   if (report.nativeAvatarText) bridge?.postMessage({ type: 'previewNativeAvatarText', revision })
 }
 onMounted(() => {
+  if (report.virtualizeRows && rowTable.value) {
+    const table = rowTable.value
+    viewportHeight.value = table.clientHeight
+    tableResize = new ResizeObserver(() => { viewportHeight.value = table.clientHeight })
+    tableResize.observe(table)
+  }
   bridge?.addEventListener('message', receiveNativeText)
   requestNativeText()
 })
-onUnmounted(() => bridge?.removeEventListener('message', receiveNativeText))
+onUnmounted(() => {
+  tableResize?.disconnect()
+  bridge?.removeEventListener('message', receiveNativeText)
+})
 watch(() => revision, () => {
   nativeText.value = undefined
   openAvatar.value = null
@@ -81,7 +95,15 @@ const matches = computed(() => {
   const rows = report.rows ?? []
   return needle ? rows.filter(row => row.some(value => value != null && String(value).toLowerCase().includes(needle))) : rows
 })
-watch(query, () => { rowTable.value?.scrollTo({ top: 0 }) })
+const firstRow = computed(() => report.virtualizeRows ? Math.max(0, Math.floor(scrollTop.value / rowHeight) - 5) : 0)
+const endRow = computed(() => report.virtualizeRows
+  ? Math.min(matches.value.length, firstRow.value + Math.ceil(viewportHeight.value / rowHeight) + 12)
+  : matches.value.length)
+const visibleRows = computed(() => report.virtualizeRows ? matches.value.slice(firstRow.value, endRow.value) : matches.value)
+watch(query, () => {
+  scrollTop.value = 0
+  rowTable.value?.scrollTo({ top: 0 })
+})
 const avatars = computed(() => {
   const needle = query.value.trim().toLowerCase()
   const rows = report.avatars?.map(a => {
@@ -121,10 +143,14 @@ const hexDump = computed(() => {
       <h2>配置记录</h2>
       <label>查找字段 <input type="search" v-model="query" placeholder="ID、名称、哈希或数值"></label>
       <p class="muted" role="status">共 {{ size(report.rows.length) }} 行<span v-if="query.trim()">，匹配 {{ size(matches.length) }} 行</span>。</p>
-      <div ref="rowTable" class="row-table" role="region" aria-label="配置记录" tabindex="0"><table>
+      <div ref="rowTable" class="row-table" role="region" aria-label="配置记录" tabindex="0"
+        @scroll.passive="scrollTop = rowTable?.scrollTop ?? 0"><table :class="{ windowed: report.virtualizeRows }"
+          :style="{ '--row-height': rowHeight + 'px' }" :aria-rowcount="matches.length + 1">
         <thead><tr><th v-for="c in report.columns" :key="c">{{ c }}</th><th v-if="report.depotIds || report.weaponIds || report.promotionGroups">操作</th></tr></thead>
-        <tbody><tr v-for="row in matches" :key="report.promotionGroups ? `${row[0]}:${row[1]}` : String(row[0])">
-          <td v-for="(value, i) in row" :key="i">{{ value ?? '—' }}</td>
+        <tbody>
+        <tr v-if="firstRow" aria-hidden="true" class="spacer"><td :colspan="report.columns.length" :style="{ height: firstRow * rowHeight + 'px' }"></td></tr>
+        <tr v-for="(row, index) in visibleRows" :key="report.promotionGroups ? `${row[0]}:${row[1]}` : String(row[0])" :aria-rowindex="firstRow + index + 2">
+          <td v-for="(value, i) in row" :key="i" :title="report.virtualizeRows ? String(value ?? '—') : undefined">{{ value ?? '—' }}</td>
           <td v-if="report.depotIds || report.weaponIds || report.promotionGroups">
             <button v-if="depotIds.has(Number(row[0]))" type="button" :aria-expanded="openDepot === Number(row[0])"
               @click="openDepot = openDepot === Number(row[0]) ? null : Number(row[0])">
@@ -140,7 +166,9 @@ const hexDump = computed(() => {
               {{ openPromotion?.groupId === Number(row[0]) ? '收起突破材料' : '查看突破材料' }}
             </button>
           </td>
-        </tr></tbody>
+        </tr>
+        <tr v-if="endRow < matches.length" aria-hidden="true" class="spacer"><td :colspan="report.columns.length" :style="{ height: (matches.length - endRow) * rowHeight + 'px' }"></td></tr>
+        </tbody>
       </table></div>
       <SkillPanel v-if="openDepot != null" :key="openDepot" :revision="revision" :avatar-id="0" :depot-id="openDepot"
         :candidates="[]" :has-map="!!report.mapSource" @import-map="$emit('importMap')" />
@@ -241,6 +269,11 @@ td, pre { font: 12px/1.5 var(--studio-mono); }
 .translation { font: inherit; white-space: pre-wrap; }
 .row-table { max-height: 60vh; overflow: auto; }
 .row-table th { position: sticky; top: 0; background: var(--studio-bg); white-space: nowrap; }
+.windowed { table-layout: fixed; min-width: 54rem; margin: 0; overflow-anchor: none; }
+.windowed th:nth-child(1), .windowed th:last-child { width: 10%; }
+.windowed th:nth-child(5) { width: 29%; }
+.windowed td { box-sizing: border-box; height: var(--row-height); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.windowed .spacer td { border: 0; padding: 0; }
 pre { overflow-x: auto; margin: 6px 0; padding: 8px; background: var(--studio-bg); }
 details { margin-top: 14px; border-top: 1px solid var(--studio-line); padding-top: 8px; }
 summary { cursor: pointer; }

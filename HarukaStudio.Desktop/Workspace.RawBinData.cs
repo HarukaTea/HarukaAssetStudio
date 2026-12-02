@@ -4,7 +4,7 @@ namespace HarukaStudio.Desktop;
 
 internal sealed partial class Workspace
 {
-    private readonly Dictionary<AssetItem, BinDataInspection> rawBinReports = [];
+    private Dictionary<AssetItem, BinDataInspection> rawBinReports = [];
     private static readonly string[] CompanionTables = ["AvatarExcelConfigData", "AvatarSkillDepotExcelConfigData",
         "AvatarSkillExcelConfigData", "ProudSkillExcelConfigData", "WeaponExcelConfigData",
         .. NativePromotionCatalog.TableNames];
@@ -15,7 +15,8 @@ internal sealed partial class Workspace
         var name = Path.GetFileNameWithoutExtension(path);
         return extension.Equals(".bin", StringComparison.OrdinalIgnoreCase) ||
             extension.Equals(".MiHoYoBinData", StringComparison.OrdinalIgnoreCase) ||
-            (extension.Length == 0 && name.Length == 8 && name.All(Uri.IsHexDigit));
+            (extension.Length == 0 && (name.Length == 8 && name.All(Uri.IsHexDigit) ||
+                CompanionTables.Contains(name, StringComparer.OrdinalIgnoreCase)));
     }
 
     private Func<BinDataInspection[]> CaptureRawReports(string folder)
@@ -28,19 +29,18 @@ internal sealed partial class Workspace
             ? e.Report : BinDataInspector.Inspect(e.Data, key)).ToArray();
     }
 
-    private async Task<bool> TryLoadRawBinData(string[] paths)
+    private static bool IsRawBinFile(string path)
     {
-        string[] files = paths is [var directory] && Directory.Exists(directory)
-            ? Directory.GetFiles(directory).Where(IsRawBinName).ToArray() : paths;
-        if (files.Length == 0 || files.Any(path => !File.Exists(path) || !IsRawBinName(path))) return false;
-        // Do not intercept a Unity bundle merely because it has a .bin suffix.
-        foreach (var path in files)
-        {
-            if (new FileInfo(path).Length > 16 * 1024 * 1024) return false;
-            using var reader = new FileReader(path);
-            if (reader.FileType != FileType.ResourceFile) return false;
-        }
+        if (!IsRawBinName(path) || !File.Exists(path) || new FileInfo(path).Length > 16 * 1024 * 1024)
+            return false;
+        using var reader = new FileReader(path);
+        return reader.FileType == FileType.ResourceFile;
+    }
 
+    private Dictionary<AssetItem, BinDataInspection> ReadRawBinData(string[] files)
+    {
+        var reports = new Dictionary<AssetItem, BinDataInspection>();
+        if (files.Length == 0) return reports;
         var selected = files.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var siblingDirectory in files.Select(path => Path.GetDirectoryName(Path.GetFullPath(path))).Distinct())
         foreach (var table in CompanionTables)
@@ -48,28 +48,17 @@ internal sealed partial class Workspace
         foreach (var suffix in new[] { "", ".bin", ".MiHoYoBinData" })
         {
             var path = Path.Combine(siblingDirectory, name + suffix);
-            if (File.Exists(path) && new FileInfo(path).Length <= 16 * 1024 * 1024) selected.Add(path);
+            if (!selected.Contains(path) && IsRawBinFile(path)) selected.Add(path);
         }
         SetStatus("正在识别原始 BinData 并关联同目录配置表…");
         byte key = MiHoYoBinData.Encrypted ? MiHoYoBinData.Key : (byte)0;
-        var loaded = await Task.Run(() => selected.Select(path =>
+        foreach (var path in selected)
         {
+            if (Studio.assetsManager.tokenSource.IsCancellationRequested) break;
             var item = new AssetItem(path, File.ReadAllBytes(path));
             var report = BinDataInspector.Inspect(((MiHoYoBinData)item.Asset).RawData, key, textMap);
-            return (Item: item, Report: report);
-        }).ToArray());
-        foreach (var (item, report) in loaded)
-        {
-            Studio.exportableAssets.Add(item);
-            rawBinReports[item] = report;
+            reports.Add(item, report);
         }
-        window.Title = $"HarukaStudio {Program.DisplayVersion} - 原始 BinData";
-        resourceTab = 1;
-        FilterAssets();
-        RebuildScene();
-        SendTreeState("classes");
-        SendChrome();
-        SetStatus($"已加载 {loaded.Length} 份原始 BinData，识别 {loaded.Count(x => x.Report.Recognized)} 份。可查看关联技能、突破材料与获取途径。");
-        return true;
+        return reports;
     }
 }

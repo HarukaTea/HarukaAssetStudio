@@ -101,7 +101,7 @@ namespace HarukaStudio
                 nodes.Add(node);
             }
 
-            using var blocksStream = CreateStream(blocks.Sum(block => (long)block.uncompressedSize));
+            using var blocksStream = StreamFile.CreateBuffer(blocks.Sum(block => (long)block.uncompressedSize));
             ReadBlocks(reader, blocksStream);
             fileList = ReadFiles(blocksStream);
         }
@@ -110,15 +110,6 @@ namespace HarukaStudio
         {
             if (count < 0 || offset < 0 || offset > length - (long)count * elementSize)
                 throw new InvalidDataException("BLB3 metadata table is outside the header.");
-        }
-
-        private static Stream CreateStream(long length)
-        {
-            if (length < int.MaxValue)
-                return new MemoryStream((int)length);
-
-            var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.DeleteOnClose);
         }
 
         private void ReadBlocks(FileReader reader, Stream output)
@@ -182,36 +173,13 @@ namespace HarukaStudio
 
         private List<StreamFile> ReadFiles(Stream blocksStream)
         {
-            var files = new List<StreamFile>(nodes.Count);
-            try
+            foreach (var node in nodes)
             {
-                foreach (var node in nodes)
-                {
-                    if (node.offset < 0 || node.size < 0 || node.offset > blocksStream.Length - node.size)
-                        throw new InvalidDataException("BLB3 entry is outside the decompressed data.");
-                    if (string.IsNullOrWhiteSpace(node.path) || Path.IsPathRooted(node.path) || node.path.Contains(':') ||
-                        Array.Exists(node.path.Split('/', '\\'), part => part.TrimEnd(' ') == ".."))
-                        throw new InvalidDataException("Invalid BLB3 entry path.");
-
-                    var file = new StreamFile
-                    {
-                        path = node.path,
-                        fileName = Path.GetFileName(node.path),
-                        stream = CreateStream(node.size)
-                    };
-                    files.Add(file);
-                    blocksStream.Position = node.offset;
-                    blocksStream.CopyTo(file.stream, node.size);
-                    file.stream.Position = 0;
-                }
-                return files;
+                if (string.IsNullOrWhiteSpace(node.path) || Path.IsPathRooted(node.path) || node.path.Contains(':') ||
+                    Array.Exists(node.path.Split('/', '\\'), part => part.TrimEnd(' ') == ".."))
+                    throw new InvalidDataException("Invalid BLB3 entry path.");
             }
-            catch
-            {
-                foreach (var file in files)
-                    file.stream.Dispose();
-                throw;
-            }
+            return StreamFile.ReadEntries(blocksStream, nodes);
         }
     }
 }

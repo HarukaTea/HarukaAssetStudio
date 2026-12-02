@@ -22,6 +22,7 @@ internal sealed partial class Workspace
     private int previewRevision, dumpRevision;
     private bool dumpPrepared;
     private int textureMask = 15;
+    private SKBitmap previewImage;
     private bool previewReady, dumpReady, loopAudio;
     private FMOD.System fmod;
     private FMOD.Sound audioFile, playableSound;
@@ -78,8 +79,15 @@ internal sealed partial class Workspace
         }
     }
 
+    private void ReleasePreviewImage()
+    {
+        previewImage?.Dispose();
+        previewImage = null;
+    }
+
     private void ResetPreview()
     {
+        ReleasePreviewImage();
         StopAudio();
         skillFile = null;
         skillCatalog = null;
@@ -103,6 +111,7 @@ internal sealed partial class Workspace
 
     private void RefreshPreview(string classText = null)
     {
+        ReleasePreviewImage();
         var asset = currentAsset;
         previewBinData = null;
         previewAvatars = null;
@@ -116,6 +125,7 @@ internal sealed partial class Workspace
         }
         catch (Exception ex)
         {
+            ReleasePreviewImage();
             StopAudio();
             Logger.Warning("Could not preview the selected asset: " + ex.Message);
             preview = EmptyPreview;
@@ -148,8 +158,8 @@ internal sealed partial class Workspace
         switch (asset)
         {
             case Texture2D texture:
-                using (var image = texture.ConvertToImage(true))
                 {
+                    var image = previewImage ??= texture.ConvertToImage(true);
                     if (image == null) return EmptyPreview;
                     var settings = texture.m_TextureSettings;
                     string filter = settings.m_FilterMode switch { 0 => "点采样", 1 => "双线性", 2 => "三线性", _ => "" };
@@ -160,8 +170,10 @@ internal sealed partial class Workspace
                         $"环绕模式：{wrap}\n通道：{(channels.Length == 0 ? "无" : channels)}");
                 }
             case Sprite sprite:
-                using (var image = sprite.GetImage())
+                {
+                    var image = previewImage ??= sprite.GetImage();
                     return image == null ? EmptyPreview : EncodeImage(image, mask, $"宽度：{image.Width}\n高度：{image.Height}");
+                }
             case Font { m_FontData.Length: > 0 } font:
                 return new("font", font.m_FontData, "application/octet-stream");
             case TextAsset textAsset:
@@ -259,10 +271,11 @@ internal sealed partial class Workspace
         }
         int flag = key switch { 82 => 1, 71 => 2, 66 => 4, 65 => 8, _ => 0 };
         if (flag == 0 || preview.Mode != "image" || currentAsset == null) return;
-        textureMask ^= flag;
         try
         {
-            preview = MakePreview(currentAsset.Asset, textureMask);
+            int mask = textureMask ^ flag;
+            preview = MakePreview(currentAsset.Asset, mask);
+            textureMask = mask;
             previewRevision++;
             SendPreview();
         }
@@ -402,7 +415,7 @@ internal sealed partial class Workspace
             if (stride is not (3 or 4)) return EmptyPreview;
             int normalStride = (mesh.m_Normals?.Length ?? 0) / mesh.m_VertexCount;
             int colorStride = (mesh.m_Colors?.Length ?? 0) / mesh.m_VertexCount;
-            return Write(mesh.m_VertexCount, mesh.m_Indices.Select(index => (int)index),
+            return Write(mesh.m_VertexCount, MemoryMarshal.Cast<uint, int>(CollectionsMarshal.AsSpan(mesh.m_Indices)),
                 index => Triple(mesh.m_Vertices, index * stride),
                 normalStride is 3 or 4 ? index => Triple(mesh.m_Normals, index * normalStride) : null,
                 colorStride is 3 or 4 ? index => Triple(mesh.m_Colors, index * colorStride) : null);
@@ -420,30 +433,43 @@ internal sealed partial class Workspace
                         foreach (int index in face.VertexIndices) indices.Add(offset + submesh.BaseVertex + index);
                 offset += mesh.VertexList.Count;
             }
-            return Write(vertices.Length, indices, i => (vertices[i].Vertex.X, vertices[i].Vertex.Y, vertices[i].Vertex.Z),
+            return Write(vertices.Length, CollectionsMarshal.AsSpan(indices), i => (vertices[i].Vertex.X, vertices[i].Vertex.Y, vertices[i].Vertex.Z),
                 i => (vertices[i].Normal.X, vertices[i].Normal.Y, vertices[i].Normal.Z),
                 i => (vertices[i].Color.R, vertices[i].Color.G, vertices[i].Color.B));
         }
 
         private static (float, float, float) Triple(float[] input, int offset) => (input[offset], input[offset + 1], input[offset + 2]);
 
-        private static PreviewContent Write(int count, IEnumerable<int> source, Func<int, (float, float, float)> vertices,
+        private static PreviewContent Write(int count, ReadOnlySpan<int> source, Func<int, (float, float, float)> vertices,
             Func<int, (float, float, float)> normals, Func<int, (float, float, float)> colors)
         {
-            var indices = source.Chunk(3).Where(face => face.Length == 3 && face.All(i => i >= 0 && i < count)).SelectMany(x => x).ToArray();
-            if (count == 0 || indices.Length == 0) return EmptyPreview;
-            using var stream = new MemoryStream();
+            bool ValidFace(int a, int b, int c) => (uint)a < (uint)count && (uint)b < (uint)count && (uint)c < (uint)count;
+            int indexCount = 0;
+            for (int i = 0; i <= source.Length - 3; i += 3)
+                if (ValidFace(source[i], source[i + 1], source[i + 2])) indexCount += 3;
+            if (indexCount == 0) return EmptyPreview;
+
+            int attributes = 1 + (normals == null ? 0 : 1) + (colors == null ? 0 : 1);
+            var bytes = GC.AllocateUninitializedArray<byte>(checked(16 + count * 3 * sizeof(float) * attributes + indexCount * sizeof(int)));
+            using var stream = new MemoryStream(bytes);
             using var writer = new BinaryWriter(stream);
             writer.Write(count);
-            writer.Write(indices.Length);
+            writer.Write(indexCount);
             writer.Write(normals == null ? 0 : 1);
             writer.Write(colors == null ? 0 : 1);
             WriteArray(vertices);
             if (normals != null) WriteArray(normals);
             if (colors != null) WriteArray(colors);
-            foreach (int index in indices) writer.Write(index);
-            return new("model", stream.ToArray(), "application/octet-stream",
-                $"顶点：{count:N0}\n三角面：{indices.Length / 3:N0}");
+            for (int i = 0; i <= source.Length - 3; i += 3)
+            {
+                int a = source[i], b = source[i + 1], c = source[i + 2];
+                if (!ValidFace(a, b, c)) continue;
+                writer.Write(a);
+                writer.Write(b);
+                writer.Write(c);
+            }
+            return new("model", bytes, "application/octet-stream",
+                $"顶点：{count:N0}\n三角面：{indexCount / 3:N0}");
 
             void WriteArray(Func<int, (float, float, float)> read)
             {

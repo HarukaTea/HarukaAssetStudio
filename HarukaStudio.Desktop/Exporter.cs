@@ -1,8 +1,8 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System;
-using System.Buffers;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -29,70 +29,7 @@ namespace HarukaStudio.Desktop
 
                 if (isHDR)
                 {
-                    var buff = ArrayPool<Byte>.Shared.Rent((int)m_Texture2D.image_data.Size);
-                    m_Texture2D.image_data.GetData(buff);
-
-                    int outPutSize = m_Texture2D.m_Width * m_Texture2D.m_Height * 4;
-                    var stream = ArrayPool<Half>.Shared.Rent(outPutSize);
-
-                    for (var i = 0; i < outPutSize; i += 4)
-                    {
-                        stream[i] = Half.ToHalf(buff, i * 2);
-                        stream[i + 1] = Half.ToHalf(buff, i * 2 + 2);
-                        stream[i + 2] = Half.ToHalf(buff, i * 2 + 4);
-                        stream[i + 3] = Half.ToHalf(buff, i * 2 + 6);
-                    }
-
-                    var flippedStream = ArrayPool<Half>.Shared.Rent(outPutSize);
-
-                    for (int y = 0; y < m_Texture2D.m_Height; y++)
-                    {
-                        int rowSize = m_Texture2D.m_Width * 4;
-                        int srcRowStart = y * rowSize;
-                        int destRowStart = (m_Texture2D.m_Height - y - 1) * rowSize;
-
-                        Array.Copy(stream, srcRowStart, flippedStream, destRowStart, rowSize);
-                    }
-
-                    String header =
-                        "#?RADIANCE\n" +
-                        "PRIMARIES=0 0 0 0 0 0 0 0\nFORMAT=32-bit_rle_rgbe\n\n" +
-                        "-Y " + m_Texture2D.m_Height.ToString() + " +X " +
-                        m_Texture2D.m_Width.ToString() + "\n";
-
-                    using (var file = new BinaryWriter(File.OpenWrite(exportFullPath)))
-                    {
-                        file.Write(System.Text.Encoding.ASCII.GetBytes(header));
-
-                        // from https://github.com/Opioid/rgbe/blob/master/encode.go
-                        for (int i = 0; i != outPutSize; i += 4)
-                        {
-                            float maxComponent = Math.Max(flippedStream[i], System.Math.Max(flippedStream[i + 1], flippedStream[i + 2]));
-                            byte[] rgbe = new byte[4];
-
-                            if (maxComponent < 1e-32f)
-                            {
-                                rgbe[0] = rgbe[1] = rgbe[2] = rgbe[3] = 0;
-                            } else
-                            {
-                                int exponent;
-                                float mantissa = (float)Double.Frexp((double)maxComponent, out exponent);
-
-                                mantissa *= 256.0f / maxComponent;
-
-                                rgbe[0] = (byte)(flippedStream[i] * mantissa);
-                                rgbe[1] = (byte)(flippedStream[i + 1] * mantissa);
-                                rgbe[2] = (byte)(flippedStream[i + 2] * mantissa);
-
-                                rgbe[3] = (byte)(exponent + 128);
-                            }
-
-                            foreach (byte channel in rgbe)
-                            {
-                                file.Write(channel);
-                            }
-                        }
-                    }
+                    WriteHdr(m_Texture2D, exportFullPath);
 
                     return true;
                 } else
@@ -119,22 +56,60 @@ namespace HarukaStudio.Desktop
             {
                 if (!TryExportFile(exportPath, item, ".tex", out var exportFullPath))
                     return false;
-                File.WriteAllBytes(exportFullPath, m_Texture2D.image_data.GetData());
+                m_Texture2D.image_data.WriteData(exportFullPath, overwrite: false);
                 return true;
+            }
+        }
+
+        private static void WriteHdr(Texture2D texture, string path)
+        {
+            int width = texture.m_Width, height = texture.m_Height;
+            if (width <= 0 || height <= 0 || checked((long)width * height * 8) > texture.image_data.Size)
+                throw new InvalidDataException("Invalid RGBAHalf texture dimensions or payload length.");
+
+            var pixels = texture.image_data.GetData();
+            var row = new byte[width * 4];
+            var header = $"#?RADIANCE\nPRIMARIES=0 0 0 0 0 0 0 0\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n";
+            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            file.Write(Encoding.ASCII.GetBytes(header));
+            for (int y = height - 1; y >= 0; y--)
+            {
+                int src = y * width * 8;
+                for (int dst = 0; dst < row.Length; dst += 4, src += 8)
+                {
+                    float r = Half.ToHalf(pixels, src);
+                    float g = Half.ToHalf(pixels, src + 2);
+                    float b = Half.ToHalf(pixels, src + 4);
+                    float max = Math.Max(r, Math.Max(g, b));
+                    if (max < 1e-32f)
+                    {
+                        row.AsSpan(dst, 4).Clear();
+                        continue;
+                    }
+
+                    // RGBE encoding adapted from https://github.com/Opioid/rgbe/blob/master/encode.go
+                    float scale = (float)Double.Frexp(max, out int exponent);
+                    scale *= 256.0f / max;
+                    row[dst] = (byte)(r * scale);
+                    row[dst + 1] = (byte)(g * scale);
+                    row[dst + 2] = (byte)(b * scale);
+                    row[dst + 3] = (byte)(exponent + 128);
+                }
+                file.Write(row);
             }
         }
 
         public static bool ExportAudioClip(AssetItem item, string exportPath)
         {
             var m_AudioClip = (AudioClip)item.Asset;
-            var m_AudioData = m_AudioClip.m_AudioData.GetData();
-            if (m_AudioData == null || m_AudioData.Length == 0)
+            if (m_AudioClip.m_Size == 0)
                 return false;
             var converter = new AudioClipConverter(m_AudioClip);
-            if (Properties.Settings.Default.convertAudio && converter.IsSupport)
+            bool convertToWav = Properties.Settings.Default.convertAudio && converter.IsSupport;
+            if (!TryExportFile(exportPath, item, convertToWav ? ".wav" : converter.GetExtensionName(), out var exportFullPath))
+                return false;
+            if (convertToWav)
             {
-                if (!TryExportFile(exportPath, item, ".wav", out var exportFullPath))
-                    return false;
                 var buffer = converter.ConvertToWav();
                 if (buffer == null)
                     return false;
@@ -142,9 +117,7 @@ namespace HarukaStudio.Desktop
             }
             else
             {
-                if (!TryExportFile(exportPath, item, converter.GetExtensionName(), out var exportFullPath))
-                    return false;
-                File.WriteAllBytes(exportFullPath, m_AudioData);
+                m_AudioClip.m_AudioData.WriteData(exportFullPath, overwrite: false);
             }
             return true;
         }
@@ -194,43 +167,22 @@ namespace HarukaStudio.Desktop
 
         public static bool ExportMiHoYoBinData(AssetItem item, string exportPath)
         {
-            string exportFullPath;
-            if (item.Asset is MiHoYoBinData m_MiHoYoBinData)
+            if (item.Asset is not MiHoYoBinData bin) return false;
+            switch (bin.Dump())
             {
-                switch (m_MiHoYoBinData.Type)
-                {
-                    case MiHoYoBinDataType.JSON:
-                        
-                        if (!TryExportFile(exportPath, item, ".json", out exportFullPath))
-                            return false;
-                        var json = m_MiHoYoBinData.Dump() as string;
-                        if (json.Length != 0)
-                        {
-                            File.WriteAllText(exportFullPath, json);
-                            return true;
-                        }
-                        break;
-                    case MiHoYoBinDataType.Bytes:
-                        var extension = ".bin";
-                        if (Properties.Settings.Default.restoreExtensionName)
-                        {
-                            if (!string.IsNullOrEmpty(item.Container))
-                            {
-                                extension = Path.GetExtension(item.Container);
-                            }
-                        }
-                        if (!TryExportFile(exportPath, item, extension, out exportFullPath))
-                            return false;
-                        var bytes = m_MiHoYoBinData.Dump() as byte[];
-                        if (!bytes.IsNullOrEmpty())
-                        {
-                            File.WriteAllBytes(exportFullPath, bytes);
-                            return true;
-                        }
-                        break;
-                }
+                case string json:
+                    if (!TryExportFile(exportPath, item, ".json", out var jsonPath)) return false;
+                    File.WriteAllText(jsonPath, json);
+                    return true;
+                case byte[] bytes when bytes.Length > 0:
+                    var extension = Properties.Settings.Default.restoreExtensionName && !string.IsNullOrEmpty(item.Container)
+                        ? Path.GetExtension(item.Container) : ".bin";
+                    if (!TryExportFile(exportPath, item, extension, out var binaryPath)) return false;
+                    File.WriteAllBytes(binaryPath, bytes);
+                    return true;
+                default:
+                    return false;
             }
-            return false;
         }
 
         public static bool ExportFont(AssetItem item, string exportPath)
@@ -272,7 +224,7 @@ namespace HarukaStudio.Desktop
             }
             for (int v = 0; v < m_Mesh.m_VertexCount; v++)
             {
-                sb.AppendFormat("v {0} {1} {2}\r\n", -m_Mesh.m_Vertices[v * c], m_Mesh.m_Vertices[v * c + 1], m_Mesh.m_Vertices[v * c + 2]);
+                sb.AppendFormat(CultureInfo.InvariantCulture, "v {0} {1} {2}\r\n", -m_Mesh.m_Vertices[v * c], m_Mesh.m_Vertices[v * c + 1], m_Mesh.m_Vertices[v * c + 2]);
             }
             #endregion
 
@@ -290,7 +242,7 @@ namespace HarukaStudio.Desktop
                 }
                 for (int v = 0; v < m_Mesh.m_VertexCount; v++)
                 {
-                    sb.AppendFormat("vt {0} {1}\r\n", m_Mesh.m_UV0[v * c], m_Mesh.m_UV0[v * c + 1]);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "vt {0} {1}\r\n", m_Mesh.m_UV0[v * c], m_Mesh.m_UV0[v * c + 1]);
                 }
             }
             #endregion
@@ -308,12 +260,19 @@ namespace HarukaStudio.Desktop
                 }
                 for (int v = 0; v < m_Mesh.m_VertexCount; v++)
                 {
-                    sb.AppendFormat("vn {0} {1} {2}\r\n", -m_Mesh.m_Normals[v * c], m_Mesh.m_Normals[v * c + 1], m_Mesh.m_Normals[v * c + 2]);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "vn {0} {1} {2}\r\n", -m_Mesh.m_Normals[v * c], m_Mesh.m_Normals[v * c + 1], m_Mesh.m_Normals[v * c + 2]);
                 }
             }
             #endregion
 
             #region Face
+            string faceFormat = (m_Mesh.m_UV0?.Length > 0, m_Mesh.m_Normals?.Length > 0) switch
+            {
+                (true, true) => "f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}\r\n",
+                (true, false) => "f {0}/{0} {1}/{1} {2}/{2}\r\n",
+                (false, true) => "f {0}//{0} {1}//{1} {2}//{2}\r\n",
+                _ => "f {0} {1} {2}\r\n"
+            };
             int sum = 0;
             for (var i = 0; i < m_Mesh.m_SubMeshes.Count; i++)
             {
@@ -322,14 +281,15 @@ namespace HarukaStudio.Desktop
                 var end = sum + indexCount / 3;
                 for (int f = sum; f < end; f++)
                 {
-                    sb.AppendFormat("f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}\r\n", m_Mesh.m_Indices[f * 3 + 2] + 1, m_Mesh.m_Indices[f * 3 + 1] + 1, m_Mesh.m_Indices[f * 3] + 1);
+                    sb.AppendFormat(CultureInfo.InvariantCulture, faceFormat, m_Mesh.m_Indices[f * 3 + 2] + 1, m_Mesh.m_Indices[f * 3 + 1] + 1, m_Mesh.m_Indices[f * 3] + 1);
                 }
                 sum = end;
             }
             #endregion
 
             sb.Replace("NaN", "0");
-            File.WriteAllText(exportFullPath, sb.ToString());
+            using var writer = File.CreateText(exportFullPath);
+            writer.Write(sb);
             return true;
         }
 
@@ -340,7 +300,7 @@ namespace HarukaStudio.Desktop
             {
                 if (!TryExportFile(exportPath, item, Path.GetExtension(m_VideoClip.m_OriginalPath), out var exportFullPath))
                     return false;
-                m_VideoClip.m_VideoData.WriteData(exportFullPath);
+                m_VideoClip.m_VideoData.WriteData(exportFullPath, overwrite: false);
                 return true;
             }
             return false;
@@ -379,8 +339,10 @@ namespace HarukaStudio.Desktop
         {
             if (!TryExportFile(exportPath, item, ".dat", out var exportFullPath))
                 return false;
-            File.WriteAllBytes(exportFullPath, item.RawSourcePath != null && item.Asset is MiHoYoBinData bin
-                ? bin.RawData : item.Asset.GetRawData());
+            if (item.RawSourcePath != null && item.Asset is MiHoYoBinData bin)
+                File.WriteAllBytes(exportFullPath, bin.RawData);
+            else
+                item.Asset.WriteRawData(exportFullPath);
             return true;
         }
 

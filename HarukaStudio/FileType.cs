@@ -18,5 +18,6 @@ namespace HarukaStudio
         BlkFile,
         MhyFile,
         Blb3File,
+        HygFile,
     }
 }

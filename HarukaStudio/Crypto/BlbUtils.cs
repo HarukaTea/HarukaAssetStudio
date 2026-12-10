@@ -12,9 +12,11 @@ namespace HarukaStudio
         private static readonly byte[] BlbKey = new byte[8] { 0xA9, 0x85, 0x57, 0x4D, 0x8B, 0xF9, 0x81, 0x33 };
         private static readonly byte[] BlbMul = new byte[8] { 0xC8, 0x73, 0xBF, 0x25, 0xD9, 0x9C, 0x7E, 0x6C };
 
-        public static void Decrypt(byte[] header, Span<byte> buffer)
+        public static void Decrypt(byte[] header, Span<byte> buffer) =>
+            Transform(header, buffer[..Math.Min(128, buffer.Length)], BlbShiftRow, BlbKey, BlbSBox, BlbMul);
+
+        internal static void Transform(byte[] header, Span<byte> buffer, byte[] shiftRow, byte[] key, byte[] sBox, byte[] mul)
         {
-            buffer = buffer[..Math.Min(128, buffer.Length)];
             Debug.Assert(header.Length == 0x10, $"Invalid header size: {header.Length} != 16");
             // Initial XOR step
             var count = Math.Min(buffer.Length, header.Length);
@@ -34,23 +36,23 @@ namespace HarukaStudio
                     RC4(buffer);
                 }
 
-                Descramble(buffer.Slice(0, 16));
+                Descramble(buffer.Slice(0, 16), shiftRow, key, sBox, mul);
             }
         }
 
         private static int GF256Mul(int a, int b) => (a == 0 || b == 0) ? 0 : CryptoHelper.GF256Exp[(CryptoHelper.GF256Log[a] + CryptoHelper.GF256Log[b]) % 0xFF];
 
         // Same as in MhyFile.cs, but with other keys
-        public static void Descramble(Span<byte> buf)
+        private static void Descramble(Span<byte> buf, byte[] shiftRow, byte[] key, byte[] sBox, byte[] mul)
         {
             byte[] vector = new byte[buf.Length];
             for (int i = 0; i < 3; i++)
             {
                 for (int j = 0; j < buf.Length; j++)
                 {
-                    int k = BlbShiftRow[(2 - i) * 0x10 + j];
+                    int k = shiftRow[(2 - i) * 0x10 + j];
                     int idx = j % 8;
-                    vector[j] = (byte)(BlbKey[idx] ^ BlbSBox[(j % 4 * 0x100) | GF256Mul(BlbMul[idx], buf[k % buf.Length])]);
+                    vector[j] = (byte)(key[idx] ^ sBox[(j % 4 * 0x100) | GF256Mul(mul[idx], buf[k % buf.Length])]);
                 }
                 vector.AsSpan(0, buf.Length).CopyTo(buf);
             }

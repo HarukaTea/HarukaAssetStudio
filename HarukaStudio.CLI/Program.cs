@@ -116,7 +116,7 @@ namespace HarukaStudio.CLI
                 }
                 if (loadMap && assetMap)
                 {
-                    mapEntries = AssetsHelper.ReadAssetMapEntries(o.MapName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter)
+                    mapEntries = AssetsHelper.ReadAssetMapEntries(o.MapName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter, game.Type)
                         .ToLookup(entry => Path.GetFullPath(entry.Source), StringComparer.OrdinalIgnoreCase);
                     files = mapEntries.Select(group => group.Key).ToArray();
                 }

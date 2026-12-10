@@ -47,7 +47,13 @@ namespace HarukaStudio.Desktop
 
         public static string Column(string name) => name is "Hash" or "SHA256Hash" ? "SHA256 Hash" : name;
 
-        public static string GameVersion(GameType type) => GameManager.GetGame(type)?.DisplayName ?? type.ToString();
+        public static string GameVersion(GameType type) => type switch
+        {
+            GameType.GI => "原神正式服",
+            GameType.Normal => "普通 Unity",
+            GameType.Planet => "星布谷地 1.0.0",
+            _ => type.ToString()
+        };
 
         public static string LogLevel(LoggerEvent level) => level.ToString();
 

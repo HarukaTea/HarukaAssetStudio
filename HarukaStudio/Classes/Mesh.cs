@@ -538,11 +538,17 @@ namespace HarukaStudio
                     var m_IsReadable = reader.ReadBoolean();
                     var m_KeepVertices = reader.ReadBoolean();
                     var m_KeepIndices = reader.ReadBoolean();
+                    if (reader.Game.Type == GameType.Planet) reader.ReadBoolean(); // m_FullPrecisionVertexPosition
                 }
                 reader.AlignStream();
                 if (reader.Game.Type.IsGI())
                 {
                     var m_PackSkinDataToUV2UV3 = reader.ReadBoolean();
+                    reader.AlignStream();
+                }
+                if (reader.Game.Type == GameType.Planet)
+                {
+                    reader.ReadBoolean(); // m_UseForSoftBody
                     reader.AlignStream();
                 }
 

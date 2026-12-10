@@ -247,7 +247,7 @@ internal sealed partial class Workspace
             [new("HoyoToon", 1), new("Discord", 3, "hoyotoon")]
         ];
         Send(new { type = "about", title = "HarukaStudio", version = $"{version} [x64]",
-            description = "浏览和导出《原神》资源。", info, credits,
+            description = "浏览和导出原神正式服、普通 Unity 和星布谷地资源。", info, credits,
             notice = "本项目及其工具、作者和贡献者与 Unity Technologies、米哈游或其他相关公司及其关联方无隶属关系。这些公司未赞助或授权本项目。",
             license = license == null ? "MIT License" : File.ReadAllText(license) }, "about");
     }

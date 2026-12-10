@@ -1106,6 +1106,7 @@ namespace HarukaStudio
         public uint[][] compressedLengths;
         public uint[][] decompressedLengths;
         public byte[] compressedBlob;
+        public byte[][] programDictionaries;
         public uint[] stageCounts;
 
         public override string Name => m_ParsedForm?.m_Name ?? m_Name;
@@ -1149,6 +1150,19 @@ namespace HarukaStudio
                         }
                     }
 
+                    if (reader.Game.Type == GameType.Planet)
+                    {
+                        var count = reader.ReadInt32();
+                        if (count != 0 && count != platforms.Length)
+                            throw new System.IO.InvalidDataException($"Unexpected Planet shader dictionary count {count} for {platforms.Length} platforms.");
+                        programDictionaries = new byte[count][];
+                        for (int i = 0; i < count; i++)
+                        {
+                            programDictionaries[i] = reader.ReadUInt8Array();
+                            reader.AlignStream();
+                        }
+                        return;
+                    }
                     if ((version[0] == 2021 && version[1] > 3) ||
                         version[0] == 2021 && version[1] == 3 && version[2] >= 12 || //2021.3.12f1 and up
                         (version[0] == 2022 && version[1] > 1) ||

@@ -48,7 +48,7 @@ internal sealed partial class Workspace
     private void ApplySettings()
     {
         var settings = Settings.Default;
-        Studio.Game = GameManager.GetGame(GameType.GI);
+        Studio.Game = GameManager.GetGame((GameType)settings.selectedGame) ?? GameManager.GetGame(GameType.GI);
         var manager = Studio.assetsManager;
         manager.Game = Studio.Game;
         manager.ResolveDependencies = settings.enableResolveDependencies;
@@ -152,7 +152,7 @@ internal sealed partial class Workspace
             SetStatus("正在加载资源…");
             var result = await Task.Run(() =>
             {
-                var inputs = files.ToLookup(path => filter == null && IsRawBinFile(path));
+                var inputs = files.ToLookup(path => Studio.Game.Type.IsGI() && filter == null && IsRawBinFile(path));
                 var unityFiles = inputs[false].ToArray();
                 if (unityFiles.Length > 0) manager.LoadFiles(unityFiles);
                 var (name, roots) = manager.assetsFileList.Count > 0 && !manager.tokenSource.IsCancellationRequested
@@ -174,7 +174,7 @@ internal sealed partial class Workspace
             Studio.exportableAssets.AddRange(rawBinReports.Keys);
             if (manager.assetsFileList.FirstOrDefault() is { } first)
                 window.Title = $"HarukaStudio {Program.DisplayVersion} - " +
-                    $"{(string.IsNullOrEmpty(result.Name) ? "原神" : result.Name)} - {first.unityVersion} - {first.m_TargetPlatform}";
+                    $"{(string.IsNullOrEmpty(result.Name) ? UiText.GameVersion(Studio.Game.Type) : result.Name)} - {first.unityVersion} - {first.m_TargetPlatform}";
             if (rawBinReports.Count > 0)
             {
                 resourceTab = 1;

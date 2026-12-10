@@ -51,9 +51,9 @@ namespace HarukaStudio
                         throw new InvalidDataException("Select a MessagePack (.map) or JSON (.json) AssetMap.");
                     }
 
-                    if (parsed == null || !parsed.GameType.IsGI() || parsed.AssetEntries == null)
+                    if (parsed?.AssetEntries == null || GameManager.GetGame(parsed.GameType) == null)
                     {
-                        throw new InvalidDataException("This AssetMap does not belong to a supported Genshin Impact version.");
+                        throw new InvalidDataException("Unsupported or invalid AssetMap.");
                     }
                     // Commit only valid maps so a rejected file cannot replace the active map.
                     Instance = parsed;
@@ -80,7 +80,7 @@ namespace HarukaStudio
             return MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
         }
 
-        internal static AssetMap ReadJson(Stream stream, bool allowLegacyArray = false)
+        internal static AssetMap ReadJson(Stream stream, GameType? legacyArrayGame = null)
         {
             using var paths = StringCache.BeginScope();
             using var reader = new StreamReader(stream);
@@ -91,8 +91,8 @@ namespace HarukaStudio
             {
                 if (!json.Read()) throw new InvalidDataException("Empty AssetMap.");
             } while (json.TokenType == JsonToken.Comment);
-            if (allowLegacyArray && json.TokenType == JsonToken.StartArray)
-                return new AssetMap { GameType = GameType.GI, AssetEntries = serializer.Deserialize<List<AssetEntry>>(json) };
+            if (legacyArrayGame.HasValue && json.TokenType == JsonToken.StartArray)
+                return new AssetMap { GameType = legacyArrayGame.Value, AssetEntries = serializer.Deserialize<List<AssetEntry>>(json) };
             return serializer.Deserialize<AssetMap>(json);
         }
 

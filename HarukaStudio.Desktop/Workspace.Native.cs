@@ -16,7 +16,7 @@ internal sealed partial class Workspace
         nativeOutput = Console.OpenStandardOutput();
         Console.SetOut(Console.Error);
         using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
-        var bundledText = Initialize();
+        var userTextMap = Initialize();
         SendChrome();
         SendMenus();
         SendStatus();
@@ -32,7 +32,7 @@ internal sealed partial class Workspace
         }
         Studio.assetsManager.tokenSource.Cancel();
         mapCancellation?.Cancel();
-        await Task.WhenAll(startup, bundledText);
+        await Task.WhenAll(startup, userTextMap);
         while (busy) await Task.Delay(25);
     }
 

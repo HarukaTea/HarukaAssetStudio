@@ -1,19 +1,25 @@
 using System;
+using System.Linq;
 using static HarukaStudio.CryptoHelper;
 
 namespace HarukaStudio
 {
     public static class GameManager
     {
-        private static readonly Game Live = new Mhy(GameType.GI, "Live", GIMhyShiftRow, GIMhyKey, GIMhyMul, GIExpansionKey, GISBox, GIInitVector, GIInitSeed);
+        private static readonly Game[] Games =
+        [
+            new Mhy(GameType.GI, "Live", GIMhyShiftRow, GIMhyKey, GIMhyMul, GIExpansionKey, GISBox, GIInitVector, GIInitSeed),
+            new Game(GameType.Normal, "Unity"),
+            new Game(GameType.Planet, "Petit Planet 1.0.0")
+        ];
 
-        public static Game GetGameByType(GameType gameType) => gameType.IsGI() ? Live : null;
+        public static Game GetGameByType(GameType gameType) => Array.Find(Games, game => game.Type == gameType);
         public static Game GetGame(GameType gameType) => GetGameByType(gameType);
-        public static Game GetGame(int index) => GetGame((GameType)index) ?? throw new ArgumentException("Only Genshin Impact Live assets are supported.", nameof(index));
-        public static Game GetGame(string name) => name == nameof(GameType.GI) ? Live : null;
+        public static Game GetGame(int index) => GetGame((GameType)index) ?? throw new ArgumentOutOfRangeException(nameof(index));
+        public static Game GetGame(string name) => Array.Find(Games, game => game.Name == name);
         public static int GetGameIndex(Game game) => (int)game.Type;
-        public static string[] GetGameNames() => [nameof(GameType.GI)];
-        public static string SupportedGames() => "Supported Genshin Impact version: GI (Live)";
+        public static string[] GetGameNames() => Games.Select(game => game.Name).ToArray();
+        public static string SupportedGames() => "Supported formats: GI (Genshin Impact Live), Normal (standard Unity), Planet (Petit Planet 1.0.0).";
     }
 
     public record Game
@@ -24,8 +30,8 @@ namespace HarukaStudio
 
         public Game(GameType type, string displayName)
         {
-            if (!type.IsGI())
-                throw new ArgumentOutOfRangeException(nameof(type), "Only Genshin Impact assets are supported.");
+            if (type is not (GameType.GI or GameType.Normal or GameType.Planet))
+                throw new ArgumentOutOfRangeException(nameof(type));
             Name = type.ToString();
             Type = type;
             DisplayName = displayName;
@@ -67,7 +73,9 @@ namespace HarukaStudio
 
     public enum GameType
     {
+        Normal = 0,
         GI = 2,
+        Planet = 74, // Serialized ID used by AnimeStudio PR #147.
     }
 
     public static class GameTypes

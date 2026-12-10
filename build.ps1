@@ -1,6 +1,5 @@
 [CmdletBinding()]
 param(
-    [string[]]$ChineseTextMap = @(),
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,48}$')][string]$ReleaseFolder
 )
 
@@ -42,24 +41,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Patcher build failed' }
     $patcher = Join-Path $PSScriptRoot 'HarukaStudio.Patcher/bin/Release/net11.0/HarukaStudio.Patcher.exe'
 
-    $bundleReferenceTextMap = !$PSBoundParameters.ContainsKey('ChineseTextMap')
     foreach ($project in $projects) {
         $published = Join-Path $work $project
-        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false "-p:BundleReferenceTextMap=$bundleReferenceTextMap" -o $published
+        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -o $published
         if ($LASTEXITCODE -ne 0) { throw "$project publish failed" }
         Get-ChildItem -LiteralPath $published -Force |
             Where-Object { $_.Extension -ne '.pdb' } |
             Copy-Item -Destination $packageBin -Recurse -Force
-    }
-
-    if ($ChineseTextMap.Count) {
-        $mapFolder = New-Item -ItemType Directory -Path (Join-Path $packageBin 'TextMap/CHS') -Force
-        foreach ($mapFile in $ChineseTextMap) {
-            $file = Get-Item -LiteralPath $mapFile
-            if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw "Expected a TextMap JSON file: $mapFile" }
-            $target = Join-Path $mapFolder.FullName $file.Name
-            [IO.File]::Copy($file.FullName, $target, $false)
-        }
     }
 
     Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.exe') -Destination (Join-Path $package 'HarukaStudio.exe')
@@ -89,6 +77,11 @@ try {
         # The old ZIP lists files owned by the previous release. Carry local additions
         # into the runnable directory only, after sealing the new distribution ZIP.
         $oldZip = if (Test-Path -LiteralPath $outputZip) { [IO.Compression.ZipFile]::OpenRead($outputZip) }
+        # Recognize the two former stock dictionaries even when the old ZIP is gone.
+        $stockTextMaps = @{
+            'bin/TextMap/CHS/Dimbreath-7.2.0-TextMapCHS.json' = '6AA5B3F13590F8448C5DB531E18376A92C4255224CBE8A0A1B980878EBEB9FD0'
+            'bin/TextMap/CHS/Dimbreath-7.2.0-TextMap_MediumCHS.json' = '8F611ECC6EE0954ED04598E31CCC4DA867782B57AE1CEAC0AB968B86EE7F6F7B'
+        }
         try {
             foreach ($item in Get-ChildItem -LiteralPath $output -Recurse -Force) {
                 $relative = $item.FullName.Substring($output.Length + 1).Replace('\', '/')
@@ -98,7 +91,9 @@ try {
                     continue
                 }
                 $entry = if ($oldZip) { $oldZip.GetEntry("$framework/$relative") }
-                if ($relative -eq 'HarukaStudio.Alacritty.toml') {
+                if ($relative -like 'bin/TextMap/CHS/*.json') {
+                    if ($stockTextMaps.ContainsKey($relative) -and (Get-FileHash -LiteralPath $item.FullName).Hash -eq $stockTextMaps[$relative]) { continue }
+                } elseif ($relative -eq 'HarukaStudio.Alacritty.toml') {
                     # This configuration is explicitly editable. Upgrade the stock copy,
                     # but keep an edited copy (and conservatively keep it without a ZIP).
                     if ($entry) {

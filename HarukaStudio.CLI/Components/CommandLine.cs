@@ -22,7 +22,7 @@ namespace HarukaStudio.CLI
             var interactiveHelp = !Console.IsOutputRedirected && parseResult.Action is HelpAction;
             if (interactiveHelp)
             {
-                rootCommand.Description = "Browse and export assets from Genshin Impact Live.";
+                rootCommand.Description = "Browse and export Genshin Impact Live, standard Unity and Petit Planet assets.";
                 WriteHelpTitle();
             }
 
@@ -161,7 +161,7 @@ namespace HarukaStudio.CLI
             };
             GameName = new Option<string>("--game")
             {
-                Description = "Genshin Impact Live (GI) only.",
+                Description = GameManager.SupportedGames(),
                 DefaultValueFactory = _ => nameof(GameType.GI)
             };
             MapOp = new Option<MapOpType>("--map_op")

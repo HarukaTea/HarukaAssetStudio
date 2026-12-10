@@ -52,42 +52,37 @@ namespace ACLLibs
             // x64 only, so they live in the application directory rather than in x86/x64.
             DllLoader.PreloadDll(DLL_NAME, archSpecific: false);
         }
-        public static void DecompressTracks(byte[] data, byte[] db, out float[] values, out float[] times)
+        public static unsafe void DecompressTracks(byte[] data, byte[] db, out float[] values, out float[] times)
         {
-            var decompressedClip = new DecompressedClip();
-
-            var dataPtr = Marshal.AllocHGlobal(data.Length + 8);
-            var dataAligned = new IntPtr(16 * (((long)dataPtr + 15) / 16));
-            Marshal.Copy(data, 0, dataAligned, data.Length);
-
-            var dbPtr = Marshal.AllocHGlobal(db.Length + 8);
-            var dbAligned = new IntPtr(16 * (((long)dbPtr + 15) / 16));
-            Marshal.Copy(db, 0, dbAligned, db.Length);
-
-            // The native side builds both debug_database_streamer instances directly from
-            // the "streamer" argument (medium bulk at the pointer, low bulk behind it
-            // aligned to 4). With a null pointer they stay uninitialized,
-            // database_context::initialize() fails, and the decompression contexts end
-            // up initialized without the database: Root/Motion curves decode as
-            // zero/garbage and muscle scalars keep their coarse quantization noise.
-            var streamer = IntPtr.Zero;
-            if (TryGetDatabaseBulkOffset(db, out var bulkDataOffset))
+            // A transform-only clip has no scalar track set. The native reader probes
+            // the next aligned header, which must be readable and have an invalid tag.
+            int paddedLength = checked(((data.Length + 15) & ~15) + 32);
+            var tracks = (byte*)NativeMemory.AlignedAlloc((nuint)paddedLength, 16);
+            byte* database = null;
+            var clip = new DecompressedClip();
+            try
             {
-                streamer = new IntPtr(dbAligned.ToInt64() + bulkDataOffset);
+                data.AsSpan().CopyTo(new Span<byte>(tracks, data.Length));
+                new Span<byte>(tracks + data.Length, paddedLength - data.Length).Clear();
+                if (db.Length > 0)
+                {
+                    database = (byte*)NativeMemory.AlignedAlloc((nuint)db.Length, 16);
+                    db.AsSpan().CopyTo(new Span<byte>(database, db.Length));
+                }
+                // Medium and low tier samples follow the database header in external .resS data.
+                nint streamer = TryGetDatabaseBulkOffset(db, out var offset) ? (nint)(database + offset) : 0;
+                DecompressTracks((nint)tracks, (nint)database, streamer, ref clip);
+                values = new float[clip.ValuesCount];
+                times = new float[clip.TimesCount];
+                if (values.Length > 0) Marshal.Copy(clip.Values, values, 0, values.Length);
+                if (times.Length > 0) Marshal.Copy(clip.Times, times, 0, times.Length);
             }
-
-            DecompressTracks(dataAligned, dbAligned, streamer, ref decompressedClip);
-
-            Marshal.FreeHGlobal(dataPtr);
-            Marshal.FreeHGlobal(dbPtr);
-
-            values = new float[decompressedClip.ValuesCount];
-            Marshal.Copy(decompressedClip.Values, values, 0, decompressedClip.ValuesCount);
-
-            times = new float[decompressedClip.TimesCount];
-            Marshal.Copy(decompressedClip.Times, times, 0, decompressedClip.TimesCount);
-
-            Dispose(ref decompressedClip);
+            finally
+            {
+                if (clip.Values != 0 || clip.Times != 0) Dispose(ref clip);
+                NativeMemory.AlignedFree(database);
+                NativeMemory.AlignedFree(tracks);
+            }
         }
 
         // Serialized database layout (acl): [raw_buffer_header: 8 bytes, size + hash]

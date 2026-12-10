@@ -27,7 +27,7 @@ namespace HarukaStudio
             AssetMap = new List<KeyValuePair<string, Index>>();
             for (int i = 0; i < Count; i++)
             {
-                string name = reader.ReadAlignedString();
+                string name = reader.Game.Type == GameType.Planet ? reader.ReadUInt32().ToString("x8") : reader.ReadAlignedString();
                 AssetMap.Add(new KeyValuePair<string, Index>(name, new Index(reader)));
             }
         }

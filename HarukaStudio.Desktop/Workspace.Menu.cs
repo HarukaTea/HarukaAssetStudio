@@ -45,6 +45,11 @@ internal sealed partial class Workspace
                 Action("extractFile", "解包文件", !busy), Action("extractFolder", "解包文件夹", !busy),
                 Separator("fileDivider"), Action("reset", "重置", !busy), Action("cancel", "中止", busy), Action("exit", "退出")),
             Group("options", "选项",
+                Group("game", "资源格式", GameManager.GetGameNames().Select(name =>
+                {
+                    var game = GameManager.GetGame(name);
+                    return Check("game:" + name, UiText.GameVersion(game.Type), Studio.Game.Type == game.Type, !busy);
+                }).ToArray()),
                 Group("loading", "资源加载", Field("unityVersion", "指定 Unity 版本", unityVersion),
                     Check("resolve", "解析依赖项", settings.enableResolveDependencies),
                     Check("duplicates", "允许重复文件名", settings.allowDuplicates),
@@ -81,7 +86,7 @@ internal sealed partial class Workspace
                     Action("buildBoth", "同时生成两种映射", !busy)),
                 Group("assetIndex", "资源索引（AssetIndex）", Group("toolStripMenuItem19", "从 GitHub 加载",
                         Field("indexVersion", "版本", indexVersion, ["无", .. indexVersions.Select(x => x.ToString())])),
-                    Action("loadIndex", "从文件加载", !busy)),
+                    Action("loadIndex", "从文件加载", !busy)) with { enabled = Studio.Game.Type.IsGI() },
                 Action("importTextMap", "导入简中 TextMap…", !busy)),
             Action("about", "关于")
         ];
@@ -204,14 +209,28 @@ internal sealed partial class Workspace
             default:
                 var parts = id.Split(':', 2);
                 if (parts.Length != 2) return;
-                if (parts[0] == "type" && Enum.TryParse<ClassIDType>(parts[1], out var classType))
+                if (parts[0] == "game" && GameManager.GetGame(parts[1]) is { } game)
+                {
+                    if (game == Studio.Game) return;
+                    Studio.Game = Studio.assetsManager.Game = game;
+                    settings.selectedGame = (int)game.Type;
+                    settings.selectedCABMapName = cabName = "";
+                    cabLoaded = false;
+                    AssetsHelper.Clear();
+                    ResourceIndex.Clear();
+                    indexVersion = "无";
+                    ClearWorkspace();
+                    ClearMapBrowser();
+                    SetStatus("当前资源格式为" + UiText.GameVersion(game.Type) + "。");
+                }
+                else if (parts[0] == "type" && Enum.TryParse<ClassIDType>(parts[1], out var classType))
                 {
                     if (allTypes) { filterTypes.Clear(); allTypes = false; }
                     if (!filterTypes.Add(classType)) filterTypes.Remove(classType);
                     FilterAssets();
                     return;
                 }
-                if (parts[0] == "mapType" && int.TryParse(parts[1], out var mapType)) settings.assetMapType ^= mapType;
+                else if (parts[0] == "mapType" && int.TryParse(parts[1], out var mapType)) settings.assetMapType ^= mapType;
                 else if (parts[0] == "logLevel" && int.TryParse(parts[1], out var logLevel))
                 {
                     settings.loggerEventType ^= logLevel;

@@ -11,6 +11,7 @@ namespace HarukaStudio
         public MeshRenderer(ObjectReader reader) : base(reader)
         {
             m_AdditionalVertexStreams = new PPtr<Mesh>(reader);
+            if (reader.Game.Type == GameType.Planet) _ = new PPtr<Mesh>(reader); // m_EnlightenVertexStream
         }
     }
 }

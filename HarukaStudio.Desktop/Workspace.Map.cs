@@ -432,7 +432,12 @@ internal sealed partial class Workspace
                 if (disposed) return;
                 if (document == null)
                 {
-                    ReportMap("无法读取 " + Path.GetFileName(path) + "。请确认文件是有效的正式服资源映射。", true);
+                    ReportMap("无法读取 " + Path.GetFileName(path) + "。请确认文件是有效的资源映射。", true);
+                    return;
+                }
+                if (ResourceMap.GetGameType() != Studio.Game.Type)
+                {
+                    ReportMap($"请在「选项 → 资源格式」选择「{UiText.GameVersion(ResourceMap.GetGameType())}」后打开此映射。", true);
                     return;
                 }
 

@@ -1,231 +1,160 @@
 # HarukaStudio
 
-HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资源浏览与导出工具。
+HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基于 Anime Studio 和 AssetStudio 魔改而来，在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护。
 
-项目在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护，支持原神正式服（Live）资源。命令行中的格式名为 `GI`。
+目前主要支持三种资源格式：
 
-面向使用者的改动见[更新日志](Changelog.md)，验证结果和待办事项见[项目进度](PROGRESS.md)，维护方式见[仓库约定](AGENTS.md)。
+- **原神正式服**（`GI`，默认）
+- **普通 Unity**（`Normal`）
+- **星布谷地 1.0.0**（`Planet`）
 
-## 功能
+想看最近改了什么可以看 [更新日志](Changelog.md)，开发与验证进度见 [项目进度](PROGRESS.md)，仓库维护规则见 [仓库约定](AGENTS.md)。
 
-- 加载 Unity 资源包、原神加密容器和分片资源。
-- 浏览和筛选资源，预览纹理、模型、音频和文本。
-- 导出纹理、网格、带动画的 FBX 模型、音频、着色器和结构化数据。
-- 生成 CAB 依赖映射和资源映射（AssetMap），用 AssetIndex 还原原神资源路径，并比较不同版本的资源。
-- 在图形界面中交互式导出，或通过命令行批量导出。
+## 主要功能
 
-项目已移除其他游戏的适配、UnityCN 密钥管理以及《崩坏：星穹铁道》和《绝区零》的动画库。原神仍使用共用的 Unity 读取器和编解码器，因此继续保留这些组件。
+- 打开标准 Unity 资源包、原神加密 `.blk`、星布谷地 `.blk` 以及分片资源。
+- 浏览场景层级、筛选资源，直接预览贴图、3D 模型、音频和文本。
+- 导出贴图、网格（OBJ）、带骨骼动画的 FBX、音频、着色器和原始/结构化数据。
+- 生成与加载 CAB 依赖映射和资源映射（AssetMap），配合 AssetIndex 还原原神文件路径，支持跨版本对比差异。
+- 提供原生桌面工作台（GPUI）和适合批处理的命令行工具（CLI）。
 
-## 使用方法
+## 快速上手
 
-在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 会以最大化窗口打开工作台。还原后，窗口在主屏幕居中，宽高各占可用区域的 70%。选择文件或文件夹即可浏览、预览和导出资源。
+### 桌面版
 
-桌面工作台的中英文使用随包提供的梦源黑体简体版 W17。字体许可证位于 `bin/fonts/DreamHanSans-OFL.txt`。
+1. 本工具面向 Windows x64，运行前先安装 x64 版 **.NET 11 桌面运行时**。
+2. 解压发行包后，确保 `HarukaStudio.exe` 和 `bin` 文件夹在同一个目录下，双击启动即可。
+3. 顶部工具栏可以直接打开文件、文件夹或映射浏览器，选中资源即可在左侧预览，右侧查看场景树、资源列表和属性；两处分隔线都可以拖动调整。
+4. 3D 模型预览支持左键旋转、右键平移、滚轮缩放，按 `Ctrl+W` 可在实体、线框和叠加模式之间切换。
 
-启用桌面端的「调试终端」选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示英文彩色日志。手动关闭日志窗口会让桌面程序正常退出。
+**切换游戏 / 资源格式**
 
-### 查看原神 BinData 与简中原文
+- 首次启动默认为 **原神正式服（`GI`）**。
+- 如果要浏览普通 Unity 的 `.assets` 或 UnityFS 资源包，先在菜单里选「选项 → 资源格式 → 普通 Unity」。
+- 如果要浏览《星布谷地》1.0.0，选「选项 → 资源格式 → 星布谷地 1.0.0」，然后直接打开游戏目录 `PetitPlanet_Data/StreamingAssets/AssetBundle/blocks/` 下的 `.blk` 文件即可。
+- 切换格式会清空当前已加载的工作台和映射，并记住你的选择供下次启动使用。
 
-直接打开 `.blk`，或从资源映射选择「加载到工作台」，再在资源列表中选中 `MiHoYoBinData`。预览会显示识别依据、采用的原始或 XOR 字节，以及可核实的字段。「十六进制与 ASCII」可以切换查看两种字节。未识别的条目默认展开字节视图。转换导出优先保留已识别的明文，支持 JSON 对象、数组和标量。未识别的二进制负载仍按导出选项中的 XOR 设置写出。
+**其他说明**
 
-在国服 7.2.0 的 `blocks/00/25539185.blk` 中选择 `9930d6e8`，在「查找角色」输入 `10000015` 或「凯亚」，即可查看两个文本哈希、字段偏移、简中译文和图标名。能力配置预览列出已验证的特效引用。游戏 TextMap 分片预览列出计数、已解析的文本哈希和可核对的记录边界。
+- 桌面界面使用随包的梦源黑体简体版 W17（字体许可见 `bin/fonts/DreamHanSans-OFL.txt`）。
+- 在选项中开启「调试终端」后，会弹出一个随包的只读 Alacritty 窗口显示英文彩色日志；手动关掉这个日志窗口会让主程序一并正常退出。
 
-工作台启动时读取 `bin/TextMap/CHS/` 中的 JSON 词典。也可用「映射 → 导入简中 TextMap…」为当前会话更换词典，按住 Ctrl 同时选择同一版本的主卷和 Medium 卷。角色名称和描述通常在 Medium 卷中。点击预览内的「简中 TextMap 来源」可查看实际文件。词典格式是以十进制文本哈希为键、原文字符串为值的 JSON 对象。
+### 查看原神配置表（BinData）与中文文本
 
-#### 直接打开已导出的 bin
+工作台内置了原神 `MiHoYoBinData` 的结构识别，直接打开 `.blk`、从映射加载，或者直接拖入已导出的原始 bin 文件（同目录放齐关联表会自动串联）都能看：
 
-把同版本的 `111ad972`、`1cb9bcab`、`c768ed2e` 放在同一个目录，直接用「文件」或「文件夹」打开。支持无扩展名的八位索引短名、`.bin` 和 `.MiHoYoBinData`；同目录以短名或表名命名的关联配置会一并加载。选择技能组表，在预览中搜索技能组 ID，点击「查看技能」。例如测试 7.2.52 的 `14901` 可自动关联三个主动技能和四个固有天赋，字段来自文件内容。只有这三张表时，角色身份仍应从角色表核对。
+- **角色与技能**：打开角色配置表（索引短名 `9930d6e8`），按中文名、英文代号或 ID 搜索角色后，点击「查看技能」就能看主动技能、元素爆发、固有天赋以及各天赋等级的伤害倍率和冷却；旅行者支持切换技能组。
+- **角色与武器突破**：在角色表或武器表（`52de0bdd`）里点击「查看突破材料」，可以按阶段查看等级上限、摩拉消耗、材料数量、获取途径和关联秘境。
+- **能力配置与未知数据**：能力配置会列出已识别的特效引用；尚未识别结构的二进制数据会直接展开十六进制与 ASCII 视图，并支持切换原始字节 / XOR 字节查看。
 
-程序先检查原始字节，未识别才尝试当前 XOR 设置。相同内容的重复文件会在关联时去重；不同布局版本的表不会混合关联。单个原始文件上限为 16 MiB。未知负载继续显示字节预览，可沿用导出菜单导出。
+涉及的主要原生配置表对应关系如下（直接打开 `.blk` 时程序会自动从包内索引关联，单独打开导出文件时把需要的表放在同一目录即可）：
 
-#### 突破材料与游戏内获取途径
-
-从角色表点击「查看突破材料」，或选择武器表搜索武器后点击同名按钮。切换突破阶段可查看等级上限、冒险等阶、摩拉、材料数量，以及采集、掉落、兑换等来源文字和关联秘境。展开「字段与关联证据」可核对材料 ID、文本哈希与记录偏移。也可直接从突破表按组查看。
-
-| 内容 | 原生表 | 索引短名 |
+| 内容 | 配置表名 | 索引短名 |
 | --- | --- | --- |
-| 角色身份与突破组 | AvatarExcelConfigData | `9930d6e8` |
-| 武器身份与突破组 | WeaponExcelConfigData | `52de0bdd` |
-| 角色突破阶段和消耗 | AvatarPromoteExcelConfigData | `e64e071f` |
-| 武器突破阶段和消耗 | WeaponPromoteExcelConfigData | `8cc6ecc8` |
-| 材料名称、描述和图标 | MaterialExcelConfigData | `b9943871` |
-| 材料获取途径及副本引用 | MaterialSourceDataExcelConfigData | `54302e8e` |
-| 关联副本名称 | DungeonExcelConfigData | `c39aec1e` |
+| 角色信息与突破组 | `AvatarExcelConfigData` | `9930d6e8` |
+| 角色技能组 | `AvatarSkillDepotExcelConfigData` | `111ad972` |
+| 技能定义 | `AvatarSkillExcelConfigData` | `1cb9bcab` |
+| 天赋与各级倍率 | `ProudSkillExcelConfigData` | `c768ed2e` |
+| 武器信息与突破组 | `WeaponExcelConfigData` | `52de0bdd` |
+| 角色突破消耗 | `AvatarPromoteExcelConfigData` | `e64e071f` |
+| 武器突破消耗 | `WeaponPromoteExcelConfigData` | `8cc6ecc8` |
+| 材料信息 | `MaterialExcelConfigData` | `b9943871` |
+| 材料获取途径 | `MaterialSourceDataExcelConfigData` | `54302e8e` |
+| 秘境名称 | `DungeonExcelConfigData` | `c39aec1e` |
 
-直接加载 `.blk` 或映射条目时，关联表从该包的客户端索引读取；使用原始文件时需把对应表放在同目录。突破组来自 `avatarPromoteId` / `weaponPromoteId`，不会用角色 ID 尾数推测。缺表时保留已读取的 ID 和数量；缺词典时显示哈希及缺失提示。
+**关于简中 TextMap 词典**
 
-配置字段由客户端原始负载解析。随包简中词典仍是 Dimbreath 的 7.2.0 主卷与 Medium 卷；测试 7.2.52 另可从本机 Medium 包恢复已验证的 30 条角色及技能文本。该范围外的新材料、新副本和新技能文本需要导入同版本词典。本机全量 TextMap 独立解码尚未完成。获取途径仅显示配置中已解析并可翻译的内容，不包含地图坐标、路线规划或未验证的开放日推断。
+发行包**不内置**游戏文本词典，配置表字段直接从客户端读取，中文名称和描述需要自行准备同版本的 JSON 词典（格式为「十进制哈希 → 文本」的键值对）：
 
-#### 从角色找到技能与各级倍率
+- **临时加载**：点菜单「映射 → 导入简中 TextMap…」，按住 `Ctrl` 可以一次选中主卷和 Medium 卷（角色名、技能名等通常在 Medium 卷里）。
+- **自动加载**：在程序目录下新建 `bin/TextMap/CHS/`，把词典放进去，以后启动会自动读取。
+- 没导入词典也能正常看 ID、数值、倍率和原始哈希，只是缺中文译文；预览里可以点击「简中 TextMap 来源」确认当前生效的文件。
 
-1. 打开国服 7.2.0 的 `blocks/00/25539185.blk`，在资源列表中查找 `9930d6e8`。已有资源映射时，搜索相同短名，选择「加载到工作台」并选中这一项。
-2. 在角色表中搜「凯亚」或输入 `10000015`，点击「查看技能」，在技能下拉框选择「霜袭」。普通攻击和元素爆发也在这里，固有天赋可另行展开。旅行者还可以切换技能组。
-3. 切换「天赋等级」。霜袭 1 级的技能伤害为 **191.2%**，10 级为 **344.16%**，冷却均为 **6.0 秒**。展开「原始参数与文本哈希」可核对该等级的 ID、参数列表和倍率模板。
+### 命令行工具（CLI）
 
-| 要找的内容 | 工作台使用的字段 |
-| --- | --- |
-| 角色有哪些技能 | 角色的 `skillDepotId`、`candSkillDepotIds` 指向技能组，组内 `skills` 和 `energySkill` 指向技能 ID |
-| 技能叫什么、说明怎么写 | 技能的 `nameTextMapHash`、`descTextMapHash` 查询同版简中 TextMap |
-| 每级伤害和冷却 | 技能的 `proudSkillGroupId` 对应多个等级。每级 `paramDescList` 查询简中模板，`paramList` 按模板中的参数序号从 1 起代入 |
-| 固有天赋何时生效 | 技能组的 `inherentProudSkillOpens` 给出天赋组和突破等级，名称与说明取自对应天赋记录 |
-
-四张配置表直接读取自客户端。发布包的完整简中词典取自 Dimbreath 同版公开导出。替换为自己的词典后，缺少的译文会显示缺失，仍可查看技能 ID、参数与原始哈希。原生技能表布局已在国服 7.2.0 和测试 7.2.52 验证。测试服按整张表的结构读取，同布局新增角色、技能及天赋记录无需添加角色名单；改变字段编码或布局的构建仍须重新核验。
-
-项目内的 `reference/AnimeGameData/7.2.0/` 存放本地 Dimbreath 对照数据，保留 `BinOutput`、`ExcelBinOutput`、`TextMap` 和原始说明文件。用下面的命令可把客户端的四张原生表与项目中的 JSON 按 ID 逐字段比对，并检查每个非零引用的目标。请将第一个路径换为实际数据包路径。
+批量导出时，在发行包目录下打开 PowerShell 运行 `HarukaStudio.CLI.exe`，把路径换成你自己的目录即可：
 
 ```powershell
-dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain "D:/Game/blocks/00/25539185.blk" "reference/AnimeGameData/7.2.0/ExcelBinOutput"
-```
-
-相同方式可用 `--verify-beta-skill-chain` 校验测试服技能链，用 `--verify-promotions` 校验两版的突破、武器、材料、来源和副本字段。后者会区分已存在的悬空引用与新的缺失。材料表目前只解析已核验的身份字段和图标，不保证未解析尾段的完整性；副本表只对外提供 ID 和三种文本哈希。
-
-#### 用测试服映射找达妮卡的技能（国服 7.2.52 实例）
-
-1. 在「映射浏览」打开 `test3_gitest.map`，搜索 `9930d6e8`，加载 Path ID 为 `536` 的条目。也可以直接打开测试客户端的 `blocks/00/25539185.blk`，再选择 `9930d6e8`。预览会显示「角色配置表 · AvatarExcelConfigData」和 171 条记录。
-2. 在**预览里的搜索框**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。同样可搜 `Anastasya` 或 `10000149` 查看技能。技能引用与哈希按整表解析，可用的简中原文依实际词典覆盖范围显示。
-
-技能 ID 和哈希可以在三张配置表与简中分片中复核。
-
-1. 技能组表 `111ad972`（Path ID 552）的主动槽为 `[11471,11472,0,0]`，爆发为 `11475`。在技能表 `1cb9bcab`（553）对这些 ID 读取 `nameTextMapHash` 和 `descTextMapHash`。固有天赋沿组内引用去等级表 `c768ed2e`（1606）查。
-2. 以战技 `11472` 为例，名称哈希 `3429938205 % 512 = 29`，描述哈希 `2705002896 % 512 = 400`。在本版简中 Medium 卷 `blocks/01/36619619.blk`，这两个分片的索引短名分别是 `32454409`（Path ID 215）、`ba68a85b`（339）。手动导出分片时关闭「处理已加密的 MiHoYoBinData」，保留原始负载。分片号只能定位文件，具体记录还要核对自己的哈希和下一条记录边界。
-
-批量导出时，在发行包目录下打开 PowerShell，将示例中的输入和输出路径换成你的实际路径。第一条命令用于导出纹理和精灵，第二条演示如何在现有脚本中显式指定默认的正式服格式。
-
-```powershell
+# 按类型筛选并转换导出
 .\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --types Texture2D Sprite --export_type Convert
+
+# 指定游戏 / 资源格式（默认就是 GI）
 .\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --game GI
+.\HarukaStudio.CLI.exe "D:\UnityGame\data.bundle" "D:\Exports" --game Normal
+.\HarukaStudio.CLI.exe "D:\PetitPlanet\blocks\00\01747297.blk" "D:\Exports" --game Planet --types Texture2D Mesh
 ```
 
-运行 `.\HarukaStudio.CLI.exe --help` 可查看筛选、分组和映射选项。
+- 运行 `.\HarukaStudio.CLI.exe --help` 查看全部筛选、分组和映射参数。
+- CLI 日志默认输出到终端，并保存到 `bin/cli-log.txt`（上一次的日志会备份为 `bin/cli-log_prev.txt`），可在 `bin/HarukaStudio.CLI.dll.config` 里通过 `enableFileLogging` 关闭。
+- 普通 Unity、原神正式服、星布谷地 1.0.0 对应的资源映射格式 ID 分别为 `0`、`2`、`74`，加载带格式标记的映射时请与所选格式保持一致。
 
-CLI 的运行日志会输出到终端，同时写入发行包的 `bin/cli-log.txt`。上一次运行保存在 `bin/cli-log_prev.txt`。在 `bin/HarukaStudio.CLI.dll.config` 中可关闭 `enableFileLogging`。
+**CLI 便携包**
 
-### CLI 便携包
+`HarukaStudio.CLI-win-x64.zip` 是自带 .NET 11 运行时、Alacritty 和 Clink 的免安装终端包：
 
-将 `HarukaStudio.CLI-win-x64.zip` 完整解压后，双击 `HarukaStudio.Terminal.cmd`。包内自带 .NET 11、Alacritty 和 Clink。窗口会显示帮助，随后可输入导出命令。批量脚本也可以直接调用 `HarukaStudio.CLI.exe`。
+- 完整解压后双击 `HarukaStudio.Terminal.cmd` 即可打开带帮助和补全的终端；脚本里也可以直接调 `HarukaStudio.CLI.exe`。
+- 改外观可编辑 `HarukaStudio.Alacritty.toml`（或设环境变量 `HARUKA_ALACRITTY_CONFIG`）；缺字体可安装 `terminal/fonts` 里的 JetBrainsMono Nerd Font。
+- 设置环境变量 `NO_COLOR` 或重定向输出时会自动关闭终端彩色输出。
 
-编辑包内的 `HarukaStudio.Alacritty.toml` 可调整终端外观，或者用 `HARUKA_ALACRITTY_CONFIG` 指向自己的 Alacritty 配置。缺少 JetBrainsMono Nerd Font 时，可安装 `terminal/fonts` 中附带的字体。Clink 的默认用户目录是 `%LOCALAPPDATA%\HarukaStudio\Clink`。
+## 从源码构建
 
-在交互式终端中，帮助标题和日志级别会以颜色区分。设置 `NO_COLOR` 可关闭颜色，重定向输出也会自动使用纯文本。
+### 环境要求
 
-正式服格式继续使用 ID 2，以兼容现有的正式服 AssetMap 和图形界面设置。原先选用已移除格式的设置会恢复为正式服格式。程序会拒绝非正式服的映射文件和命令行格式名。
+- **.NET 11 SDK**（构建 CLI 只需此项）
+- 构建桌面端还需要：**Rust**（`x86_64-pc-windows-msvc` 工具链，当前使用 Rust 1.100.0 验证）、**Visual Studio C++ Build Tools** 和 **Windows SDK**（首次编译 Cargo 会按仓库里的 `Cargo.lock` 拉取依赖）
+- 如需重新编译 C++ 原生库，还需 VS C++ v143 工具集；重编 `HarukaStudio.FBXNative` 另需 Autodesk FBX SDK 2020.3.7（日常开发直接使用 `HarukaStudio.Libraries` 中预编译好的 DLL 即可）
 
-## 构建
-
-安装 .NET 11 SDK 后，可从仓库根目录分别构建桌面端和 CLI。桌面端还需 Rust 的 `x86_64-pc-windows-msvc` 工具链、Visual Studio C++ Build Tools 和 Windows SDK。本次使用 Rust 1.100.0 构建。首次构建时 Cargo 按仓库中的 `Cargo.lock` 下载依赖。
+### 常用命令
 
 ```powershell
+# 单独构建桌面端或 CLI
 dotnet build HarukaStudio.Desktop -c Release
 dotnet build HarukaStudio.CLI -c Release
-```
 
-要一起构建和打包桌面端和 CLI，可在仓库根目录运行以下命令。
-
-```powershell
-.\build.ps1
-```
-
-脚本使用独立安装的 .NET SDK 和 `HarukaStudio.Libraries` 中预编译的原生库，生成依赖 .NET 运行时的发行目录 `dist/net11.0-windows` 和分发 ZIP `dist/net11.0-windows.zip`。发行包包含 `HarukaStudio.exe` 和 `HarukaStudio.CLI.exe`、完整的 x64 发行文件和 `sources/` 下的 Clink 源码归档。临时构建和下载缓存位于 `artifacts/packaging/`。
-
-当上述本地参考目录的 `TextMap/` 同时有 `TextMapCHS.json` 和 `TextMap_MediumCHS.json` 时，从源码运行桌面项目和默认打包都会自动带上这两卷。无参数启动工作台后，状态栏显示实际加载的词典数和条目数。用 `build.ps1` 打包时，也可显式传入 `-ChineseTextMap @('TextMapCHS.json','TextMap_MediumCHS.json')` 指定其他词典。大型参考数据在本机单独保存，克隆项目后可按同一结构放置。
-已有工作台正在运行时，可在命令末尾加上 `-ReleaseFolder skill-chain`，将程序和 ZIP 并列发布到 `dist/skill-chain/`。
-
-要制作可直接分发的 CLI 便携包，运行 `.\build-cli.ps1`。脚本会验证官方终端组件的校验值，并生成 `dist/HarukaStudio.CLI-win-x64.zip`。
-
-重新编译原生代码需要 Visual Studio C++ v143 工具集和 Windows SDK。重新编译 `HarukaStudio.FBXNative` 还需要 Autodesk FBX SDK 2020.3.7。原神的动画解码使用 `HarukaStudio.ACL.MHY` 和 `HarukaStudio.ACL.DB`。
-
-### 开发 GPUI 工作台
-
-`HarukaStudio.Gpui` 使用 Rust 和 GPUI 0.3 绘制窗口、资源列表、映射浏览器和预览。每个窗口启动一个 `HarukaStudio.Desktop` 后端进程，由它持有同一个 C# 资源会话，并调用现有解析器、转换器和导出器。命令走标准输入，事件和带长度的预览数据走标准输出。模型视口使用 Direct3D 11，音频使用 FMOD。
-
-```powershell
+# 直接从源码启动桌面工作台（Rust GPUI 前端 + .NET 后端进程）
 dotnet run --project HarukaStudio.Desktop -c Release
+
+# 一键打包桌面版 + CLI（输出到 dist/net11.0-windows/ 及同名 ZIP）
+.\build.ps1
+
+# 如果旧工作台正在运行导致目录被占用，可以指定一个独立子目录打包
+.\build.ps1 -ReleaseFolder dev-test
+
+# 制作免安装 CLI 便携包（输出到 dist/HarukaStudio.CLI-win-x64.zip）
+.\build-cli.ps1
 ```
 
-顶部命令区可打开文件、文件夹和映射浏览器，也可导出所选或全部资源。左侧切换「预览」和「序列化数据」，右侧浏览场景层级、资源列表和资源类型，右下方的属性面板显示所选项的信息。拖动两处分隔线可调整预览区宽度和属性面板高度。
+> 桌面端架构简述：`HarukaStudio.Gpui`（Rust + GPUI 0.3）负责原生窗口、列表和预览，3D 视口用 Direct3D 11，音频用 FMOD；每个窗口启动一个 `HarukaStudio.Desktop` 后端进程，复用现有的 C# 解析与导出逻辑，通过标准输入输出通信。
 
-模型视口支持左键拖动旋转、右键拖动平移、滚轮缩放，按 Ctrl+W 可循环切换实体、线框和叠加显示。选中角色配置表后，可在同一条角色记录下展开技能或突破材料。发行包中的 `HarukaStudio.exe` 从同目录的 `bin` 加载后端、字体和原生库。
-
-## 验证
+## 测试与验证
 
 ```powershell
+# 运行 .NET 冒烟测试
 dotnet run --project HarukaStudio.SmokeTests -c Release
+
+# 运行 GPUI 前端单元测试
 cargo test --locked --manifest-path HarukaStudio.Gpui/Cargo.toml --target-dir artifacts/gpui
 ```
 
-冒烟测试覆盖旧版映射 ID、已移除格式的拒绝处理、设置迁移、正式服未压缩 UnityFS 资源提取、命令行默认值以及原生动画库初始化。加密游戏文件的读取和动画导出仍需使用对应版本的原神资源样本验证。
+如果你本地有真实原神客户端包和 `reference/AnimeGameData/` 对照数据，还可以用冒烟程序核对原生配置表解析是否与对照 JSON 一致：
 
----
+```powershell
+# 核对角色技能链（测试服改用 --verify-beta-skill-chain，突破/武器/材料链用 --verify-promotions）
+dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain "D:/Game/blocks/00/25539185.blk" "reference/AnimeGameData/7.2.0/ExcelBinOutput"
+```
 
-# 贡献者 ✨
+## 致谢与许可
 
-感谢以下贡献者。
+HarukaStudio 承袭自 [Anime Studio](https://github.com/Escartem/AnimeStudio)（含星布谷地[上游适配 PR #147](https://github.com/Escartem/AnimeStudio/pull/147)），其更早的上游为 Razmoth 的 [Studio](https://github.com/RazTools/Studio) 与 Perfare 的 [AssetStudio](https://github.com/Perfare/AssetStudio)。
 
-<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
-<!-- prettier-ignore-start -->
-<!-- markdownlint-disable -->
-<table>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/hrothgar234567"><img src="https://avatars.githubusercontent.com/u/215089974?v=4?s=100" width="100px;" alt="hrothgar234567"/><br /><sub><b>hrothgar234567</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=hrothgar234567" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/pulls?q=is%3Apr+reviewed-by%3Ahrothgar234567" title="Reviewed Pull Requests">👀</a> <a href="#ideas-hrothgar234567" title="Ideas, Planning, & Feedback">🤔</a> <a href="#question-hrothgar234567" title="Answering Questions">💬</a> <a href="#platform-hrothgar234567" title="Packaging/porting to new platform">📦</a> <a href="#security-hrothgar234567" title="Security">🛡️</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://soundcloud.com/eleiyas/"><img src="https://avatars.githubusercontent.com/u/16349939?v=4?s=100" width="100px;" alt="Elliot Bastiani"/><br /><sub><b>Elliot Bastiani</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=Eleiyas" title="Code">💻</a> <a href="#ideas-Eleiyas" title="Ideas, Planning, & Feedback">🤔</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/yarik0chka"><img src="https://avatars.githubusercontent.com/u/64433879?v=4?s=100" width="100px;" alt="yarik0chka"/><br /><sub><b>yarik0chka</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=yarik0chka" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3Ayarik0chka" title="Bug reports">🐛</a> <a href="#question-yarik0chka" title="Answering Questions">💬</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://www.youtube.com/c/Manashiku"><img src="https://avatars.githubusercontent.com/u/46613923?v=4?s=100" width="100px;" alt="manashiku"/><br /><sub><b>manashiku</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=Manashiku" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3AManashiku" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Razmoth"><img src="https://avatars.githubusercontent.com/u/32140579?v=4?s=100" width="100px;" alt="Razmoth"/><br /><sub><b>Razmoth</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=Razmoth" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3ARazmoth" title="Bug reports">🐛</a> <a href="#ideas-Razmoth" title="Ideas, Planning, & Feedback">🤔</a> <a href="#research-Razmoth" title="Research">🔬</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Dimbreath"><img src="https://avatars.githubusercontent.com/u/1474840?v=4?s=100" width="100px;" alt="Dimbreath"/><br /><sub><b>Dimbreath</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3ADimbreath" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/LukeFZ"><img src="https://avatars.githubusercontent.com/u/17146677?v=4?s=100" width="100px;" alt="Luke"/><br /><sub><b>Luke</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3ALukeFZ" title="Bug reports">🐛</a> <a href="#security-LukeFZ" title="Security">🛡️</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/aelurum"><img src="https://avatars.githubusercontent.com/u/6244109?v=4?s=100" width="100px;" alt="VaDiM"/><br /><sub><b>VaDiM</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=aelurum" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://festivity.moe/"><img src="https://avatars.githubusercontent.com/u/77230051?v=4?s=100" width="100px;" alt="festivity"/><br /><sub><b>festivity</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=festivities" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/MiemieMethod"><img src="https://avatars.githubusercontent.com/u/40489495?v=4?s=100" width="100px;" alt="方法放寒假"/><br /><sub><b>方法放寒假</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=MiemieMethod" title="Code">💻</a> <a href="#platform-MiemieMethod" title="Packaging/porting to new platform">📦</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/jokelbaf"><img src="https://avatars.githubusercontent.com/u/60827680?v=4?s=100" width="100px;" alt="JokelBaf"/><br /><sub><b>JokelBaf</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=jokelbaf" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/formagGinoo"><img src="https://avatars.githubusercontent.com/u/67542068?v=4?s=100" width="100px;" alt="formagGino"/><br /><sub><b>formagGino</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=formagGinoo" title="Code">💻</a> <a href="#platform-formagGinoo" title="Packaging/porting to new platform">📦</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/hashblen"><img src="https://avatars.githubusercontent.com/u/62646051?v=4?s=100" width="100px;" alt="Hashblen"/><br /><sub><b>Hashblen</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3Ahashblen" title="Bug reports">🐛</a> <a href="https://github.com/Escartem/AnimeStudio/commits?author=hashblen" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Sieluna"><img src="https://avatars.githubusercontent.com/u/88884784?v=4?s=100" width="100px;" alt="Sieluna"/><br /><sub><b>Sieluna</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=Sieluna" title="Code">💻</a> <a href="#infra-Sieluna" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/1004452714"><img src="https://avatars.githubusercontent.com/u/28773469?v=4?s=100" width="100px;" alt="DarkFlameMaster"/><br /><sub><b>DarkFlameMaster</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3A1004452714" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/SherkeyXD"><img src="https://avatars.githubusercontent.com/u/57581480?v=4?s=100" width="100px;" alt="SherkeyXD"/><br /><sub><b>SherkeyXD</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=SherkeyXD" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3ASherkeyXD" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/djpadbit"><img src="https://avatars.githubusercontent.com/u/9431263?v=4?s=100" width="100px;" alt="djpadbit"/><br /><sub><b>djpadbit</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=djpadbit" title="Code">💻</a> <a href="#platform-djpadbit" title="Packaging/porting to new platform">📦</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/tserj"><img src="https://avatars.githubusercontent.com/u/17748861?v=4?s=100" width="100px;" alt="tserj"/><br /><sub><b>tserj</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3Atserj" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="http://momokko.moe"><img src="https://avatars.githubusercontent.com/u/78632509?v=4?s=100" width="100px;" alt="綾瀬桃桃"/><br /><sub><b>綾瀬桃桃</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3AMomoko-Ayase" title="Bug reports">🐛</a> <a href="https://github.com/Escartem/AnimeStudio/commits?author=Momoko-Ayase" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/bbdd2729"><img src="https://avatars.githubusercontent.com/u/179790579?v=4?s=100" width="100px;" alt="bbdd"/><br /><sub><b>bbdd</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=bbdd2729" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/ihzgniqgnem"><img src="https://avatars.githubusercontent.com/u/161725897?v=4?s=100" width="100px;" alt="ihzgniqgnem"/><br /><sub><b>ihzgniqgnem</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3Aihzgniqgnem" title="Bug reports">🐛</a> <a href="https://github.com/Escartem/AnimeStudio/commits?author=ihzgniqgnem" title="Code">💻</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Koko-boya"><img src="https://avatars.githubusercontent.com/u/53186299?v=4?s=100" width="100px;" alt="Koks"/><br /><sub><b>Koks</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=Koko-boya" title="Code">💻</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/xiaoding521234"><img src="https://avatars.githubusercontent.com/u/167662303?v=4?s=100" width="100px;" alt="xiaoding521234"/><br /><sub><b>xiaoding521234</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/commits?author=xiaoding521234" title="Code">💻</a> <a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3Axiaoding521234" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Melioli"><img src="https://avatars.githubusercontent.com/u/31974197?v=4?s=100" width="100px;" alt="Meliodas"/><br /><sub><b>Meliodas</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3AMelioli" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/YinCQL"><img src="https://avatars.githubusercontent.com/u/71113782?v=4?s=100" width="100px;" alt="YinCQL"/><br /><sub><b>YinCQL</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3AYinCQL" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Hellyon"><img src="https://avatars.githubusercontent.com/u/33961650?v=4?s=100" width="100px;" alt="Ilyace Benjelloun"/><br /><sub><b>Ilyace Benjelloun</b></sub></a><br /><a href="https://github.com/Escartem/AnimeStudio/issues?q=author%3AHellyon" title="Bug reports">🐛</a></td>
-    </tr>
-  </tbody>
-</table>
+项目使用或封装了以下第三方组件：
 
-<!-- markdownlint-restore -->
-<!-- prettier-ignore-end -->
+- **GPUI**：桌面原生界面框架
+- **ooz**（[powzix/ooz](https://github.com/powzix/ooz) · [zao/ooz](https://github.com/zao/ooz)）：Kraken 解压
+- **Autodesk FBX SDK**（[官方文档](https://aps.autodesk.com/developer/overview/fbx-sdk)）：FBX 导出，封装基于 Perfare 和 hozuki 的工作
+- **3Dmigoto**（[bo3b/3Dmigoto](https://github.com/bo3b/3Dmigoto)）与 **HLSLcc**（[Unity-Technologies/HLSLcc](https://github.com/Unity-Technologies/HLSLcc)）：着色器反编译
+- **ACL**（[nfrechette/acl](https://github.com/nfrechette/acl)）与 **RTM**（[nfrechette/rtm](https://github.com/nfrechette/rtm)）：动画解压，封装由 Razmoth 编写
+- **FMOD Engine**（[官网](https://www.fmod.com/)）：音频预览与导出
+- **梦源黑体 / Alacritty / Clink / JetBrainsMono Nerd Font**：界面字体与终端组件
 
-<!-- ALL-CONTRIBUTORS-LIST:END -->
-
-欢迎以各种方式参与贡献！
-
----
-
-# 致谢
-
-Anime Studio 派生自 Razmoth 的 [Studio](https://github.com/RazTools/Studio)，而 Studio 派生自 Perfare 的 [AssetStudio](https://github.com/Perfare/AssetStudio)。Razmoth 停止维护仓库后，游戏更新陆续导致部分功能失效。多个分支分别修复了不同的问题，这些修复分散在各自的分支中。Anime Studio 旨在汇集这些修复，其大部分代码源自 Studio 和 AssetStudio。
-
-原生组件使用了以下项目。
-
-- Kraken 解压使用 powzix 的 ooz，通过 zao 的分支引入。[ooz](https://github.com/powzix/ooz) · [zao 的分支](https://github.com/zao/ooz)
-- FBX 导出使用 Autodesk 的 FBX SDK，封装代码基于 Perfare 和 hozuki 的工作。[FBX SDK](https://aps.autodesk.com/developer/overview/fbx-sdk)
-- 着色器反编译使用 3Dmigoto 和 Unity 的 HLSLcc。[3Dmigoto](https://github.com/bo3b/3Dmigoto) · [HLSLcc](https://github.com/Unity-Technologies/HLSLcc)
-- 动画解压使用 Nicholas Frechette 的 ACL 和 RTM，封装代码由 Razmoth 编写。[ACL](https://github.com/nfrechette/acl) · [RTM](https://github.com/nfrechette/rtm)
-- 音频预览和导出使用 Firelight Technologies 的 FMOD Engine。[FMOD Engine](https://www.fmod.com/)
-
-FMOD 依据 Firelight 的免费许可用于非商业用途，FBX SDK 遵循 Autodesk 的条款。其余组件采用 MIT 或类似许可证，详情请查阅各项目的许可说明。
-
-<!--
-FMOD is used under Firelight's free license for non commercial use, and the FBX SDK under Autodesk's terms. Everything else is MIT or similar, see each project for details.
--->
+项目本体遵循根目录下的 [LICENSE](LICENSE)（MIT 许可证）。FMOD 依据 Firelight 免费许可用于非商业用途，FBX SDK 遵循 Autodesk 条款，其余第三方组件分别遵循各自许可证（随发行包附带）。

@@ -105,7 +105,7 @@ namespace HarukaStudio
                     Logger.Verbose($"Parsed target format {m_TargetPlatform} doesn't match any of supported formats, defaulting to {BuildTarget.UnknownPlatform}");
                     m_TargetPlatform = BuildTarget.UnknownPlatform;
                 }
-                else if (m_TargetPlatform == BuildTarget.NoTarget && game.Type.IsGI())
+                else if (m_TargetPlatform == BuildTarget.NoTarget && game.Type is GameType.GI or GameType.Planet)
                 {
                     Logger.Verbose($"Selected game {game.Name} is a mhy game, forcing target format {BuildTarget.StandaloneWindows64}");
                     m_TargetPlatform = BuildTarget.StandaloneWindows64;
@@ -256,6 +256,8 @@ namespace HarukaStudio
 
         public void SetVersion(string stringVersion)
         {
+            if (game?.Type == GameType.Planet && stringVersion == "2022.3.43f1\n2")
+                stringVersion = "2022.3.43f1";
             if (stringVersion != strippedVersion)
             {
                 unityVersion = stringVersion;

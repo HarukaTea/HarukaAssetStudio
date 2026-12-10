@@ -70,7 +70,8 @@ namespace HarukaStudio.Desktop
                 extractedCount += ExtractBundleFile(reader, savePath);
             else if (reader.FileType == FileType.WebFile)
                 extractedCount += ExtractWebDataFile(reader, savePath);
-            else if (reader.FileType is FileType.BlkFile or FileType.Blb3File)
+            else if ((Game is Blk && reader.FileType is (FileType.BlkFile or FileType.Blb3File)) ||
+                     (Game.Type == GameType.Planet && reader.FileType == FileType.HygFile))
                 extractedCount += ExtractBlockFile(reader, savePath);
             return extractedCount;
         }
@@ -95,14 +96,14 @@ namespace HarukaStudio.Desktop
             return 0;
         }
 
-        private static int ExtractBlb3File(FileReader reader, string savePath, bool useOuterFolder)
+        private static int ExtractBlockMembers(FileReader reader, string savePath, bool useOuterFolder)
         {
             using (reader)
             {
                 StatusStripUpdate($"正在解压 {reader.FileName}…");
                 try
                 {
-                    var files = new Blb3File(reader).fileList;
+                    var files = reader.FileType == FileType.HygFile ? new HygFile(reader).fileList : new Blb3File(reader).fileList;
                     var extractPath = useOuterFolder && reader.Remaining == 0
                         ? savePath
                         : Path.Combine(savePath, reader.FileName + "_unpacked");
@@ -110,7 +111,7 @@ namespace HarukaStudio.Desktop
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or OverflowException)
                 {
-                    Logger.Error($"Error extracting BLB3 file {reader.FullPath}", error);
+                    Logger.Error($"Error extracting {reader.FileType} {reader.FullPath}", error);
                     return 0;
                 }
             }
@@ -136,8 +137,8 @@ namespace HarukaStudio.Desktop
             StatusStripUpdate($"正在解压 {reader.FileName}…");
             try
             {
-                var isBlb3 = reader.FileType == FileType.Blb3File;
-                using var stream = isBlb3
+                var direct = reader.FileType is FileType.Blb3File or FileType.HygFile;
+                using var stream = direct
                     ? new OffsetStream(reader.BaseStream, reader.Position)
                     : BlkUtils.Decrypt(reader, (Blk)Game);
                 do
@@ -156,7 +157,8 @@ namespace HarukaStudio.Desktop
                             total += ExtractMhyFile(subReader, subSavePath);
                             break;
                         case FileType.Blb3File:
-                            total += ExtractBlb3File(subReader, subSavePath, isBlb3 && stream.Offset == 0);
+                        case FileType.HygFile when Game.Type == GameType.Planet:
+                            total += ExtractBlockMembers(subReader, subSavePath, direct && stream.Offset == 0);
                             break;
                     }
                     if (stream.AbsolutePosition <= stream.Offset)

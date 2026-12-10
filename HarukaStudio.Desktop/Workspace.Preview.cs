@@ -193,7 +193,7 @@ internal sealed partial class Workspace
                 return TextPreview(Encoding.UTF8.GetString(textAsset.m_Script).Replace("\0", ""));
             case Shader shader:
                 return TextPreview(shader.byteSize > 0xFFFFFFF ? "着色器过大，无法解析。" :
-                    shader.Convert() ?? "无法读取序列化的着色器。");
+                    shader.ConvertForPreview() ?? "无法读取序列化的着色器。");
             case MonoBehaviour behavior:
                 return TextPreview(JsonConvert.SerializeObject(behavior.ToType() ??
                     behavior.ToType(Studio.MonoBehaviourToTypeTree(behavior)), Formatting.Indented));

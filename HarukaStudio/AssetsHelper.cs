@@ -523,6 +523,7 @@ namespace HarukaStudio
                                 exportable = ClassIDType.GameObject.CanExport();
                                 break;
                             case ClassIDType.Shader when ClassIDType.Shader.CanParse():
+                                EditorExtension.ReadPrefabReferences(objectReader);
                                 asset.Name = objectReader.ReadAlignedString();
                                 if (string.IsNullOrEmpty(asset.Name))
                                 {
@@ -536,6 +537,7 @@ namespace HarukaStudio
                                 exportable = ClassIDType.Shader.CanExport();
                                 break;
                             case ClassIDType.Animator when ClassIDType.Animator.CanParse():
+                                EditorExtension.ReadPrefabReferences(objectReader);
                                 var component = new PPtr<Object>(objectReader);
                                 animators.Add((component, asset));
                                 asset.Name = objectReader.type.ToString();
@@ -567,6 +569,7 @@ namespace HarukaStudio
                             case ClassIDType.Texture2D when ClassIDType.Texture2D.CanExport():
                             case ClassIDType.VideoClip when ClassIDType.VideoClip.CanExport():
                             case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanExport():
+                                EditorExtension.ReadPrefabReferences(objectReader);
                                 asset.Name = objectReader.ReadAlignedString();
                                 exportable = true;
                                 break;
@@ -655,7 +658,7 @@ namespace HarukaStudio
             => ReadAssetMapEntries(mapName, mapType, typeFilter, nameFilter, containerFilter)
                 .Select(entry => entry.Source).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-        public static IEnumerable<AssetEntry> ReadAssetMapEntries(string mapName, ExportListType mapType, ClassIDType[] typeFilter, Regex[] nameFilter, Regex[] containerFilter)
+        public static IEnumerable<AssetEntry> ReadAssetMapEntries(string mapName, ExportListType mapType, ClassIDType[] typeFilter, Regex[] nameFilter, Regex[] containerFilter, GameType? expectedGame = null)
         {
             using var stream = File.OpenRead(mapName);
             IEnumerable<AssetEntry> entries;
@@ -667,12 +670,14 @@ namespace HarukaStudio
             {
                 var map = mapType switch
                 {
-                    ExportListType.JSON => ResourceMap.ReadJson(stream, allowLegacyArray: true),
+                    ExportListType.JSON => ResourceMap.ReadJson(stream, legacyArrayGame: expectedGame ?? GameType.GI),
                     ExportListType.MessagePack => ResourceMap.ReadMessagePack(stream),
                     _ => throw new InvalidDataException("Select one AssetMap format to load.")
                 };
-                if (map == null || !map.GameType.IsGI() || map.AssetEntries == null)
-                    throw new InvalidDataException("This AssetMap does not belong to a supported Genshin Impact version.");
+                if (map?.AssetEntries == null || GameManager.GetGame(map.GameType) == null)
+                    throw new InvalidDataException("Unsupported or invalid AssetMap.");
+                if (expectedGame.HasValue && map.GameType != expectedGame)
+                    throw new InvalidDataException($"This AssetMap requires --game {map.GameType}.");
                 entries = map.AssetEntries;
             }
             foreach (var entry in entries)

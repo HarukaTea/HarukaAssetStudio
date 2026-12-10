@@ -86,6 +86,12 @@ namespace HarukaStudio
                         {
                             return FileType.Blb3File;
                         }
+                        if (HygFile.Signature.StartsWith(magic) && magic.Length == 4)
+                        {
+                            var signatureBytes = ReadBytes(HygFile.Signature.Length);
+                            Position = 0;
+                            if (HygFile.Signature.SequenceEqual(signatureBytes)) return FileType.HygFile;
+                        }
                         Logger.Verbose($"File signature does not match {Convert.ToHexString(mhy0Magic)} or {Convert.ToHexString(mhy1Magic)}.");
                         return FileType.ResourceFile;
                     }

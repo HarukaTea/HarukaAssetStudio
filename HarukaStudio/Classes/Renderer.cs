@@ -81,6 +81,7 @@ namespace HarukaStudio
                     {
                         var m_RayTraceProcedural = reader.ReadByte();
                     }
+                    if (reader.Game.Type == GameType.Planet) reader.ReadByte(); // m_UseOverrideAABBForCulling
                     if (reader.Game.Type.IsGI())
                     {
                         var m_MeshShowQuality = reader.ReadByte();
@@ -124,6 +125,7 @@ namespace HarukaStudio
                     var m_RendererPriority = reader.ReadInt32();
                 }
 
+                if (reader.Game.Type == GameType.Planet) reader.ReadUInt32();
                 var m_LightmapIndex = reader.ReadUInt16();
                 var m_LightmapIndexDynamic = reader.ReadUInt16();
                 if (reader.Game.Type.IsGI() && (m_LightmapIndex != 0xFFFF || m_LightmapIndexDynamic != 0xFFFF))
@@ -147,6 +149,7 @@ namespace HarukaStudio
                 var m_ViewDistanceRatio = reader.ReadSingle();
                 var m_ShaderLODDistanceRatio = reader.ReadSingle();
             }
+            if (reader.Game.Type == GameType.Planet) reader.ReadSingle(); // m_ViewDistanceRatio
             var m_MaterialsSize = reader.ReadInt32();
             m_Materials = new List<PPtr<Material>>();
             for (int i = 0; i < m_MaterialsSize; i++)

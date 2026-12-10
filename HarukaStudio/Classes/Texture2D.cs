@@ -50,6 +50,11 @@ namespace HarukaStudio
             {
                 m_WrapMode = reader.ReadInt32();
             }
+            if (reader.Game.Type == GameType.Planet)
+            {
+                reader.ReadInt32(); // m_UseGlobalTrilinearSetting
+                reader.AlignStream();
+            }
         }
     }
 
@@ -117,6 +122,7 @@ namespace HarukaStudio
             }
             if (version[0] > 2018 || (version[0] == 2018 && version[1] >= 2)) //2018.2 and up
             {
+                if (reader.Game.Type == GameType.Planet) reader.AlignStream();
                 var m_StreamingMipmaps = reader.ReadBoolean();
             }
             reader.AlignStream();

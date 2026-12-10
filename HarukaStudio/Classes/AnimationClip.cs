@@ -869,24 +869,33 @@ namespace HarukaStudio
         }
     }
 
-    public class GIACLClip : ACLClip
+    public abstract class DatabaseACLClip : ACLClip
     {
         public uint m_CurveCount;
-        public uint m_ConstCurveCount;
-
-        public byte[] m_ClipData;
-        public byte[] m_DatabaseData;
-
-        public override bool IsSet => !m_ClipData.IsNullOrEmpty() && !m_DatabaseData.IsNullOrEmpty();
+        public byte[] m_ClipData = [];
+        public byte[] m_DatabaseData = [];
         public override uint CurveCount => m_CurveCount;
+    }
 
-        public GIACLClip()
+    public sealed class PlanetACLClip : DatabaseACLClip
+    {
+        public ResourceReader StreamedDatabase;
+        public override bool IsSet => m_ClipData.Length > 0;
+
+        public override void Read(ObjectReader reader)
         {
-            m_CurveCount = 0;
-            m_ConstCurveCount = 0;
-            m_ClipData = Array.Empty<byte>();
-            m_DatabaseData = Array.Empty<byte>();
+            m_ClipData = reader.ReadUInt8Array();
+            reader.AlignStream();
+            m_CurveCount = reader.ReadUInt32();
+            m_DatabaseData = reader.ReadUInt8Array();
+            reader.AlignStream();
         }
+    }
+
+    public class GIACLClip : DatabaseACLClip
+    {
+        public uint m_ConstCurveCount;
+        public override bool IsSet => !m_ClipData.IsNullOrEmpty() && !m_DatabaseData.IsNullOrEmpty();
 
         public override void Read(ObjectReader reader)
         {
@@ -946,7 +955,12 @@ namespace HarukaStudio
         public StreamedClip(ObjectReader reader)
         {
             data = reader.ReadUInt32Array();
-            curveCount = reader.ReadUInt32();
+            if (reader.Game.Type == GameType.Planet)
+            {
+                curveCount = reader.ReadUInt16();
+                reader.ReadUInt16(); // discreteCurveCount
+            }
+            else curveCount = reader.ReadUInt32();
         }
         public static StreamedClip ParseGI(ObjectReader reader)
         {
@@ -1189,6 +1203,11 @@ namespace HarukaStudio
             {
                 m_ConstantClip = new ConstantClip(reader);
             }
+            if (reader.Game.Type == GameType.Planet)
+            {
+                m_ACLClip = new PlanetACLClip();
+                m_ACLClip.Read(reader);
+            }
             if (reader.Game.Type.IsGI())
             {
                 {
@@ -1344,7 +1363,7 @@ namespace HarukaStudio
             // m_IndexArray has no width marker. Genshin normally uses Int32;
             // retry Int16 if validating the remaining tail fails.
             var tailStart = reader.Position;
-            var preferShort = false;
+            var preferShort = reader.Game.Type == GameType.Planet;
             if (!TryReadTail(reader, preferShort))
             {
                 reader.Position = tailStart;
@@ -1384,6 +1403,7 @@ namespace HarukaStudio
             if (shortIndexArray)
             {
                 m_IndexArray = reader.ReadInt16Array().Select(x => (int)x).ToArray();
+                if (reader.Game.Type == GameType.Planet) reader.AlignStream();
             }
             else
             {
@@ -1421,6 +1441,7 @@ namespace HarukaStudio
             m_KeepOriginalPositionY = reader.ReadBoolean();
             m_KeepOriginalPositionXZ = reader.ReadBoolean();
             m_HeightFromFeet = reader.ReadBoolean();
+            if (reader.Game.Type == GameType.Planet) reader.ReadBoolean(); // m_ReducedDeltaValue
             reader.AlignStream();
         }
         public static ClipMuscleConstant ParseGI(ObjectReader reader)
@@ -1859,7 +1880,7 @@ namespace HarukaStudio
             {
                 reader.AlignStream();
             }
-            if (hasStreamingInfo)
+            if (hasStreamingInfo || (reader.Game.Type == GameType.Planet && reader.BytesLeft() > 0))
             {
                 m_StreamData = new StreamingInfo(reader);
                 if (!string.IsNullOrEmpty(m_StreamData?.path))
@@ -1876,7 +1897,12 @@ namespace HarukaStudio
                         ms.AlignStream();
 
                         aclClip.m_DatabaseData = ms.ToArray();
-                    }                 }
+                    }
+                    else if (m_MuscleClip.m_Clip.m_ACLClip is PlanetACLClip planet && m_StreamData.size > 0)
+                    {
+                        planet.StreamedDatabase = new ResourceReader(m_StreamData.path, assetsFile, m_StreamData.offset, m_StreamData.size);
+                    }
+                }
             }
         }
     }

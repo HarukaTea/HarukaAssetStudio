@@ -18,7 +18,7 @@ internal sealed partial class Workspace(Window window) : IDisposable
         Properties.SettingsMigration.ImportPreviousSettings();
         ApplySettings();
         Logger.FileLogging = Settings.Default.enableFileLogging;
-        var bundledText = LoadTextMap(startup: true);
+        var userTextMap = LoadTextMap(startup: true);
         Progress.Default = new Progress<int>(value =>
         {
             if (progress == value || !busy) return;
@@ -27,7 +27,7 @@ internal sealed partial class Workspace(Window window) : IDisposable
         });
         Studio.StatusStripUpdate = SetStatus;
         UpdateConsole();
-        return bundledText;
+        return userTextMap;
     }
 
     private async Task DispatchMessage(JsonElement message)

@@ -45,6 +45,7 @@ namespace HarukaStudio
     public record AssetMap
     {
         [Key(0)]
+        [Newtonsoft.Json.JsonProperty(Required = Newtonsoft.Json.Required.Always)]
         public GameType GameType { get; set; }
 
         [Key(1)]

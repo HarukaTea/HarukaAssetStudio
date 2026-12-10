@@ -9,6 +9,14 @@ namespace HarukaStudio
         {
             switch (clip)
             {
+                case PlanetACLClip planet:
+                    var database = planet.m_DatabaseData;
+                    if (planet.StreamedDatabase != null)
+                        database = [.. database, .. planet.StreamedDatabase.GetData()];
+                    DBACL.DecompressTracks(planet.m_ClipData, database, out values, out times);
+                    if (times.Length == 0 || values.LongLength != (long)times.Length * planet.CurveCount)
+                        throw new System.IO.InvalidDataException("Decoded Planet animation does not match its curve count.");
+                    break;
                 case GIACLClip giClip:
                     DBACL.DecompressTracks(giClip.m_ClipData, giClip.m_DatabaseData, out values, out times);
                     break;

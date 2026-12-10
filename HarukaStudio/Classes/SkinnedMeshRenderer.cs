@@ -18,6 +18,13 @@ namespace HarukaStudio
         {
             int m_Quality = reader.ReadInt32();
             var m_UpdateWhenOffscreen = reader.ReadBoolean();
+            if (reader.Game.Type == GameType.Planet)
+            {
+                reader.ReadBoolean(); // m_UpdateBoundsWhenOffscreen
+                reader.ReadBoolean(); // m_SkinnedMotionVectors
+                reader.ReadBoolean(); // m_CanSkipSkinning
+            }
+            else
             {
                 var m_SkinNormals = reader.ReadBoolean(); //3.1.0 and below
             }
@@ -42,7 +49,7 @@ namespace HarukaStudio
                 m_BlendShapeWeights = reader.ReadSingleArray();
             }
 
-            if (reader.Game.Type.IsGI())
+            if (reader.Game.Type is GameType.GI or GameType.Planet)
             {
                 m_RootBone = new PPtr<Transform>(reader);
                 m_AABB = new AABB(reader);

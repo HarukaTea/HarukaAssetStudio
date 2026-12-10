@@ -358,7 +358,7 @@ namespace HarukaStudio
                         }
                         break;
                     }
-                case CompressionType.Lz4Mr0k: //Lz4Mr0k
+                case CompressionType.Lz4Mr0k when Game.Type.IsGI():
                     if (blocksInfoBytesSpan.StartsWith("mr0k"u8))
                     {
                         throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
@@ -433,8 +433,8 @@ namespace HarukaStudio
                             SevenZipHelper.StreamDecompress(compressedStream, blocksStream, blockInfo.compressedSize, blockInfo.uncompressedSize);
                             break;
                         }
-                    case CompressionType.Oodle6:
-                    case CompressionType.OodleMr0k:
+                    case CompressionType.Oodle6 when Game.Type.IsGI():
+                    case CompressionType.OodleMr0k when Game.Type.IsGI():
                         {
                             var compressedSize = (int)blockInfo.compressedSize;
                             var uncompressedSize = (int)blockInfo.uncompressedSize;

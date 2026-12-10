@@ -23,7 +23,7 @@ internal sealed partial class Workspace
 
     private async Task LoadTextMap(string[] paths = null, bool startup = false)
     {
-        // A manual import or reset can finish while the bundled volumes are still being read.
+        // A manual import or reset can finish while startup dictionaries are still being read.
         var revision = textMapRevision;
         var previousStatus = status;
         if (!startup) SetStatus("正在读取简体中文 TextMap…");

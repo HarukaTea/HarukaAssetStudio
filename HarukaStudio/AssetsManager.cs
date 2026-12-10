@@ -305,11 +305,12 @@ namespace HarukaStudio
                 case FileType.ZipFile:
                     LoadZipFile(reader, archivePath ?? reader.FullPath);
                     break;
-                case FileType.BlkFile:
-                case FileType.Blb3File:
+                case FileType.BlkFile when Game is Blk:
+                case FileType.Blb3File when Game is Blk:
+                case FileType.HygFile when Game.Type == GameType.Planet:
                     LoadBlockFile(reader, archivePath: archivePath);
                     break;
-                case FileType.MhyFile:
+                case FileType.MhyFile when Game is Mhy:
                     LoadGameBlockFile(reader, archivePath: archivePath);
                     break;
                 case FileType.ResourceFile when archivePath != null:
@@ -446,7 +447,8 @@ namespace HarukaStudio
                         case FileType.BundleFile:
                             LoadGameBlockFile(subReader, reader.FullPath, archivePath: archivePath);
                             break;
-                        case FileType.Blb3File:
+                        case FileType.Blb3File when Game is Blk:
+                        case FileType.HygFile when Game.Type == GameType.Planet:
                             LoadBlockFile(subReader, reader.FullPath, archivePath);
                             break;
                         case FileType.WebFile:
@@ -537,7 +539,7 @@ namespace HarukaStudio
             Logger.Info("Loading " + reader.FullPath);
             try
             {
-                var stream = reader.FileType == FileType.Blb3File
+                var stream = reader.FileType is FileType.Blb3File or FileType.HygFile
                     ? new OffsetStream(reader.BaseStream, reader.Position)
                     : BlkUtils.Decrypt(reader, (Blk)Game);
                 var sourcePath = originalPath ?? reader.FullPath;
@@ -600,6 +602,9 @@ namespace HarukaStudio
                         break;
                     case FileType.Blb3File:
                         file = new Blb3File(reader);
+                        break;
+                    case FileType.HygFile when Game.Type == GameType.Planet:
+                        file = new HygFile(reader);
                         break;
                 }
 

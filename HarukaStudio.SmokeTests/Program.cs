@@ -36,6 +36,8 @@ internal static class Program
                 return 2;
             }
             CheckFormatsAndMaps(scratch);
+            CheckNormalUnity(scratch);
+            CheckPlanetClip();
             CheckArchiveInputs(scratch);
             CheckDuplicateAssetNames(scratch);
             CheckMapFailureRecovery(scratch);
@@ -46,7 +48,7 @@ internal static class Program
             CheckNativeLibraries();
             CheckImageExport();
             CheckStreamedExport(scratch);
-            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, GPUI desktop assets, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Standard Unity, Genshin and Petit Planet formats, asset maps, settings, CLI, GPUI desktop assets, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -245,7 +247,16 @@ internal static class Program
         byte[] json = """{"id":10000015,"nameTextMapHash":4119662698}"""u8.ToArray();
         var path = Path.Combine(scratch, "TextMapCHS.json");
         File.WriteAllText(path, """{"4119662698":"凯亚"}""");
-        var index = BinDataTextMap.Load(path, "CHS");
+        var medium = Path.Combine(scratch, "TextMap_MediumCHS.json");
+        File.WriteAllText(medium, """{"3429938205":"霜袭"}""");
+        var workspace = typeof(HarukaStudio.Desktop.AssetItem).Assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
+        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window()]);
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var import = (Task)workspace.GetMethod("LoadTextMap", fields).Invoke(instance, [new[] { path, medium }, false]);
+        import.GetAwaiter().GetResult();
+        var index = (BinDataTextMap)workspace.GetField("textMap", fields).GetValue(instance);
+        Assert(index?.Count == 2 && index.TryGet("CHS", 3429938205, out var skill) && skill == "霜袭",
+            "Desktop import did not load both user-supplied TextMap volumes.");
         var raw = BinDataInspector.Inspect(json, 0x93, index);
         var encoded = BinDataInspector.Inspect(json.Select(b => (byte)(b ^ 0x93)).ToArray(), 0x93, index);
         Assert(raw.IsJson && raw.XorKey == 0 && encoded.IsJson && encoded.XorKey == 0x93 &&
@@ -280,7 +291,8 @@ internal static class Program
 
     private static void CheckFormatsAndMaps(string scratch)
     {
-        Assert(GameManager.GetGameNames().SequenceEqual(new[] { "GI" }), "Only Genshin Live should be registered.");
+        Assert(GameManager.GetGameNames().ToHashSet().SetEquals(["GI", "Normal", "Planet"]), "Unexpected registered formats.");
+        Assert(GameManager.GetGame(74).Type == GameType.Planet, "Planet AssetMap ID must match upstream.");
         var payload = Encoding.UTF8.GetBytes("Genshin UnityFS extraction fixture");
         var bundle = CreateBundle(payload);
         const int liveId = 2;
@@ -369,12 +381,14 @@ internal static class Program
         try
         {
             Console.SetOut(TextWriter.Null);
-            foreach (var id in new[] {0, 1, 3, 4, 5, 6, 7, 8, 11, 13, 999})
+            foreach (var id in new[] {1, 3, 4, 5, 6, 7, 8, 11, 13, 17, 999})
             {
                 Assert(GameManager.GetGame((GameType)id) == null, "Removed game was registered.");
                 File.WriteAllText(rejectedPath, "{\"GameType\":" + id + ",\"AssetEntries\":[]}");
                 Assert(ResourceMap.FromFile(rejectedPath) == -1, "Unsupported map was accepted.");
             }
+            File.WriteAllText(rejectedPath, """{"AssetEntries":[]}""");
+            Assert(ResourceMap.FromFile(rejectedPath) == -1, "An absent GameType was interpreted as Normal.");
             File.WriteAllText(rejectedPath, liveJson + "{}");
             Assert(ResourceMap.FromFile(rejectedPath) == -1, "Trailing JSON content was accepted.");
             Assert(ReferenceEquals(ResourceMap.GetEntries(), activeEntries), "Rejected map replaced the active entries.");
@@ -384,6 +398,86 @@ internal static class Program
         {
             Console.SetOut(output);
         }
+    }
+
+    private static void CheckNormalUnity(string scratch)
+    {
+        var game = GameManager.GetGame(0);
+        Assert(game.Name == "Normal" && game is not Blk, "Normal must use a standard Unity reader.");
+        var script = "normal unity"u8.ToArray();
+        const string name = "Note";
+        using var file = new MemoryStream();
+        using var writer = new BinaryWriter(file);
+        writer.Write(new byte[20]); // Reserve the serialized file header.
+        WriteString(file, "2017.4.30f1");
+        writer.Write((int)BuildTarget.NoTarget); // Editor asset with prefab pointers.
+        writer.Write(false); // No type tree.
+        writer.Write(1);
+        writer.Write((int)ClassIDType.TextAsset);
+        writer.Write(false);
+        writer.Write((short)-1);
+        writer.Write(new byte[16]); // Type hash.
+        writer.Write(1); // One object.
+        while (file.Position % 4 != 0) writer.Write((byte)0);
+        writer.Write(42L);
+        writer.Write(0); // Object offset relative to data.
+        writer.Write(28 + 4 + name.Length + 4 + script.Length);
+        writer.Write(0); // Type index.
+        writer.Write(0); // Script references.
+        writer.Write(0); // External files.
+        writer.Write((byte)0); // User information.
+        int metadataSize = (int)file.Position - 20;
+        while (file.Position % 16 != 0) writer.Write((byte)0);
+        int dataOffset = (int)file.Position;
+        writer.Write(new byte[28]); // Hide flags and two null prefab pointers.
+        writer.Write(name.Length);
+        writer.Write(Encoding.UTF8.GetBytes(name));
+        writer.Write(script.Length);
+        writer.Write(script);
+        file.Position = 0;
+        WriteInt32(file, metadataSize);
+        WriteInt32(file, (int)file.Length);
+        WriteInt32(file, 17);
+        WriteInt32(file, dataOffset);
+
+        var bundle = Path.Combine(scratch, "normal.bundle");
+        File.WriteAllBytes(bundle, CreateBundle(file.ToArray()));
+        var manager = new AssetsManager { Game = game };
+        try
+        {
+            manager.LoadFiles(bundle);
+            var asset = (TextAsset)manager.assetsFileList.Single().Objects.Single();
+            Assert(asset.platform == BuildTarget.NoTarget && asset.Name == name && asset.m_Script.SequenceEqual(script),
+                "Standard Unity editor TextAsset lost its name or payload.");
+        }
+        finally { manager.Clear(); }
+
+        AssetsHelper.BuildAssetMap([bundle], "normal", game, scratch, ExportListType.JSON | ExportListType.MessagePack).GetAwaiter().GetResult();
+        foreach (var ext in new[] { "json", "map" })
+        {
+            var path = Path.Combine(scratch, "normal." + ext);
+            Assert(ResourceMap.FromFile(path) == 1 && ResourceMap.GetGameType() == GameType.Normal &&
+                ResourceMap.GetEntries().Single() is { Name: name, PathID: 42, Type: ClassIDType.TextAsset },
+                "Standard Unity AssetMap round trip failed for " + ext);
+        }
+    }
+
+    private static void CheckPlanetClip()
+    {
+        // Real Planet clips can populate both ACL vectors between the constant curves and timing.
+        byte[] bytes = [0,0,0,0, 0,0,0,0, // Streamed clip, including the two UInt16 counts.
+            0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, // Dense clip.
+            0,0,0,0, // No constant curves.
+            3,0,0,0, 1,2,3,0, 7,0,0,0, 2,0,0,0, 4,5,0,0, 0,0,128,63];
+        var file = (SerializedFile)RuntimeHelpers.GetUninitializedObject(typeof(SerializedFile));
+        file.header = new SerializedFileHeader();
+        file.version = [2022, 3, 43];
+        using var source = new EndianBinaryReader(new MemoryStream(bytes), EndianType.LittleEndian);
+        using var reader = new ObjectReader(source, file, new ObjectInfo { byteSize = (uint)bytes.Length }, GameManager.GetGame(GameType.Planet));
+        var clip = (PlanetACLClip)new Clip(reader).m_ACLClip;
+        Assert(clip.CurveCount == 7 && clip.m_ClipData.AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }) &&
+            clip.m_DatabaseData.AsSpan().SequenceEqual(new byte[] { 4, 5 }) && reader.ReadSingle() == 1f,
+            "Planet ACL vectors displaced the muscle clip timing.");
     }
 
     private static void CheckMapFailureRecovery(string scratch)
@@ -422,6 +516,44 @@ internal static class Program
         var settings = typeof(HarukaStudio.Desktop.AssetItem).Assembly.GetType("HarukaStudio.Desktop.Properties.Settings", throwOnError: true);
         var defaultValue = settings.GetProperty("selectedGame").GetCustomAttribute<System.Configuration.DefaultSettingValueAttribute>();
         Assert(defaultValue?.Value == "2", "New GUI settings must default to Genshin Live.");
+
+        var preferences = (System.Configuration.ApplicationSettingsBase)settings.GetProperty("Default").GetValue(null);
+        var previous = preferences["selectedGame"];
+        var workspace = settings.Assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
+        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window()]);
+        const BindingFlags methods = BindingFlags.Instance | BindingFlags.NonPublic;
+        int? savedGame = null;
+        void CaptureSave(object sender, System.ComponentModel.CancelEventArgs args)
+        {
+            savedGame = (int)preferences["selectedGame"];
+            args.Cancel = true; // Exercise the menu without writing the user's settings.
+        }
+        preferences.SettingsSaving += CaptureSave;
+        try
+        {
+            foreach (var (saved, expected) in new[] { (0, "Normal"), (2, "GI"), (74, "Planet"), (999, "GI") })
+            {
+                preferences["selectedGame"] = saved;
+                workspace.GetMethod("ApplySettings", methods).Invoke(instance, null);
+                var menus = System.Text.Json.JsonSerializer.SerializeToElement(workspace.GetMethod("GetMenus", methods).Invoke(instance, null));
+                var options = menus.EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "options");
+                var formats = options.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "game");
+                var active = formats.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("checked").GetBoolean());
+                Assert(active.GetProperty("id").GetString() == "game:" + expected,
+                    "GPUI format menu ignored the saved profile or the GI fallback.");
+            }
+            var select = workspace.GetMethod("InvokeMenu", methods);
+            foreach (var format in new[] { GameType.Normal, GameType.Planet, GameType.GI })
+            {
+                ((Task)select.Invoke(instance, ["game:" + format, ""])).GetAwaiter().GetResult();
+                Assert(savedGame == (int)format, "Changing the GPUI format did not save the new selection.");
+            }
+        }
+        finally
+        {
+            preferences.SettingsSaving -= CaptureSave;
+            preferences["selectedGame"] = previous;
+        }
     }
 
     private static void CheckCommandLine(string scratch)
@@ -447,7 +579,7 @@ internal static class Program
             var accepted = CommandLineParser.Parse(command, [input, output, "--game", game], new ParserConfiguration());
             Assert(accepted.Errors.Count == 0, "Retained CLI format rejected: " + game);
         }
-        foreach (var game in new[] { "GI_Pack", "GI_CB1", "GI_CB2", "GI_CB3", "GI_CB3Pre", "Normal", "UnityCN", "BH3", "SR", "ZZZ", "AFKJourney" })
+        foreach (var game in new[] { "GI_Pack", "GI_CB1", "GI_CB2", "GI_CB3", "GI_CB3Pre", "UnityCN", "BH3", "SR", "ZZZ", "AFKJourney" })
         {
             var rejected = CommandLineParser.Parse(command, [input, output, "--game", game], new ParserConfiguration());
             Assert(rejected.Errors.Count > 0, "Removed CLI game accepted: " + game);

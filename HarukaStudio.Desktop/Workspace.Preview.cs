@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Microsoft.Web.WebView2.Core;
 using Newtonsoft.Json;
 using SkiaSharp;
 using Settings = HarukaStudio.Desktop.Properties.Settings;
@@ -14,7 +13,6 @@ namespace HarukaStudio.Desktop;
 
 internal sealed partial class Workspace
 {
-    private const string ResourceRoot = "https://preview.haruka.example/";
     private const string TextMime = "text/plain; charset=utf-8";
     private static readonly PreviewContent EmptyPreview = new("background", null, "");
     private sealed record PreviewContent(string Mode, byte[] Bytes, string Mime, string Info = "", int Width = 0);
@@ -23,7 +21,7 @@ internal sealed partial class Workspace
     private bool dumpPrepared;
     private int textureMask = 15;
     private SKBitmap previewImage;
-    private bool previewReady, dumpReady, loopAudio;
+    private bool loopAudio;
     private FMOD.System fmod;
     private FMOD.Sound audioFile, playableSound;
     private FMOD.Channel channel;
@@ -35,14 +33,6 @@ internal sealed partial class Workspace
 
     private async Task HandlePreview(string view, string type, JsonElement message)
     {
-        switch (type)
-        {
-            case "previewReady":
-                if (view == "dump") { dumpReady = true; if (previewTab == 1) RefreshDump(); }
-                else { previewReady = true; SendPreview(); }
-                return;
-            case "previewShown": return;
-        }
         if (view != "preview" || message.Int("revision") != previewRevision) return;
         if (type == "previewNativeAvatarText" && preview.Mode == "bindata")
         {
@@ -153,6 +143,29 @@ internal sealed partial class Workspace
     private static PreviewContent TextPreview(string text, string mode = "text") =>
         new(mode, Encoding.UTF8.GetBytes(text ?? ""), TextMime);
 
+    private static PreviewContent FontPreview(byte[] bytes)
+    {
+        using var data = SKData.CreateCopy(bytes);
+        using var typeface = SKTypeface.FromData(data);
+        if (typeface == null) return TextPreview("无法读取此字体。");
+        using var bitmap = new SKBitmap(900, 180);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(new SKColor(50, 50, 55));
+        using var paint = new SKPaint { Color = new SKColor(230, 230, 230), IsAntialias = true };
+        using var font = new SKFont(typeface);
+        float top = 0;
+        foreach (var (text, size) in new[] { ("The quick brown fox jumps over the lazy dog.", 16),
+            ("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 12), ("abcdefghijklmnopqrstuvwxyz", 18), ("0123456789", 24) })
+        {
+            font.Size = size * 96f / 72;
+            var metrics = font.Metrics;
+            canvas.DrawText(text, 0, top - metrics.Ascent, SKTextAlign.Left, font, paint);
+            top += metrics.Descent - metrics.Ascent + font.Size * 0.6f;
+        }
+        using var encoded = bitmap.ConvertToStream(ImageFormat.Png);
+        return new("font", encoded.ToArray(), "image/png");
+    }
+
     private PreviewContent MakePreview(Object asset, int mask)
     {
         switch (asset)
@@ -175,7 +188,7 @@ internal sealed partial class Workspace
                     return image == null ? EmptyPreview : EncodeImage(image, mask, $"宽度：{image.Width}\n高度：{image.Height}");
                 }
             case Font { m_FontData.Length: > 0 } font:
-                return new("font", font.m_FontData, "application/octet-stream");
+                return FontPreview(font.m_FontData);
             case TextAsset textAsset:
                 return TextPreview(Encoding.UTF8.GetString(textAsset.m_Script).Replace("\0", ""));
             case Shader shader:
@@ -233,33 +246,22 @@ internal sealed partial class Workspace
 
     private void SendPreview()
     {
-        if (previewReady) Send(new
+        Send(new
         {
-            type = "preview", mode = preview.Mode, revision = previewRevision, url = ResourceRoot + "preview/" + previewRevision,
+            type = "preview", mode = preview.Mode, revision = previewRevision,
             label = currentAsset?.Text ?? "", info = Settings.Default.displayInfo ? preview.Info : "",
             sample = "The quick brown fox jumps over the lazy dog.\n\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n\nabcdefghijklmnopqrstuvwxyz\n\n0123456789",
-            width = preview.Width, audio = preview.Mode == "audio" ? ReadAudio() : null
-        }, "preview");
+            width = preview.Width, mask = textureMask, audio = preview.Mode == "audio" ? ReadAudio() : null
+        }, "preview", preview.Bytes);
     }
 
     private void SendDump()
     {
-        if (dumpReady) Send(new
+        Send(new
         {
-            type = "preview", mode = "dump", revision = dumpRevision, url = ResourceRoot + "dump/" + dumpRevision,
+            type = "preview", mode = "dump", revision = dumpRevision,
             label = currentAsset?.Text ?? "", info = "", sample = "", width = 0, audio = (object)null
-        }, "dump");
-    }
-
-    private void ServePreview(object sender, CoreWebView2WebResourceRequestedEventArgs args)
-    {
-        var uri = args.Request.Uri;
-        var resource = uri == ResourceRoot + "preview/" + previewRevision ? preview :
-            uri == ResourceRoot + "dump/" + dumpRevision ? dump : null;
-        args.Response = resource?.Bytes == null
-            ? core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "")
-            : core.Environment.CreateWebResourceResponse(new MemoryStream(resource.Bytes, false), 200, "OK",
-                $"Content-Type: {resource.Mime}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: {page.GetLeftPart(UriPartial.Authority)}");
+        }, "dump", dump.Bytes);
     }
 
     private void HandlePreviewKey(int key)

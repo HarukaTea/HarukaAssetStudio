@@ -3,9 +3,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'HarukaStudio' Or '$(MSBuildProjectName)' == 'HarukaStudio.CLI' Or '$(MSBuildProjectName)' == 'HarukaStudio.Desktop'">
-    <Version>2026.11.19+2c77b8</Version>
+    <Version>2026.12.02+cfc488</Version>
     <AssemblyVersion>1.1.0</AssemblyVersion>
-    <FileVersion>2026.11.19.0</FileVersion>
+    <FileVersion>2026.12.2.0</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>

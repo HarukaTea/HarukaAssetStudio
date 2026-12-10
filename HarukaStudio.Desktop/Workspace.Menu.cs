@@ -89,12 +89,12 @@ internal sealed partial class Workspace
 
     private void SendMenus()
     {
-        if (ready) Send(new { type = "menus", menus = GetMenus(), version = Program.DisplayVersion });
+        Send(new { type = "menus", menus = GetMenus(), version = Program.DisplayVersion });
     }
 
     private async Task InvokeMenu(string id, string value)
     {
-        if (id == "exit") { window.Close(); return; }
+        if (id == "exit") { Quit(); return; }
         if (id == "cancel")
         {
             Studio.assetsManager.tokenSource.Cancel();
@@ -225,14 +225,15 @@ internal sealed partial class Workspace
         settings.Save();
     }
 
-    private Task ExportSelection(string scope, ExportType type, bool xml = false)
+    private Task ExportSelection(string scope, ExportType type, bool xml = false, string destination = null)
     {
         var assets = scope switch
         {
             "selected" => Selection(), "filtered" => visibleAssets.ToList(), _ => Studio.exportableAssets.ToList()
         };
         if (assets.Count == 0) { SetStatus("请选择可导出的资源。"); return Task.CompletedTask; }
-        if (PickFolder("选择导出文件夹", true) is not { } folder) return Task.CompletedTask;
+        var folder = destination ?? PickFolder("选择导出文件夹", true);
+        if (string.IsNullOrEmpty(folder)) return Task.CompletedTask;
         return RunOperation(() => xml ? Studio.ExportAssetsList(folder, assets, ExportListType.XML) :
             Studio.ExportAssets(folder, assets, type, Settings.Default.openAfterExport));
     }

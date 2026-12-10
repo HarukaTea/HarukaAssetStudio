@@ -33,6 +33,9 @@ namespace HarukaStudio.Desktop
         public static AlacrittyLogWindow? TryOpen(ILogger fallback)
         {
             var directory = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+            if (Path.GetFileName(directory).Equals("bin", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(directory, "..", "HarukaStudio.exe")))
+                directory = Directory.GetParent(directory)!.FullName;
             var alacritty = Path.Combine(directory, "terminal", "alacritty", "alacritty.exe");
             var bundled = File.Exists(alacritty);
             if (!bundled)

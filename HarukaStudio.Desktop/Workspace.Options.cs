@@ -242,6 +242,7 @@ internal sealed partial class Workspace
             Row("Razmoth", "Asset Studio", "razmoth"),
             Row("Perfare", "Original Studio", "perfare"),
             Row("aelurum", "Asset Studio Mod", "aelurum"),
+            [new("Zed Industries", 1), new("GPUI（Apache 2.0）", 2)],
             [new("hrothgar", 1)],
             [new("HoyoToon", 1), new("Discord", 3, "hoyotoon")]
         ];

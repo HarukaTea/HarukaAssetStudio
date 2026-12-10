@@ -337,7 +337,7 @@ internal sealed partial class Workspace
         4 => entry.Type.ToString(), _ => entry.Hash
     }) ?? "";
 
-    private async Task HandleMap(string type, JsonElement message, string[] paths)
+    private async Task HandleMap(string type, JsonElement message)
     {
         if (activeDialog != "map") return;
         if (type == "mapCommand" && message.Text("id") == "close") { CloseDialog(); return; }
@@ -357,9 +357,6 @@ internal sealed partial class Workspace
         switch (type)
         {
             case "mapCommand": await MapCommand(message.Text("id")); return;
-            case "mapDrop" when paths is { Length: > 0 }:
-                await OpenMapFiles(paths, message.Flag("compare"));
-                return;
             case "mapFilter" when mainMap != null:
                 static IEnumerable<string> Strings(JsonElement value) => value.ValueKind == JsonValueKind.Array
                     ? value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()) : [];

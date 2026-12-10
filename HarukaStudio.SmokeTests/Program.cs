@@ -46,7 +46,7 @@ internal static class Program
             CheckNativeLibraries();
             CheckImageExport();
             CheckStreamedExport(scratch);
-            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, Web desktop bindings, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Genshin formats, legacy maps, settings, CLI, GPUI desktop assets, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -458,9 +458,10 @@ internal static class Program
     {
         var assembly = typeof(HarukaStudio.Desktop.AssetItem).Assembly;
         Assert(assembly.GetReferencedAssemblies().All(x => x.Name != "System.Windows.Forms" &&
-            x.Name != "Microsoft.Web.WebView2.WinForms"), "Desktop workspace still depends on WinForms.");
-        Assert(File.Exists(Path.Combine(AppContext.BaseDirectory, "web", "index.html")),
-            "The offline WebView frontend was not copied to the desktop output.");
+            !x.Name.StartsWith("Microsoft.Web.WebView2", StringComparison.Ordinal)), "Desktop workspace references a legacy UI host.");
+        Assert(File.Exists(Path.Combine(AppContext.BaseDirectory, "HarukaStudio.exe")) &&
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "fonts", "DreamHanSansSC-W17.ttf")),
+            "Missing GPUI frontend or bundled desktop font.");
 
         var workspace = assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
         var comparison = workspace.GetNestedType("MapComparison", BindingFlags.NonPublic);

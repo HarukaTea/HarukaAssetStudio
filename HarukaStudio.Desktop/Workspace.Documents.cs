@@ -24,6 +24,7 @@ internal sealed partial class Workspace
     private readonly List<(SceneNode Node, int Depth)> sceneRows = [];
     private List<(TypeTreeItem Item, string Version)> classes = [];
     private int previewTab, resourceTab, assetRevision, sceneRevision, classRevision;
+    private int selectionRevision;
     private int selectionAnchor = -1, classSelection = -1, sortColumn = -1;
     private bool reverseSort, allTypes = true, showErrors = true, includeClips, mergeModels;
     private SceneNode sceneSelection;
@@ -69,18 +70,6 @@ internal sealed partial class Workspace
     {
         switch (type)
         {
-            case "ready":
-                ready = true;
-                SendChrome();
-                SendMenus();
-                SendStatus();
-                if (startupPaths.Length > 0)
-                {
-                    var paths = startupPaths;
-                    startupPaths = [];
-                    await Load(paths);
-                }
-                break;
             case "workspaceTab":
                 SelectTab(message.Text("pane"), message.Int("index"));
                 break;
@@ -192,6 +181,7 @@ internal sealed partial class Workspace
                 if (manager.assetsFileList.Count == 0) window.Title = $"HarukaStudio {Program.DisplayVersion} - 原始 BinData";
                 SendChrome();
             }
+            Send(new { type = "title", text = window.Title });
             FilterAssets();
             RebuildScene();
             SendTreeState("classes");
@@ -203,6 +193,8 @@ internal sealed partial class Workspace
 
     private void ClearWorkspace()
     {
+        window.Title = $"HarukaStudio {Program.DisplayVersion}";
+        Send(new { type = "title", text = window.Title });
         currentAsset = null;
         sceneSelection = null;
         classSelection = -1;
@@ -339,6 +331,7 @@ internal sealed partial class Workspace
     private void SelectAsset(int index, bool extend, bool toggle)
     {
         SelectRow(selectedAssets, ref selectionAnchor, index, extend, toggle);
+        selectionRevision++;
         SendInspector();
         SendMenus();
         currentAsset = selectedAssets.Contains(index) ? visibleAssets[index] :
@@ -546,6 +539,6 @@ internal sealed partial class Workspace
             if (!string.IsNullOrEmpty(file.unityVersion)) source["Unity 版本"] = file.unityVersion;
             source["目标平台"] = file.m_TargetPlatform.ToString();
         }
-        Send(new { type = "properties", title, data, source }, "properties");
+        Send(new { type = "properties", title, data, source, selectionRevision }, "properties");
     }
 }

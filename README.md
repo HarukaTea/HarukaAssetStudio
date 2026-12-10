@@ -18,9 +18,9 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 ## 使用方法
 
-在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时和 Microsoft Edge WebView2 Runtime，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 会以最大化窗口打开工作台。还原后，窗口在主屏幕居中，宽高各占可用区域的 70%。选择文件或文件夹即可浏览、预览和导出资源。
+在 Windows x64 上使用发行包时，先安装 x64 版 .NET 11 桌面运行时，并将启动程序与 `bin` 文件夹放在同一目录下。双击 `HarukaStudio.exe` 会以最大化窗口打开工作台。还原后，窗口在主屏幕居中，宽高各占可用区域的 70%。选择文件或文件夹即可浏览、预览和导出资源。
 
-桌面工作台的中英文使用随包提供的梦源黑体简体版 W17。字体许可证位于 `bin/web/fonts/DreamHanSans-OFL.txt`。
+桌面工作台的中英文使用随包提供的梦源黑体简体版 W17。字体许可证位于 `bin/fonts/DreamHanSans-OFL.txt`。
 
 启用桌面端的「调试终端」选项时，随包的 Alacritty 会打开 104 列 × 26 行的只读窗口，显示英文彩色日志。手动关闭日志窗口会让桌面程序正常退出。
 
@@ -28,7 +28,7 @@ HarukaStudio 是一款基于 Anime Studio 和 AssetStudio 的 Windows 原神资�
 
 直接打开 `.blk`，或从资源映射选择「加载到工作台」，再在资源列表中选中 `MiHoYoBinData`。预览会显示识别依据、采用的原始或 XOR 字节，以及可核实的字段。「十六进制与 ASCII」可以切换查看两种字节。未识别的条目默认展开字节视图。转换导出优先保留已识别的明文，支持 JSON 对象、数组和标量。未识别的二进制负载仍按导出选项中的 XOR 设置写出。
 
-在国服 7.2.0 的 `blocks/00/25539185.blk` 中选择 `9930d6e8`，在角色记录中输入 `10000015` 或「凯亚」，即可查看两个文本哈希、字段偏移、简中译文和图标名。能力配置预览列出已验证的特效引用。游戏 TextMap 分片预览列出计数、已解析的文本哈希和可核对的记录边界。
+在国服 7.2.0 的 `blocks/00/25539185.blk` 中选择 `9930d6e8`，在「查找角色」输入 `10000015` 或「凯亚」，即可查看两个文本哈希、字段偏移、简中译文和图标名。能力配置预览列出已验证的特效引用。游戏 TextMap 分片预览列出计数、已解析的文本哈希和可核对的记录边界。
 
 工作台启动时读取 `bin/TextMap/CHS/` 中的 JSON 词典。也可用「映射 → 导入简中 TextMap…」为当前会话更换词典，按住 Ctrl 同时选择同一版本的主卷和 Medium 卷。角色名称和描述通常在 Medium 卷中。点击预览内的「简中 TextMap 来源」可查看实际文件。词典格式是以十进制文本哈希为键、原文字符串为值的 JSON 对象。
 
@@ -82,7 +82,7 @@ dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain 
 #### 用测试服映射找达妮卡的技能（国服 7.2.52 实例）
 
 1. 在「映射浏览」打开 `test3_gitest.map`，搜索 `9930d6e8`，加载 Path ID 为 `536` 的条目。也可以直接打开测试客户端的 `blocks/00/25539185.blk`，再选择 `9930d6e8`。预览会显示「角色配置表 · AvatarExcelConfigData」和 171 条记录。
-2. 在**预览里的「查找角色」**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。同样可搜 `Anastasya` 或 `10000149` 查看技能。技能引用与哈希按整表解析，可用的简中原文依实际词典覆盖范围显示。
+2. 在**预览里的搜索框**输入 `达妮卡`、`Danica` 或 `10000147`，点击「查看技能」。从下拉框选「元素战技 · 涤尘准锚」，或展开「固有天赋」。中文名称和说明从同一客户端的简中包读取。角色的侧栏图标字段是 `UI_AvatarIcon_Side_Danica`，默认技能组为 `14701`。同样可搜 `Anastasya` 或 `10000149` 查看技能。技能引用与哈希按整表解析，可用的简中原文依实际词典覆盖范围显示。
 
 技能 ID 和哈希可以在三张配置表与简中分片中复核。
 
@@ -112,7 +112,7 @@ CLI 的运行日志会输出到终端，同时写入发行包的 `bin/cli-log.tx
 
 ## 构建
 
-安装 .NET 11 SDK 后，在仓库根目录运行相应命令，即可单独构建所需程序。构建桌面端需要 Node.js（20.19 及以上的 20.x，或 22.12 及以上）和 pnpm 12.18.0。它会按 `pnpm-lock.yaml` 安装前端依赖、检查 TypeScript 类型并生成离线页面。
+安装 .NET 11 SDK 后，可从仓库根目录分别构建桌面端和 CLI。桌面端还需 Rust 的 `x86_64-pc-windows-msvc` 工具链、Visual Studio C++ Build Tools 和 Windows SDK。本次使用 Rust 1.100.0 构建。首次构建时 Cargo 按仓库中的 `Cargo.lock` 下载依赖。
 
 ```powershell
 dotnet build HarukaStudio.Desktop -c Release
@@ -134,29 +134,23 @@ dotnet build HarukaStudio.CLI -c Release
 
 重新编译原生代码需要 Visual Studio C++ v143 工具集和 Windows SDK。重新编译 `HarukaStudio.FBXNative` 还需要 Autodesk FBX SDK 2020.3.7。原神的动画解码使用 `HarukaStudio.ACL.MHY` 和 `HarukaStudio.ACL.DB`。
 
-### 开发 WebView 界面
+### 开发 GPUI 工作台
 
-`HarukaStudio.Desktop` 承载 WebView2、系统对话框和资源操作，`HarukaStudio.Web` 提供 Vue 3、Vite 和 TypeScript 工作台。从仓库根目录打开两个 PowerShell 窗口。先在第一个窗口启动开发服务。
-
-```powershell
-pnpm --dir HarukaStudio.Web install --frozen-lockfile
-pnpm --dir HarukaStudio.Web run dev
-```
-
-再在第二个窗口启动桌面宿主，修改 Vue 组件即可在窗口中看到热更新。
+`HarukaStudio.Gpui` 使用 Rust 和 GPUI 0.3 绘制窗口、资源列表、映射浏览器和预览。每个窗口启动一个 `HarukaStudio.Desktop` 后端进程，由它持有同一个 C# 资源会话，并调用现有解析器、转换器和导出器。命令走标准输入，事件和带长度的预览数据走标准输出。模型视口使用 Direct3D 11，音频使用 FMOD。
 
 ```powershell
-dotnet run --project HarukaStudio.Desktop -- --web-dev
+dotnet run --project HarukaStudio.Desktop -c Release
 ```
 
-桌面工作台固定使用深色模式。顶部命令区可打开文件、文件夹和映射浏览器，以及调用导出操作。左侧切换「预览」和「序列化数据」，右侧浏览场景层级、资源列表和资源类型。属性面板显示并筛选选中项的信息。拖动两处分隔线可调整预览区宽度和属性面板高度。工作台动效遵循 Windows 的动画效果设置。
+顶部命令区可打开文件、文件夹和映射浏览器，也可导出所选或全部资源。左侧切换「预览」和「序列化数据」，右侧浏览场景层级、资源列表和资源类型，右下方的属性面板显示所选项的信息。拖动两处分隔线可调整预览区宽度和属性面板高度。
 
-菜单、场景树、资源与类型列表、预览、序列化数据、映射浏览器和导出选项都在 Web 工作台中运行。三维模型使用 WebGL 2，音频使用 FMOD，文件与目录选择使用 Windows 对话框。在发行目录直接打开 `HarukaStudio.exe` 即可运行离线界面。Node.js 只用于开发和构建。
+模型视口支持左键拖动旋转、右键拖动平移、滚轮缩放，按 Ctrl+W 可循环切换实体、线框和叠加显示。选中角色配置表后，可在同一条角色记录下展开技能或突破材料。发行包中的 `HarukaStudio.exe` 从同目录的 `bin` 加载后端、字体和原生库。
 
 ## 验证
 
 ```powershell
 dotnet run --project HarukaStudio.SmokeTests -c Release
+cargo test --locked --manifest-path HarukaStudio.Gpui/Cargo.toml --target-dir artifacts/gpui
 ```
 
 冒烟测试覆盖旧版映射 ID、已移除格式的拒绝处理、设置迁移、正式服未压缩 UnityFS 资源提取、命令行默认值以及原生动画库初始化。加密游戏文件的读取和动画导出仍需使用对应版本的原神资源样本验证。

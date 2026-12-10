@@ -16,7 +16,7 @@ internal static class SettingsMigration
             if (File.Exists(current.FilePath)) return;
 
             var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            foreach (var application in new[] { "HarukaStudio.GUI-Web", "HarukaStudio.GUI" })
+            foreach (var application in new[] { "HarukaStudio.Desktop", "HarukaStudio.GUI-Web", "HarukaStudio.GUI" })
             {
                 var directory = new DirectoryInfo(Path.Combine(root, application));
                 if (!directory.Exists) continue;
@@ -24,8 +24,9 @@ internal static class SettingsMigration
                     .OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
                 if (previous == null) continue;
 
-                var section = XDocument.Load(previous.FullName).Root?.Element("userSettings")?
-                    .Element("HarukaStudio.GUI.Properties.Settings");
+                var userSettings = XDocument.Load(previous.FullName).Root?.Element("userSettings");
+                var section = userSettings?.Element("HarukaStudio.Desktop.Properties.Settings") ??
+                    userSettings?.Element("HarukaStudio.GUI.Properties.Settings");
                 if (section == null) continue;
                 var settings = Settings.Default;
                 var imported = false;

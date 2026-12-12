@@ -481,6 +481,14 @@ namespace HarukaStudio.Desktop.Properties {
                 this["texs"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string mcpToken {
+            get { return (string)this["mcpToken"]; }
+            set { this["mcpToken"] = value; }
+        }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]

@@ -48,7 +48,7 @@ internal static class Program
             CheckNativeLibraries();
             CheckImageExport();
             CheckStreamedExport(scratch);
-            Console.WriteLine("PASS: Standard Unity, Genshin and Petit Planet formats, asset maps, settings, CLI, GPUI desktop assets, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Standard Unity, Genshin and Petit Planet formats, asset maps, settings, CLI, WebView2 desktop assets, MCP menu defaults, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -250,7 +250,7 @@ internal static class Program
         var medium = Path.Combine(scratch, "TextMap_MediumCHS.json");
         File.WriteAllText(medium, """{"3429938205":"霜袭"}""");
         var workspace = typeof(HarukaStudio.Desktop.AssetItem).Assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
-        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window()]);
+        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window(), null, false]);
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
         var import = (Task)workspace.GetMethod("LoadTextMap", fields).Invoke(instance, [new[] { path, medium }, false]);
         import.GetAwaiter().GetResult();
@@ -520,7 +520,7 @@ internal static class Program
         var preferences = (System.Configuration.ApplicationSettingsBase)settings.GetProperty("Default").GetValue(null);
         var previous = preferences["selectedGame"];
         var workspace = settings.Assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
-        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window()]);
+        var instance = Activator.CreateInstance(workspace, [new System.Windows.Window(), null, false]);
         const BindingFlags methods = BindingFlags.Instance | BindingFlags.NonPublic;
         int? savedGame = null;
         void CaptureSave(object sender, System.ComponentModel.CancelEventArgs args)
@@ -536,17 +536,22 @@ internal static class Program
                 preferences["selectedGame"] = saved;
                 workspace.GetMethod("ApplySettings", methods).Invoke(instance, null);
                 var menus = System.Text.Json.JsonSerializer.SerializeToElement(workspace.GetMethod("GetMenus", methods).Invoke(instance, null));
+                var mcp = menus.EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "mcp");
+                var mcpItems = mcp.GetProperty("children").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetString());
+                Assert(!mcpItems["mcpToggle"].GetProperty("checked").GetBoolean() &&
+                    !mcpItems["mcpConfig"].GetProperty("enabled").GetBoolean() && !mcpItems["mcpExport"].GetProperty("enabled").GetBoolean(),
+                    "Desktop MCP must be off until the current window enables it.");
                 var options = menus.EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "options");
                 var formats = options.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "game");
                 var active = formats.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("checked").GetBoolean());
                 Assert(active.GetProperty("id").GetString() == "game:" + expected,
-                    "GPUI format menu ignored the saved profile or the GI fallback.");
+                    "Desktop format menu ignored the saved profile or the GI fallback.");
             }
             var select = workspace.GetMethod("InvokeMenu", methods);
             foreach (var format in new[] { GameType.Normal, GameType.Planet, GameType.GI })
             {
                 ((Task)select.Invoke(instance, ["game:" + format, ""])).GetAwaiter().GetResult();
-                Assert(savedGame == (int)format, "Changing the GPUI format did not save the new selection.");
+                Assert(savedGame == (int)format, "Changing the desktop format did not save the new selection.");
             }
         }
         finally
@@ -589,11 +594,15 @@ internal static class Program
     private static void CheckDesktopWorkspace()
     {
         var assembly = typeof(HarukaStudio.Desktop.AssetItem).Assembly;
-        Assert(assembly.GetReferencedAssemblies().All(x => x.Name != "System.Windows.Forms" &&
-            !x.Name.StartsWith("Microsoft.Web.WebView2", StringComparison.Ordinal)), "Desktop workspace references a legacy UI host.");
-        Assert(File.Exists(Path.Combine(AppContext.BaseDirectory, "HarukaStudio.exe")) &&
-            File.Exists(Path.Combine(AppContext.BaseDirectory, "fonts", "DreamHanSansSC-W17.ttf")),
-            "Missing GPUI frontend or bundled desktop font.");
+        var references = assembly.GetReferencedAssemblies();
+        Assert(references.Any(x => x.Name == "Microsoft.Web.WebView2.Wpf") &&
+            references.All(x => x.Name != "System.Windows.Forms" && x.Name != "Microsoft.Web.WebView2.WinForms"),
+            "Desktop workspace must use the WPF WebView2 host.");
+        var web = Path.Combine(AppContext.BaseDirectory, "web");
+        Assert(File.Exists(Path.Combine(web, "index.html")) &&
+            File.Exists(Path.Combine(web, "fonts", "DreamHanSansSC-W17.ttf")) &&
+            Directory.EnumerateFiles(Path.Combine(web, "assets"), "*.js").Any(),
+            "Missing offline WebView2 frontend assets or bundled desktop font.");
 
         var workspace = assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
         var comparison = workspace.GetNestedType("MapComparison", BindingFlags.NonPublic);

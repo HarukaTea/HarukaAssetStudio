@@ -566,7 +566,8 @@ namespace HarukaStudio.Desktop
             return typeMap;
         }
 
-        public static Task<int> ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport)
+        public static Task<int> ExportAssets(string savePath, List<AssetItem> toExportAssets, ExportType exportType, bool openAfterExport,
+            AssetGroupOption? grouping = null)
         {
             var cancellation = assetsManager.tokenSource.Token;
             return Task.Run(() =>
@@ -581,7 +582,7 @@ namespace HarukaStudio.Desktop
                 {
                     if (cancellation.IsCancellationRequested) break;
                     string exportPath;
-                    switch ((AssetGroupOption)Properties.Settings.Default.assetGroupOption)
+                    switch (grouping ?? (AssetGroupOption)Properties.Settings.Default.assetGroupOption)
                     {
                         case AssetGroupOption.ByType: //type name
                             exportPath = Path.Combine(savePath, asset.TypeString);

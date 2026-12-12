@@ -88,18 +88,25 @@ internal sealed partial class Workspace
                         Field("indexVersion", "版本", indexVersion, ["无", .. indexVersions.Select(x => x.ToString())])),
                     Action("loadIndex", "从文件加载", !busy)) with { enabled = Studio.Game.Type.IsGI() },
                 Action("importTextMap", "导入简中 TextMap…", !busy)),
+            Group("mcp", mcp == null ? "MCP" : "MCP · 已开启",
+                Check("mcpToggle", "启用本机 MCP 服务", mcp != null, !busy),
+                Action("mcpConfig", "复制 Codex 配置", mcp != null && !busy),
+                Action("mcpUrl", "复制连接地址", mcp != null && !busy),
+                Action("mcpToken", "复制访问令牌", mcp != null && !busy),
+                Separator("mcpDivider"),
+                Check("mcpExport", mcpExportRoot == null ? "允许导出到…" : "允许导出（点击关闭）", mcpExportRoot != null, mcp != null && !busy)),
             Action("about", "关于")
         ];
     }
 
     private void SendMenus()
     {
-        Send(new { type = "menus", menus = GetMenus(), version = Program.DisplayVersion });
+        if (ready) Send(new { type = "menus", menus = GetMenus(), version = Program.DisplayVersion });
     }
 
     private async Task InvokeMenu(string id, string value)
     {
-        if (id == "exit") { Quit(); return; }
+        if (id == "exit") { window.Close(); return; }
         if (id == "cancel")
         {
             Studio.assetsManager.tokenSource.Cancel();
@@ -110,6 +117,13 @@ internal sealed partial class Workspace
         var settings = Settings.Default;
         switch (id)
         {
+            case "mcpToggle":
+            case "mcpConfig":
+            case "mcpUrl":
+            case "mcpToken":
+            case "mcpExport":
+                HandleMcpMenu(id);
+                return;
             case "loadFileToolStripMenuItem": await Load(PickFiles()); return;
             case "loadFolderToolStripMenuItem":
                 if (PickFolder("选择文件夹") is { } folder) await Load([folder]);
@@ -244,15 +258,14 @@ internal sealed partial class Workspace
         settings.Save();
     }
 
-    private Task ExportSelection(string scope, ExportType type, bool xml = false, string destination = null)
+    private Task ExportSelection(string scope, ExportType type, bool xml = false)
     {
         var assets = scope switch
         {
             "selected" => Selection(), "filtered" => visibleAssets.ToList(), _ => Studio.exportableAssets.ToList()
         };
         if (assets.Count == 0) { SetStatus("请选择可导出的资源。"); return Task.CompletedTask; }
-        var folder = destination ?? PickFolder("选择导出文件夹", true);
-        if (string.IsNullOrEmpty(folder)) return Task.CompletedTask;
+        if (PickFolder("选择导出文件夹", true) is not { } folder) return Task.CompletedTask;
         return RunOperation(() => xml ? Studio.ExportAssetsList(folder, assets, ExportListType.XML) :
             Studio.ExportAssets(folder, assets, type, Settings.Default.openAfterExport));
     }

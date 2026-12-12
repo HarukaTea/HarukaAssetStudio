@@ -46,15 +46,25 @@ try {
         dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -o $published
         if ($LASTEXITCODE -ne 0) { throw "$project publish failed" }
         Get-ChildItem -LiteralPath $published -Force |
-            Where-Object { $_.Extension -ne '.pdb' } |
+            Where-Object { $_.Extension -ne '.pdb' -and $_.Name -notmatch '^Microsoft\.Web\.WebView2\..*\.xml$' } |
             Copy-Item -Destination $packageBin -Recurse -Force
     }
 
-    Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.exe') -Destination (Join-Path $package 'HarukaStudio.exe')
-    $launcher = Join-Path $package 'HarukaStudio.CLI.exe'
-    Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.CLI.exe') -Destination $launcher
-    & $patcher $launcher -d bin
-    if ($LASTEXITCODE -ne 0) { throw 'CLI launcher patch failed' }
+    $loader = Join-Path $packageBin 'WebView2Loader.dll'
+    $runtimeLoader = Join-Path $packageBin 'runtimes/win-x64/native/WebView2Loader.dll'
+    # The published manifests resolve WebView2Loader.dll from the bin directory.
+    if ((Test-Path -LiteralPath $loader) -and (Test-Path -LiteralPath $runtimeLoader) -and
+        (Get-FileHash -LiteralPath $loader).Hash -eq (Get-FileHash -LiteralPath $runtimeLoader).Hash) {
+        Remove-Item -LiteralPath $runtimeLoader
+    }
+
+    foreach ($project in $projects) {
+        $launcher = Join-Path $package "$project.exe"
+        Move-Item -LiteralPath (Join-Path $packageBin "$project.exe") -Destination $launcher
+        & $patcher $launcher -d bin
+        if ($LASTEXITCODE -ne 0) { throw "$project launcher patch failed" }
+    }
+    Move-Item -LiteralPath (Join-Path $package 'HarukaStudio.Desktop.exe') -Destination (Join-Path $package 'HarukaStudio.exe')
     Move-Item -LiteralPath (Join-Path $packageBin 'HarukaStudio.Terminal.cmd') -Destination $package
     Move-Item -LiteralPath (Join-Path $packageBin 'LICENSE') -Destination $package
     $downloads = Join-Path $packaging 'cli-dependencies'

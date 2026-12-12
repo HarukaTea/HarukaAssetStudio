@@ -6,12 +6,7 @@
 		<UseWPF>true</UseWPF>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<ImplicitUsings>enable</ImplicitUsings>
-		<GpuiProject>$(MSBuildProjectDirectory)\..\HarukaStudio.Gpui</GpuiProject>
-		<GpuiTarget>$(MSBuildProjectDirectory)\..\artifacts\gpui</GpuiTarget>
-		<GpuiProfile>debug</GpuiProfile>
-		<GpuiProfile Condition="'$(Configuration)' == 'Release'">release</GpuiProfile>
-		<GpuiBuildFlags Condition="'$(Configuration)' == 'Release'">--release</GpuiBuildFlags>
-		<GpuiBinary>$(GpuiTarget)\$(GpuiProfile)\haruka-studio.exe</GpuiBinary>
+		<WebProject>$(MSBuildProjectDirectory)\..\HarukaStudio.Web</WebProject>
 		<ApplicationIcon>Resources\as.ico</ApplicationIcon>
 		<Copyright>Copyright © Escartem 2024-2026; Copyright © yarik0chka 2024-2025; Copyright © Hashblen 2024-2025; Copyright © Razmoth 2022-2024; Copyright © Perfare 2018-2022</Copyright>
 		<DebugType>embedded</DebugType>
@@ -40,6 +35,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
+		<PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 	</ItemGroup>
 
@@ -50,14 +47,26 @@
 	  </None>
 	</ItemGroup>
 
-	<ItemGroup>
-		<Content Include="Resources/fonts/*" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="$(GpuiProject)/LICENSE-GPUI" Link="licenses/LICENSE-GPUI" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="$(GpuiBinary)" Link="HarukaStudio.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<GpuiSources Include="$(GpuiProject)/src/**/*;$(GpuiProject)/Cargo.toml;$(GpuiProject)/Cargo.lock;$(GpuiProject)/build.rs;$(GpuiProject)/studio.rc;../Directory.Build.props;Resources/as.ico;Resources/as.png" />
-	</ItemGroup>
-	<Target Name="BuildGpui" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'"
-	        Inputs="@(GpuiSources)" Outputs="$(GpuiBinary)">
-		<Exec WorkingDirectory="$(GpuiProject)" Command="cargo build --locked $(GpuiBuildFlags) --target-dir &quot;$(GpuiTarget)&quot;" />
+	<!-- The WPF host only needs the Core and WPF WebView2 assemblies. -->
+	<Target Name="RemoveWebViewWinFormsReference" BeforeTargets="ResolveAssemblyReferences">
+		<ItemGroup>
+			<Reference Remove="@(Reference)" Condition="'%(Reference.Filename)%(Reference.Extension)' == 'Microsoft.Web.WebView2.WinForms.dll'" />
+		</ItemGroup>
+	</Target>
+
+	<Target Name="RestoreWebDependencies"
+	        Inputs="$(WebProject)\package.json;$(WebProject)\pnpm-lock.yaml"
+	        Outputs="$(WebProject)\node_modules\.modules.yaml;$(WebProject)\node_modules\.bin\vue-tsc.cmd">
+		<Exec WorkingDirectory="$(WebProject)" Command="pnpm install --frozen-lockfile --prod=false" />
+	</Target>
+
+	<Target Name="BuildWebFrontend" BeforeTargets="AssignTargetPaths" DependsOnTargets="RestoreWebDependencies"
+	        Condition="'$(DesignTimeBuild)' != 'true'">
+		<Exec WorkingDirectory="$(WebProject)" Command="pnpm run build" />
+		<ItemGroup>
+			<WebFrontendFile Include="$(WebProject)\dist\**\*" />
+			<Content Include="@(WebFrontendFile)" Link="web\%(WebFrontendFile.RecursiveDir)%(WebFrontendFile.Filename)%(WebFrontendFile.Extension)"
+			         CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		</ItemGroup>
 	</Target>
 </Project>

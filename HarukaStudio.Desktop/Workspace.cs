@@ -1,19 +1,26 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using Settings = HarukaStudio.Desktop.Properties.Settings;
 
 namespace HarukaStudio.Desktop;
 
-internal sealed partial class Workspace(Window window) : IDisposable
+internal sealed partial class Workspace(Window window, WebView2 browser, bool development) : IDisposable
 {
-    private bool busy, disposed;
+    private static readonly HashSet<string> Views = ["assets", "scene", "classes", "properties", "preview", "dump", "about", "map", "export-options"];
+    private readonly Uri page = new(development ? "http://127.0.0.1:5173/" : "https://haruka.example/index.html");
+    private CoreWebView2 core;
+    private bool ready, busy, disposed;
     private string status = "就绪";
     private int progress;
+    private string[] startupPaths = [];
     private AlacrittyLogWindow logWindow;
 
-    private Task Initialize()
+    public async Task Start(string[] paths)
     {
+        startupPaths = paths;
         Logger.Default = new WorkspaceLogger(this);
         Properties.SettingsMigration.ImportPreviousSettings();
         ApplySettings();
@@ -27,31 +34,89 @@ internal sealed partial class Workspace(Window window) : IDisposable
         });
         Studio.StatusStripUpdate = SetStatus;
         UpdateConsole();
-        return userTextMap;
+
+        var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HarukaStudio", "WebView2");
+        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile);
+        await browser.EnsureCoreWebView2Async(environment);
+        if (disposed) return;
+        core = browser.CoreWebView2;
+        core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.NavigationStarting += (_, args) => { args.Cancel = !IsPage(args.Uri, false); };
+        core.FrameNavigationStarting += (_, args) => { args.Cancel = !IsPage(args.Uri, true); };
+        core.NewWindowRequested += (_, args) => args.Handled = true;
+        core.NavigationCompleted += (_, args) =>
+        {
+            if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                MessageBox.Show(window, development ? "请启动 Vite 开发服务器后重新打开 HarukaStudio。" :
+                    "无法加载工作台。请检查 web 目录。", "HarukaStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+        };
+        core.WebMessageReceived += OnMessage;
+        core.AddWebResourceRequestedFilter(ResourceRoot + "*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.Document);
+        core.WebResourceRequested += ServePreview;
+        if (!development)
+            core.SetVirtualHostNameToFolderMapping(page.Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
+        core.Navigate(page.AbsoluteUri);
+        await userTextMap;
     }
 
-    private async Task DispatchMessage(JsonElement message)
+    private bool IsPage(string source, bool frame)
     {
-        var type = message.Text("type");
-        var view = message.Text("view");
-        switch (view)
+        if (frame && source == "about:blank") return true;
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
+            Uri.Compare(uri, page, UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped, StringComparison.Ordinal) != 0)
+            return false;
+        return frame ? uri.Query.StartsWith("?view=", StringComparison.Ordinal) && Views.Contains(uri.Query[6..]) : uri.Query.Length == 0;
+    }
+
+    private async void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (disposed || !IsPage(args.Source, false)) return;
+        try
         {
-            case "": await HandleWorkspace(type, message); break;
-            case "assets": HandleAssets(type, message); break;
-            case "scene":
-            case "classes": HandleTree(view, type, message); break;
-            case "properties": if (type == "inspectorReady") SendInspector(); break;
-            case "preview":
-            case "dump": await HandlePreview(view, type, message); break;
-            case "map": await HandleMap(type, message); break;
-            case "export-options": HandleOptions(type, message); break;
-            case "about": HandleAbout(type, message); break;
+            using var doc = JsonDocument.Parse(args.WebMessageAsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+            var message = doc.RootElement;
+            var paths = args.AdditionalObjects?.OfType<CoreWebView2File>().Select(x => x.Path).Where(x => !string.IsNullOrEmpty(x)).ToArray();
+            // Leave the WebView callback before showing a native dialog or touching the loaded workspace.
+            await window.Dispatcher.InvokeAsync(() => { });
+            if (disposed) return;
+            var type = message.Text("type");
+            var view = message.Text("view");
+            if (type is "workspaceDrop" or "assetDrop" or "treeDrop" or "previewDrop" or "inspectorDrop")
+            {
+                if (paths is { Length: > 0 } && view != "map") await Load(paths);
+                return;
+            }
+            switch (view)
+            {
+                case "": await HandleWorkspace(type, message); break;
+                case "assets": HandleAssets(type, message); break;
+                case "scene":
+                case "classes": HandleTree(view, type, message); break;
+                case "properties": if (type == "inspectorReady") SendInspector(); break;
+                case "preview":
+                case "dump": await HandlePreview(view, type, message); break;
+                case "map": await HandleMap(type, message, paths); break;
+                case "export-options": HandleOptions(type, message); break;
+                case "about": HandleAbout(type, message); break;
+            }
         }
+        catch (JsonException) { }
+        catch (Exception ex) { if (!disposed) Logger.Error(ex.Message); }
+    }
+
+    private void Send(object payload, string view = "")
+    {
+        if (!disposed && core != null)
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { view, payload }));
     }
 
     private void SendStatus()
     {
-        Send(new { type = "status", text = status, progress, busy });
+        if (ready) Send(new { type = "status", text = status, progress, busy });
     }
 
     private void SetStatus(string message)
@@ -67,8 +132,7 @@ internal sealed partial class Workspace(Window window) : IDisposable
         if (!showErrors || disposed) return;
         window.Dispatcher.BeginInvoke(() =>
         {
-            if (disposed) return;
-            SetStatus(message);
+            if (!disposed) MessageBox.Show(window, message, "HarukaStudio 操作错误", MessageBoxButton.OK, MessageBoxImage.Error);
         });
     }
 
@@ -114,17 +178,20 @@ internal sealed partial class Workspace(Window window) : IDisposable
 
     private async Task CloseWithConsole(AlacrittyLogWindow terminal)
     {
-        if (await terminal.WindowClosed && !disposed && logWindow == terminal) Quit();
+        if (await terminal.WindowClosed && !disposed && logWindow == terminal) window.Close();
     }
 
     public void Dispose()
     {
         disposed = true;
+        StopMcp();
         mapRefresh?.Cancel();
+        mapCancellation?.Cancel();
         Studio.assetsManager.tokenSource.Cancel();
         ReleasePreviewImage();
         DisposeAudio();
         logWindow?.Dispose();
+        browser.Dispose();
     }
 
     private sealed class WorkspaceLogger(Workspace owner) : ILogger

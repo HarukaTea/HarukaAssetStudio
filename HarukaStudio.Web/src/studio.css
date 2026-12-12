@@ -1,0 +1,34 @@
+@font-face {
+  font-family: "Dream Han Sans SC";
+  src: url("/fonts/DreamHanSansSC-W17.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --studio-font: "Dream Han Sans SC", system-ui, sans-serif;
+  --studio-mono: var(--studio-font);
+  --studio-title: #1d1d21;
+  --studio-tabs: #1f1f25;
+  --studio-panel: #26262c;
+  --studio-input: #26262b;
+  --studio-bg: #323237;
+  --studio-stripe: #36363b;
+  --studio-hover: #39393f;
+  --studio-raised: #3b3b40;
+  --studio-active-tab: #3e3e44;
+  --studio-line: #4e4e52;
+  --studio-text: #e6e6e6;
+  --studio-secondary: #cbcbcc;
+  --studio-muted: #a7a7a8;
+  --studio-accent: #f6c86d;
+  --studio-selected: #514737;
+  --studio-motion-out: cubic-bezier(.2, .7, .2, 1);
+  accent-color: var(--studio-accent);
+  scrollbar-color: var(--studio-line) transparent;
+  scrollbar-width: thin;
+}
+html, body { margin: 0; }
+body { font-family: var(--studio-font); }
+:focus-visible { outline-color: var(--studio-accent); }
+::selection { background: var(--studio-selected); color: var(--studio-text); }

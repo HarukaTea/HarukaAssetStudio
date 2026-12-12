@@ -1,52 +1,64 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace HarukaStudio.Desktop;
 
-internal static class Program
+internal static partial class Program
 {
     internal static string DisplayVersion { get; } =
         "v" + typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
 
     [STAThread]
-    private static int Main(string[] args)
+    private static void Main(string[] args)
     {
-        if (args is not ["--gpui", ..])
-        {
-            // dotnet run and the backend apphost open the same frontend as the release launcher.
-            var directory = AppContext.BaseDirectory;
-            var frontend = Path.Combine(directory, "HarukaStudio.exe");
-            if (!File.Exists(frontend)) frontend = Path.GetFullPath(Path.Combine(directory, "..", "HarukaStudio.exe"));
-            try
-            {
-                var start = new ProcessStartInfo(frontend) { UseShellExecute = false };
-                foreach (var arg in args) start.ArgumentList.Add(arg);
-                using var process = Process.Start(start);
-                return 0;
-            }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "HarukaStudio"); return 1; }
-        }
-
         CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("en-US");
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("en-US");
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var owner = new Window { ShowInTaskbar = false };
-        if (long.TryParse(Environment.GetEnvironmentVariable("HARUKA_WINDOW_OWNER"), out var hwnd) && hwnd != 0)
+        var app = new Application();
+        var background = System.Drawing.Color.FromArgb(0x32, 0x32, 0x37);
+        var browser = new WebView2 { DefaultBackgroundColor = background };
+        var workArea = SystemParameters.WorkArea;
+        const double initialWindowScale = 0.7;
+        double width = workArea.Width * initialWindowScale;
+        double height = workArea.Height * initialWindowScale;
+        var window = new Window
         {
-            var helper = new WindowInteropHelper(owner) { Owner = (IntPtr)hwnd };
-            helper.EnsureHandle();
-        }
-        using var workspace = new Workspace(owner);
-        app.Startup += async (_, _) =>
-        {
-            try { await workspace.RunNative(args[1..]); }
-            catch (Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode = 1; }
-            finally { app.Shutdown(Environment.ExitCode); }
+            Title = $"HarukaStudio {DisplayVersion}",
+            Width = width, Height = height,
+            MinWidth = Math.Min(680, width), MinHeight = Math.Min(440, height),
+            Left = workArea.Left + (workArea.Width - width) / 2,
+            Top = workArea.Top + (workArea.Height - height) / 2,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(background.R, background.G, background.B)),
+            Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Resources/as.ico")),
+            Content = browser
         };
-        return app.Run();
+        window.SourceInitialized += (_, _) =>
+        {
+            int dark = 1;
+            var handle = new WindowInteropHelper(window).Handle;
+            DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int));
+            // DWMWA_CAPTION_COLOR takes a Windows COLORREF (0x00BBGGRR).
+            int captionColor = 0x211d1d;
+            DwmSetWindowAttribute(handle, 35, ref captionColor, sizeof(int));
+            window.WindowState = WindowState.Maximized;
+        };
+        using var workspace = new Workspace(window, browser, args is ["--web-dev"]);
+        window.Loaded += async (_, _) =>
+        {
+            try { await workspace.Start(args is ["--web-dev"] ? [] : args); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(window, ex.Message, "无法启动 HarukaStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+                window.Close();
+            }
+        };
+        app.Run(window);
     }
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 }

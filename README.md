@@ -1,14 +1,12 @@
 # HarukaStudio
 
-HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基于 Anime Studio 和 AssetStudio 魔改而来，在 [HarukaTea/HarukaGIStudio](https://github.com/HarukaTea/HarukaGIStudio) 独立维护。
+HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基于 Anime Studio 和 AssetStudio 魔改而来。
 
 目前主要支持三种资源格式：
 
 - **原神正式服**（`GI`，默认）
 - **普通 Unity**（`Normal`）
-- **星布谷地 1.0.0**（`Planet`）
-
-想看最近改了什么可以看 [更新日志](Changelog.md)，开发与验证进度见 [项目进度](PROGRESS.md)，仓库维护规则见 [仓库约定](AGENTS.md)。
+- **星布谷地**（`Planet`）
 
 ## 主要功能
 
@@ -32,7 +30,7 @@ HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基
 
 - 首次启动默认为 **原神正式服（`GI`）**。
 - 如果要浏览普通 Unity 的 `.assets` 或 UnityFS 资源包，先在菜单里选「选项 → 资源格式 → 普通 Unity」。
-- 如果要浏览《星布谷地》1.0.0，选「选项 → 资源格式 → 星布谷地 1.0.0」，然后直接打开游戏目录 `PetitPlanet_Data/StreamingAssets/AssetBundle/blocks/` 下的 `.blk` 文件即可。
+- 如果要浏览星布谷地，选「选项 → 资源格式 → 星布谷地 1.0.0」，然后直接打开游戏目录 `PetitPlanet_Data/StreamingAssets/AssetBundle/blocks/` 下的 `.blk` 文件即可。
 - 切换格式会清空当前已加载的工作台和映射，并记住你的选择供下次启动使用。
 
 **其他说明**
@@ -71,31 +69,6 @@ HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基
 - **自动加载**：在程序目录下新建 `bin/TextMap/CHS/`，把词典放进去，以后启动会自动读取。
 - 没导入词典也能正常看 ID、数值、倍率和原始哈希，只是缺中文译文；预览里可以点击「简中 TextMap 来源」确认当前生效的文件。
 
-### 命令行工具（CLI）
-
-批量导出时，在发行包目录下打开 PowerShell 运行 `HarukaStudio.CLI.exe`，把路径换成你自己的目录即可：
-
-```powershell
-# 按类型筛选并转换导出
-.\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --types Texture2D Sprite --export_type Convert
-
-# 指定游戏 / 资源格式（默认就是 GI）
-.\HarukaStudio.CLI.exe "D:\GameAssets" "D:\Exports" --game GI
-.\HarukaStudio.CLI.exe "D:\UnityGame\data.bundle" "D:\Exports" --game Normal
-.\HarukaStudio.CLI.exe "D:\PetitPlanet\blocks\00\01747297.blk" "D:\Exports" --game Planet --types Texture2D Mesh
-```
-
-- 运行 `.\HarukaStudio.CLI.exe --help` 查看全部筛选、分组和映射参数。
-- CLI 日志默认输出到终端，并保存到 `bin/cli-log.txt`（上一次的日志会备份为 `bin/cli-log_prev.txt`），可在 `bin/HarukaStudio.CLI.dll.config` 里通过 `enableFileLogging` 关闭。
-- 普通 Unity、原神正式服、星布谷地 1.0.0 对应的资源映射格式 ID 分别为 `0`、`2`、`74`，加载带格式标记的映射时请与所选格式保持一致。
-
-**CLI 便携包**
-
-`HarukaStudio.CLI-win-x64.zip` 是自带 .NET 11 运行时、Alacritty 和 Clink 的免安装终端包：
-
-- 完整解压后双击 `HarukaStudio.Terminal.cmd` 即可打开带帮助和补全的终端；脚本里也可以直接调 `HarukaStudio.CLI.exe`。
-- 改外观可编辑 `HarukaStudio.Alacritty.toml`（或设环境变量 `HARUKA_ALACRITTY_CONFIG`）；缺字体可安装 `terminal/fonts` 里的 JetBrainsMono Nerd Font。
-- 设置环境变量 `NO_COLOR` 或重定向输出时会自动关闭终端彩色输出。
 
 ### 接入 Codex 等 MCP 客户端
 
@@ -192,6 +165,5 @@ HarukaStudio 承袭自 [Anime Studio](https://github.com/Escartem/AnimeStudio)�
 - **FMOD Engine**（[官网](https://www.fmod.com/)）：音频预览与导出
 - **梦源黑体 / Alacritty / Clink / JetBrainsMono Nerd Font**：界面字体与终端组件
 
-旧版桌面曾使用 GPUI（© 2022–2025 Zed Industries, Inc.，Apache-2.0）。仓库中可用 `git show d87df13:HarukaStudio.Gpui/LICENSE-GPUI` 查看当时的许可原文。
 
 项目本体遵循根目录下的 [LICENSE](LICENSE)（MIT 许可证）。FMOD 依据 Firelight 免费许可用于非商业用途，FBX SDK 遵循 Autodesk 条款，其余第三方组件分别遵循各自许可证（随发行包附带）。

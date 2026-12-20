@@ -21,10 +21,11 @@ interface MenuItem {
 
 const menus = ref<MenuItem[]>([])
 const path = ref<string[]>([])
-const panel = ref<HTMLElement>()
+const panels = new Map<number, HTMLElement>()
+const positions = ref<Record<number, { left: number; top: number }>>({})
 const toolbar = ref<HTMLElement>()
-const left = ref(0)
 const draft = ref<{ id: string, value: string }>()
+let hoverTimer = 0
 const activePreview = ref(0)
 const activeExplorer = ref(0)
 const explorerWidth = ref(355)
@@ -115,6 +116,7 @@ function receive({ data }: MessageEvent) {
   if (!data || data.type !== 'menus' || !Array.isArray(data.menus)) return
   menus.value = data.menus
   if (path.value.length && !current.value) closeMenu()
+  else if (trail.value.length) nextTick(positionPanels)
 }
 
 function resizePane(event: PointerEvent, axis: 'x' | 'y') {
@@ -147,53 +149,116 @@ function rootButton(id: string) {
   return toolbar.value?.querySelector<HTMLButtonElement>(`[data-menu-id="${CSS.escape(id)}"]`)
 }
 
-function positionPanel() {
-  const id = path.value[0]
-  if (!id || !panel.value) return
-  const anchor = rootButton(id)?.getBoundingClientRect().left ?? 0
-  left.value = Math.max(2, Math.min(anchor, innerWidth - panel.value.offsetWidth - 2))
+function setPanelRef(level: number, el: unknown) {
+  if (el instanceof HTMLElement) panels.set(level, el)
+  else panels.delete(level)
 }
 
-function controls() {
-  return Array.from(panel.value?.querySelectorAll<HTMLElement>(
+function clearHoverTimer() {
+  if (hoverTimer) {
+    window.clearTimeout(hoverTimer)
+    hoverTimer = 0
+  }
+}
+
+function positionPanels() {
+  const next: Record<number, { left: number; top: number }> = {}
+  const list = trail.value
+  for (let level = 0; level < list.length; level++) {
+    const el = panels.get(level)
+    const width = el?.offsetWidth || 260
+    const height = el?.offsetHeight || 160
+    if (level === 0) {
+      const anchor = rootButton(list[0].id)?.getBoundingClientRect().left ?? 0
+      next[0] = { left: Math.max(2, Math.min(anchor, innerWidth - width - 2)), top: 27 }
+      continue
+    }
+    const parentEl = panels.get(level - 1)
+    const parentPos = next[level - 1]
+    const parentWidth = parentEl?.offsetWidth || 260
+    const parentLeft = parentPos?.left ?? parentEl?.getBoundingClientRect().left ?? 0
+    const parentRight = parentLeft + parentWidth
+    const trigger = parentEl?.querySelector<HTMLElement>(`[data-menu-id="${CSS.escape(list[level].id)}"]`)
+    const triggerTop = trigger
+      ? (parentPos?.top ?? 27) + trigger.offsetTop - (parentEl?.scrollTop ?? 0)
+      : (parentPos?.top ?? 27)
+    let x = parentRight - 2
+    if (x + width > innerWidth - 4)
+      x = Math.max(2, parentLeft - width + 2)
+    const y = Math.max(27, Math.min(triggerTop - 4, innerHeight - height - 4))
+    next[level] = { left: x, top: y }
+  }
+  positions.value = next
+}
+
+function controls(level: number) {
+  return Array.from(panels.get(level)?.querySelectorAll<HTMLElement>(
     '.menu-entries button:enabled, .menu-entries input:enabled, .menu-entries select:enabled'
   ) ?? [])
 }
 
-function openMenu(item: MenuItem, root: boolean, focus = false) {
+function openMenu(item: MenuItem, level: number, focus = false) {
   if (!item.enabled || item.kind !== 'menu') return
-  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-  if (root) left.value = rootButton(item.id)?.offsetLeft ?? 0
-  path.value = root ? [item.id] : [...path.value, item.id]
-  bridge?.postMessage({ type: 'openMenu', id: item.id })
+  clearHoverTimer()
+  const nextPath = level === 0 ? [item.id] : [...path.value.slice(0, level), item.id]
+  const unchanged = nextPath.length === path.value.length && nextPath.every((id, i) => path.value[i] === id)
+  if (!unchanged && document.activeElement instanceof HTMLInputElement) {
+    const activePanel = document.activeElement.closest('.menu-popup')
+    const sameRoot = level > 0 && activePanel && activePanel === panels.get(level - 1)
+    if (!sameRoot) document.activeElement.blur()
+  }
+  path.value = nextPath
+  if (!unchanged) bridge?.postMessage({ type: 'openMenu', id: item.id })
   nextTick(() => {
-    positionPanel()
-    if (panel.value) panel.value.scrollTop = 0
-    if (focus) controls()[0]?.focus()
+    positionPanels()
+    const el = panels.get(level)
+    if (el && !unchanged) el.scrollTop = 0
+    if (focus) controls(level)[0]?.focus()
   })
 }
 
+function hoverEntry(item: MenuItem, level: number) {
+  clearHoverTimer()
+  if (item.kind === 'menu' && item.enabled) {
+    if (path.value[level + 1] !== item.id) openMenu(item, level + 1, false)
+    return
+  }
+  if (path.value.length > level + 1) {
+    hoverTimer = window.setTimeout(() => {
+      hoverTimer = 0
+      if (path.value.length > level + 1) {
+        path.value = path.value.slice(0, level + 1)
+        nextTick(positionPanels)
+      }
+    }, 120)
+  }
+}
+
 function closeMenu(focus = false) {
+  clearHoverTimer()
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
   const id = path.value[0]
   if (id && focus) rootButton(id)?.focus()
   path.value = []
+  positions.value = {}
 }
 
-function back() {
-  if (path.value.length < 2) return closeMenu(true)
-  const previous = path.value.pop()!
+function closeSubmenu(level: number) {
+  clearHoverTimer()
+  if (level <= 0) return closeMenu(true)
+  const closed = path.value[level]
+  path.value = path.value.slice(0, level)
   nextTick(() => {
-    positionPanel()
-    panel.value?.querySelector<HTMLButtonElement>(`[data-menu-id="${CSS.escape(previous)}"]`)?.focus()
+    positionPanels()
+    if (closed) panels.get(level - 1)?.querySelector<HTMLButtonElement>(`[data-menu-id="${CSS.escape(closed)}"]`)?.focus()
   })
 }
 
-function activate(item: MenuItem, root = false) {
+function activate(item: MenuItem, level = -1) {
   if (!item.enabled) return
   if (item.kind === 'menu') {
-    if (root && path.value[0] === item.id) closeMenu(true)
-    else openMenu(item, root, true)
+    if (level === 0 && path.value[0] === item.id) closeMenu(true)
+    else openMenu(item, Math.max(0, level), true)
   } else if (item.kind === 'action') {
     closeMenu(true)
     bridge?.postMessage({ type: 'invokeMenu', id: item.id })
@@ -206,6 +271,19 @@ function commit(item: MenuItem, event: Event) {
     bridge?.postMessage({ type: 'invokeMenu', id: item.id, value })
 }
 
+function switchRoot(delta: number) {
+  const roots = menus.value.filter(node => node.enabled)
+  const index = roots.findIndex(node => node.id === path.value[0])
+  if (index < 0 || roots.length === 0) return
+  const target = roots[(index + delta + roots.length) % roots.length]
+  if (!target) return
+  if (target.kind === 'menu') openMenu(target, 0, true)
+  else {
+    closeMenu()
+    rootButton(target.id)?.focus()
+  }
+}
+
 function rootKey(event: KeyboardEvent, item: MenuItem) {
   const roots = menus.value.filter(node => node.enabled)
   const index = roots.findIndex(node => node.id === item.id)
@@ -213,7 +291,7 @@ function rootKey(event: KeyboardEvent, item: MenuItem) {
   switch (event.key) {
     case 'ArrowDown': case 'ArrowUp':
       event.preventDefault()
-      openMenu(item, true, true)
+      openMenu(item, 0, true)
       return
     case 'ArrowRight': target = roots[(index + 1) % roots.length]; break
     case 'ArrowLeft': target = roots[(index + roots.length - 1) % roots.length]; break
@@ -225,13 +303,13 @@ function rootKey(event: KeyboardEvent, item: MenuItem) {
   if (target) {
     rootButton(target.id)?.focus()
     if (current.value) {
-      if (target.kind === 'menu') openMenu(target, true)
+      if (target.kind === 'menu') openMenu(target, 0)
       else closeMenu()
     }
   }
 }
 
-function panelKey(event: KeyboardEvent) {
+function panelKey(event: KeyboardEvent, level: number) {
   const target = event.target as HTMLElement
   if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
     if (event.key === 'Enter' && !event.isComposing && target instanceof HTMLInputElement) {
@@ -241,11 +319,14 @@ function panelKey(event: KeyboardEvent) {
     return
   }
   if (event.key === 'ArrowRight') {
-    const child = current.value?.children?.find(item => item.id === target.dataset.menuId)
-    if (child?.kind === 'menu') openMenu(child, false, true)
-  } else if (event.key === 'ArrowLeft') back()
-  else {
-    const items = controls()
+    const child = trail.value[level]?.children?.find(item => item.id === target.dataset.menuId)
+    if (child?.kind === 'menu' && child.enabled) openMenu(child, level + 1, true)
+    else switchRoot(1)
+  } else if (event.key === 'ArrowLeft') {
+    if (level > 0) closeSubmenu(level)
+    else switchRoot(-1)
+  } else {
+    const items = controls(level)
     const index = items.indexOf(target)
     let indexToFocus: number
     switch (event.key) {
@@ -305,14 +386,15 @@ onMounted(() => {
   bridge?.postMessage({ type: 'ready' })
   closeMenu()
   window.addEventListener('keydown', shortcut)
-  window.addEventListener('resize', positionPanel)
+  window.addEventListener('resize', positionPanels)
   window.addEventListener('blur', windowBlur)
 })
 
 onUnmounted(() => {
+  clearHoverTimer()
   bridge?.removeEventListener('message', receive)
   window.removeEventListener('keydown', shortcut)
-  window.removeEventListener('resize', positionPanel)
+  window.removeEventListener('resize', positionPanels)
   window.removeEventListener('blur', windowBlur)
 })
 </script>
@@ -326,8 +408,8 @@ onUnmounted(() => {
         :data-menu-id="item.id" :disabled="!item.enabled" :title="item.title"
         :aria-haspopup="item.kind === 'menu' ? 'menu' : undefined"
         :aria-expanded="item.kind === 'menu' ? path[0] === item.id : undefined"
-        @click="activate(item, true)" @keydown="rootKey($event, item)"
-        @pointerenter="current && path[0] !== item.id && openMenu(item, true)">
+        @click="activate(item, 0)" @keydown="rootKey($event, item)"
+        @pointerenter="current && path[0] !== item.id && openMenu(item, 0)">
         {{ item.label }}
       </button>
       <span v-if="!bridge" class="desktop-hint">请打开 HarukaStudio 桌面程序。</span>
@@ -380,17 +462,16 @@ onUnmounted(() => {
       <button v-for="item in context.items" :key="item.id" type="button" role="menuitem" :disabled="!item.enabled"
         @click="activate(item); context = undefined">{{ item.label }}</button>
     </section>
-    <section v-if="current" ref="panel" class="menu-popup" role="menu"
-      :aria-label="current.label" :style="{ left: left + 'px' }" @keydown="panelKey">
-      <button v-if="trail.length > 1" class="menu-back" type="button" role="menuitem"
-        :aria-label="'返回' + trail[trail.length - 2].label" @click="back">
-        <span aria-hidden="true">‹</span>{{ current.label }}
-      </button>
+    <section v-for="(menu, level) in trail" :key="menu.id" :ref="el => setPanelRef(level, el)"
+      class="menu-popup" :class="{ 'menu-submenu': level > 0 }" role="menu" :aria-label="menu.label"
+      :style="{ left: (positions[level]?.left ?? 0) + 'px', top: (positions[level]?.top ?? 27) + 'px', zIndex: 2 + level, visibility: positions[level] ? 'visible' : 'hidden' }"
+      @pointerenter="clearHoverTimer" @scroll="positionPanels" @keydown="panelKey($event, level)">
       <div class="menu-entries">
-        <template v-for="item in current.children" :key="item.id">
+        <template v-for="item in menu.children" :key="item.id">
           <hr v-if="item.kind === 'separator'" role="separator">
           <div v-else-if="item.kind === 'heading'" class="menu-heading">{{ item.label }}</div>
-          <label v-else-if="item.kind === 'select' || item.kind === 'text'" class="menu-field" :title="item.title">
+          <label v-else-if="item.kind === 'select' || item.kind === 'text'" class="menu-field" :title="item.title"
+            @pointerenter="hoverEntry(item, level)">
             <span>{{ item.label }}</span>
             <select v-if="item.kind === 'select' && !item.editable" :value="item.value" :disabled="!item.enabled"
               @change="commit(item, $event)">
@@ -409,8 +490,11 @@ onUnmounted(() => {
           </label>
           <button v-else type="button" :role="item.checkable ? 'menuitemcheckbox' : 'menuitem'"
             :aria-checked="item.checkable ? item.checked : undefined" :data-menu-id="item.id"
-            :aria-haspopup="item.kind === 'menu' ? 'menu' : undefined" :title="item.title"
-            :disabled="!item.enabled" @click="activate(item)">
+            :aria-haspopup="item.kind === 'menu' ? 'menu' : undefined"
+            :aria-expanded="item.kind === 'menu' ? path[level + 1] === item.id : undefined"
+            :title="item.title" :disabled="!item.enabled"
+            @pointerenter="hoverEntry(item, level)"
+            @click="activate(item, level + 1)">
             <span class="checkmark" aria-hidden="true">{{ item.checked ? '✓' : '' }}</span>
             <span>{{ item.label }}</span>
             <span v-if="item.kind === 'menu'" class="forward" aria-hidden="true">›</span>

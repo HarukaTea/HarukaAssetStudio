@@ -34,6 +34,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         });
         Studio.StatusStripUpdate = SetStatus;
         UpdateConsole();
+        StartMcp(startup: true);
 
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HarukaStudio", "WebView2");
         var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile);

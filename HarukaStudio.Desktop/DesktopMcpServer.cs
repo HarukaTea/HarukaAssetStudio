@@ -76,7 +76,7 @@ internal sealed class DesktopMcpServer : IDisposable
                 response.StatusCode = 415;
                 return;
             }
-            const int maxBytes = 65536;
+            const int maxBytes = 262144;
             if (request.ContentLength64 > maxBytes) { response.StatusCode = 413; return; }
             var buffer = new byte[maxBytes + 1];
             int length = await request.InputStream.ReadAtLeastAsync(buffer, buffer.Length, false, cancellationToken);

@@ -140,65 +140,78 @@ internal sealed partial class Workspace
     private bool Confirm(string message) =>
         MessageBox.Show(window, message, "HarukaStudio", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
-    private Task Load(string[] paths, List<AssetFilterDataItem> filter = null) => paths.Length == 0 ? Task.CompletedTask :
+    private Task Load(string[] paths, List<AssetFilterDataItem> filter = null, bool interactive = true) => paths.Length == 0 ? Task.CompletedTask :
         RunOperation(async () =>
         {
-            if (paths is [var list] && Path.GetExtension(list).Equals(".txt", StringComparison.OrdinalIgnoreCase) && File.Exists(list))
-                paths = File.ReadAllLines(list).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
-            var manager = Studio.assetsManager;
-            var files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
-                ? Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                : [path]).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-            var size = await Task.Run(() => files.Sum(path => File.Exists(path) ? new FileInfo(path).Length : 0));
-            var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-            if (GlobalMemoryStatusEx(ref memory) && size * 8.5 > memory.AvailablePhysical &&
-                !Confirm("加载这些文件可能超过可用内存。要继续吗？")) return;
+            bool previousShowErrors = showErrors;
+            if (!interactive) showErrors = false;
+            try
+            {
+                if (paths is [var list] && Path.GetExtension(list).Equals(".txt", StringComparison.OrdinalIgnoreCase) && File.Exists(list))
+                    paths = File.ReadAllLines(list).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+                var manager = Studio.assetsManager;
+                var files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
+                    ? Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
+                    : [path]).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+                var size = await Task.Run(() => files.Sum(path => File.Exists(path) ? new FileInfo(path).Length : 0));
+                var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+                if (GlobalMemoryStatusEx(ref memory) && size * 8.5 > memory.AvailablePhysical)
+                {
+                    if (!interactive)
+                        throw new InvalidOperationException("Selected files may exceed available physical memory. Load them in smaller batches.");
+                    if (!Confirm("加载这些文件可能超过可用内存。要继续吗？")) return;
+                }
 
-            ClearWorkspace();
-            manager.SpecifyUnityVersion = unityVersion;
-            manager.Game = Studio.Game;
-            manager.FilterData = new AssetFilterData { Items = filter ?? [] };
-            if (!string.IsNullOrWhiteSpace(cabName) && !cabLoaded)
-                cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(cabName));
-            SetStatus("正在加载资源…");
-            var result = await Task.Run(() =>
-            {
-                var inputs = files.ToLookup(path => Studio.Game.Type.IsGI() && filter == null && IsRawBinFile(path));
-                var unityFiles = inputs[false].ToArray();
-                if (unityFiles.Length > 0) manager.LoadFiles(unityFiles);
-                var (name, roots) = manager.assetsFileList.Count > 0 && !manager.tokenSource.IsCancellationRequested
-                    ? Studio.BuildAssetData() : ("", new List<SceneNode>());
-                var rawReports = ReadRawBinData(inputs[true].ToArray());
-                var definitions = Studio.BuildClassStructure().SelectMany(version => version.Value.Values
-                    .Select(item => (item, version.Key))).ToList();
-                return (Name: name, Roots: roots, Classes: definitions, RawReports: rawReports);
-            });
-            if (manager.tokenSource.IsCancellationRequested)
-            {
                 ClearWorkspace();
-                SetStatus("已取消加载。");
-                return;
+                manager.SpecifyUnityVersion = unityVersion;
+                manager.Game = Studio.Game;
+                manager.FilterData = new AssetFilterData { Items = filter ?? [] };
+                if (!string.IsNullOrWhiteSpace(cabName) && !cabLoaded)
+                    cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(cabName));
+                SetStatus("正在加载资源…");
+                var result = await Task.Run(() =>
+                {
+                    var inputs = files.ToLookup(path => Studio.Game.Type.IsGI() && filter == null && IsRawBinFile(path));
+                    var unityFiles = inputs[false].ToArray();
+                    if (unityFiles.Length > 0) manager.LoadFiles(unityFiles);
+                    var (name, roots) = manager.assetsFileList.Count > 0 && !manager.tokenSource.IsCancellationRequested
+                        ? Studio.BuildAssetData() : ("", new List<SceneNode>());
+                    var rawReports = ReadRawBinData(inputs[true].ToArray());
+                    var definitions = Studio.BuildClassStructure().SelectMany(version => version.Value.Values
+                        .Select(item => (item, version.Key))).ToList();
+                    return (Name: name, Roots: roots, Classes: definitions, RawReports: rawReports);
+                });
+                if (manager.tokenSource.IsCancellationRequested)
+                {
+                    ClearWorkspace();
+                    SetStatus("已取消加载。");
+                    return;
+                }
+                sceneRoots = result.Roots;
+                classes = result.Classes;
+                rawBinReports = result.RawReports;
+                Studio.exportableAssets.AddRange(rawBinReports.Keys);
+                if (manager.assetsFileList.FirstOrDefault() is { } first)
+                    window.Title = $"HarukaStudio {Program.DisplayVersion} - " +
+                        $"{(string.IsNullOrEmpty(result.Name) ? UiText.GameVersion(Studio.Game.Type) : result.Name)} - {first.unityVersion} - {first.m_TargetPlatform}";
+                if (rawBinReports.Count > 0)
+                {
+                    resourceTab = 1;
+                    if (manager.assetsFileList.Count == 0) window.Title = $"HarukaStudio {Program.DisplayVersion} - 原始 BinData";
+                    SendChrome();
+                }
+                FilterAssets();
+                RebuildScene();
+                SendTreeState("classes");
+                SetStatus(rawBinReports.Count > 0
+                    ? $"已加载 {manager.assetsFileList.Count:N0} 个 Unity 文件和 {rawBinReports.Count:N0} 份原始 BinData，识别 {rawBinReports.Values.Count(report => report.Recognized):N0} 份。"
+                    : manager.assetsFileList.Count == 0 ? "没有可加载的 Unity 文件。" :
+                    $"已加载 {manager.assetsFileList.Count:N0} 个文件，共 {Studio.exportableAssets.Count:N0} 项可导出资源。");
             }
-            sceneRoots = result.Roots;
-            classes = result.Classes;
-            rawBinReports = result.RawReports;
-            Studio.exportableAssets.AddRange(rawBinReports.Keys);
-            if (manager.assetsFileList.FirstOrDefault() is { } first)
-                window.Title = $"HarukaStudio {Program.DisplayVersion} - " +
-                    $"{(string.IsNullOrEmpty(result.Name) ? UiText.GameVersion(Studio.Game.Type) : result.Name)} - {first.unityVersion} - {first.m_TargetPlatform}";
-            if (rawBinReports.Count > 0)
+            finally
             {
-                resourceTab = 1;
-                if (manager.assetsFileList.Count == 0) window.Title = $"HarukaStudio {Program.DisplayVersion} - 原始 BinData";
-                SendChrome();
+                showErrors = previousShowErrors;
             }
-            FilterAssets();
-            RebuildScene();
-            SendTreeState("classes");
-            SetStatus(rawBinReports.Count > 0
-                ? $"已加载 {manager.assetsFileList.Count:N0} 个 Unity 文件和 {rawBinReports.Count:N0} 份原始 BinData，识别 {rawBinReports.Values.Count(report => report.Recognized):N0} 份。"
-                : manager.assetsFileList.Count == 0 ? "没有可加载的 Unity 文件。" :
-                $"已加载 {manager.assetsFileList.Count:N0} 个文件，共 {Studio.exportableAssets.Count:N0} 项可导出资源。");
         });
 
     private void ClearWorkspace()

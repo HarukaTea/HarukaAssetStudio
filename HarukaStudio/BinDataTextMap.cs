@@ -68,6 +68,22 @@ namespace HarukaStudio
             return Language == NormalizeLanguage(language) && entries.TryGetValue(hash, out text);
         }
 
+        public List<(uint Hash, string Text)> Search(string language, string query, int offset, int limit, out int total)
+        {
+            total = 0;
+            var matches = new List<(uint Hash, string Text)>();
+            if (Language != NormalizeLanguage(language) || string.IsNullOrEmpty(query) || offset < 0 || limit <= 0)
+                return matches;
+
+            foreach (var (hash, text) in entries)
+            {
+                if (!text.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+                if (total++ >= offset && matches.Count < limit)
+                    matches.Add((hash, text));
+            }
+            return matches;
+        }
+
         public static IEnumerable<(string Path, uint Hash)> ReadHashFields(JsonElement root)
         {
             var found = new List<(string Path, uint Hash)>();

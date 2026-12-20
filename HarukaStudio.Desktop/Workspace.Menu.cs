@@ -94,7 +94,7 @@ internal sealed partial class Workspace
                 Action("mcpUrl", "复制连接地址", mcp != null && !busy),
                 Action("mcpToken", "复制访问令牌", mcp != null && !busy),
                 Separator("mcpDivider"),
-                Check("mcpExport", mcpExportRoot == null ? "允许导出到…" : "允许导出（点击关闭）", mcpExportRoot != null, mcp != null && !busy)),
+                Action("mcpOpenExport", "打开导出目录（MCPExport）", !busy)),
             Action("about", "关于")
         ];
     }
@@ -121,7 +121,7 @@ internal sealed partial class Workspace
             case "mcpConfig":
             case "mcpUrl":
             case "mcpToken":
-            case "mcpExport":
+            case "mcpOpenExport":
                 HandleMcpMenu(id);
                 return;
             case "loadFileToolStripMenuItem": await Load(PickFiles()); return;

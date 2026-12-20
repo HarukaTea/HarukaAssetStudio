@@ -6,8 +6,13 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
+using System.Windows.Threading;
 using HarukaStudio;
 using MessagePack;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using SkiaSharp;
 
 internal static class Program
@@ -44,11 +49,12 @@ internal static class Program
             CheckSettings();
             CheckCommandLine(scratch);
             CheckDesktopWorkspace();
+            CheckDesktopMcp(scratch);
             CheckBinData(scratch);
             CheckNativeLibraries();
             CheckImageExport();
             CheckStreamedExport(scratch);
-            Console.WriteLine("PASS: Standard Unity, Genshin and Petit Planet formats, asset maps, settings, CLI, WebView2 desktop assets, MCP menu defaults, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
+            Console.WriteLine("PASS: Standard Unity, Genshin and Petit Planet formats, asset maps, settings, CLI, WebView2 desktop assets, MCP tools and default MCPExport, UnityFS, BLB3 detection, native loaders and cropped PNG export.");
             return 0;
         }
         catch (Exception ex)
@@ -539,8 +545,10 @@ internal static class Program
                 var mcp = menus.EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "mcp");
                 var mcpItems = mcp.GetProperty("children").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetString());
                 Assert(!mcpItems["mcpToggle"].GetProperty("checked").GetBoolean() &&
-                    !mcpItems["mcpConfig"].GetProperty("enabled").GetBoolean() && !mcpItems["mcpExport"].GetProperty("enabled").GetBoolean(),
-                    "Desktop MCP must be off until the current window enables it.");
+                    !mcpItems["mcpConfig"].GetProperty("enabled").GetBoolean() &&
+                    mcpItems["mcpOpenExport"].GetProperty("enabled").GetBoolean() &&
+                    !mcpItems.ContainsKey("mcpExport") && !mcpItems.ContainsKey("mcpExportFolder"),
+                    "MCP menu should expose fixed MCPExport folder opener without manual folder selection.");
                 var options = menus.EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "options");
                 var formats = options.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("id").GetString() == "game");
                 var active = formats.GetProperty("children").EnumerateArray().Single(menu => menu.GetProperty("checked").GetBoolean());
@@ -627,6 +635,304 @@ internal static class Program
         var cached = Activator.CreateInstance(versionType, "6.2", true);
         Assert(cached.ToString() == "6.2（已缓存）" && (string)versionType.GetProperty("Version").GetValue(cached) == "6.2",
             "Cached version labels must not alter download version identifiers.");
+    }
+
+    private static void CheckDesktopMcp(string scratch)
+    {
+        var assembly = typeof(HarukaStudio.Desktop.AssetItem).Assembly;
+        var workspaceType = assembly.GetType("HarukaStudio.Desktop.Workspace", throwOnError: true);
+        var studioType = assembly.GetType("HarukaStudio.Desktop.Studio", throwOnError: true);
+        var serverType = assembly.GetType("HarukaStudio.Desktop.DesktopMcpServer", throwOnError: true);
+        var typeTreeItemType = assembly.GetType("HarukaStudio.Desktop.TypeTreeItem", throwOnError: true);
+        var mapDocumentType = workspaceType.GetNestedType("MapDocument", BindingFlags.NonPublic);
+        var mapComparisonType = workspaceType.GetNestedType("MapComparison", BindingFlags.NonPublic);
+        const BindingFlags privInst = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        var defaultExportRoot = (string)workspaceType.GetProperty("DefaultMcpExportRoot", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).GetValue(null);
+        Assert(Path.GetFileName(Path.TrimEndingDirectorySeparator(defaultExportRoot)) == "MCPExport",
+            "Default MCP export directory must be an MCPExport folder under the app directory.");
+
+        var window = new System.Windows.Window { Title = "HarukaStudio MCP SmokeTest" };
+        var workspace = Activator.CreateInstance(workspaceType, [window, null, false]);
+        var previousGame = studioType.GetField("Game").GetValue(null);
+        var previousAssets = (List<HarukaStudio.Desktop.AssetItem>)studioType.GetField("exportableAssets").GetValue(null);
+        try
+        {
+            var giGame = GameManager.GetGame(GameType.GI);
+            studioType.GetField("Game").SetValue(null, giGame);
+
+            var fakeFile = (SerializedFile)RuntimeHelpers.GetUninitializedObject(typeof(SerializedFile));
+            fakeFile.header = new SerializedFileHeader();
+            fakeFile.fileName = "CAB-smoke";
+            fakeFile.fullName = Path.Combine(scratch, "CAB-smoke");
+            fakeFile.originalPath = Path.Combine(scratch, "fixture.blk");
+            fakeFile.unityVersion = "2019.4.0f1";
+            fakeFile.m_TargetPlatform = BuildTarget.StandaloneWindows64;
+            fakeFile.game = giGame;
+
+            var textBytes = Encoding.UTF8.GetBytes("Hello Haruka MCP");
+            var textObj = (TextAsset)RuntimeHelpers.GetUninitializedObject(typeof(TextAsset));
+            textObj.assetsFile = fakeFile;
+            textObj.reader = new ObjectReader(new EndianBinaryReader(new MemoryStream(textBytes)), fakeFile,
+                new ObjectInfo { byteStart = 0, byteSize = (uint)textBytes.Length, classID = (int)ClassIDType.TextAsset }, giGame);
+            textObj.type = ClassIDType.TextAsset;
+            textObj.m_PathID = 101;
+            textObj.byteSize = (uint)textBytes.Length;
+            textObj.m_Name = "readme_note";
+            textObj.m_Script = textBytes;
+
+            byte[] rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255];
+            var texObj = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
+            texObj.assetsFile = fakeFile;
+            texObj.reader = new ObjectReader(new EndianBinaryReader(new MemoryStream(rgba)), fakeFile,
+                new ObjectInfo { byteStart = 0, byteSize = (uint)rgba.Length, classID = (int)ClassIDType.Texture2D }, giGame);
+            texObj.type = ClassIDType.Texture2D;
+            texObj.version = [2019, 4, 0];
+            texObj.platform = BuildTarget.StandaloneWindows64;
+            texObj.m_PathID = 102;
+            texObj.byteSize = (uint)rgba.Length;
+            texObj.m_Name = "sample_tex";
+            texObj.m_Width = 2;
+            texObj.m_Height = 2;
+            texObj.m_TextureFormat = TextureFormat.RGBA32;
+            texObj.m_MipCount = 1;
+            texObj.m_TextureSettings = (GLTextureSettings)RuntimeHelpers.GetUninitializedObject(typeof(GLTextureSettings));
+            texObj.image_data = new ResourceReader(new BinaryReader(new MemoryStream(rgba)), 0, rgba.Length);
+
+            var binPath = Path.Combine(scratch, "sample_json.bin");
+            File.WriteAllText(binPath, """{"nameTextMapHash": 12345, "value": 99}""");
+
+            var textItem = new HarukaStudio.Desktop.AssetItem(textObj) { Container = "assets/docs/readme_note.txt", Hash = "hash-text" };
+            var texItem = new HarukaStudio.Desktop.AssetItem(texObj) { Container = "assets/tex/sample_tex.png", Hash = "hash-tex" };
+            var binItem = new HarukaStudio.Desktop.AssetItem(binPath, File.ReadAllBytes(binPath));
+            var allItems = new List<HarukaStudio.Desktop.AssetItem> { textItem, texItem, binItem };
+
+            studioType.GetField("exportableAssets").SetValue(null, allItems);
+            workspaceType.GetField("visibleAssets", privInst).SetValue(workspace, new List<HarukaStudio.Desktop.AssetItem>(allItems));
+            workspaceType.GetField("mcp", privInst).SetValue(workspace, RuntimeHelpers.GetUninitializedObject(serverType));
+            var testExportRoot = Path.Combine(scratch, "MCPExport");
+            workspaceType.GetField("mcpExportRoot", privInst).SetValue(workspace, testExportRoot);
+
+            var rootNode = new HarukaStudio.Desktop.SceneNode("SceneRoot");
+            var childNode = new HarukaStudio.Desktop.SceneNode("HeroModel");
+            rootNode.Add(childNode);
+            workspaceType.GetField("sceneRoots", privInst).SetValue(workspace, new List<HarukaStudio.Desktop.SceneNode> { rootNode });
+
+            var tree = new TypeTree
+            {
+                m_Nodes =
+                [
+                    new TypeTreeNode("GameObject", "Base", 0, false) { m_ByteSize = -1 },
+                    new TypeTreeNode("string", "m_Name", 1, false) { m_ByteSize = -1 }
+                ]
+            };
+            var ttItem = Activator.CreateInstance(typeTreeItemType, [1, tree]);
+            var classListType = workspaceType.GetField("classes", privInst).FieldType;
+            var classList = Activator.CreateInstance(classListType);
+            var tupleType = classListType.GetGenericArguments()[0];
+            classListType.GetMethod("Add").Invoke(classList, [Activator.CreateInstance(tupleType, [ttItem, "2019.4.0f1"])]);
+            workspaceType.GetField("classes", privInst).SetValue(workspace, classList);
+
+            var textMapPath = Path.Combine(scratch, "textmap_chs.json");
+            File.WriteAllText(textMapPath, """{"12345": "测试角色", "67890": "元素爆发"}""");
+            var loadedTextMap = BinDataTextMap.Load(textMapPath, "CHS");
+            workspaceType.GetField("textMap", privInst).SetValue(workspace, loadedTextMap);
+
+            var mainEntries = new List<AssetEntry>
+            {
+                new() { Name = "HeroTex", Container = "assets/hero.png", Source = "block1.blk", PathID = 1, Type = ClassIDType.Texture2D, Hash = "h-new" },
+                new() { Name = "AddedOnly", Container = "assets/added.txt", Source = "block1.blk", PathID = 2, Type = ClassIDType.TextAsset, Hash = "h-add" }
+            };
+            var otherEntries = new List<AssetEntry>
+            {
+                new() { Name = "HeroTex", Container = "assets/hero.png", Source = "block0.blk", PathID = 1, Type = ClassIDType.Texture2D, Hash = "h-old" },
+                new() { Name = "RemovedOnly", Container = "assets/old.txt", Source = "block0.blk", PathID = 3, Type = ClassIDType.TextAsset, Hash = "h-rem" }
+            };
+            var mainDoc = Activator.CreateInstance(mapDocumentType, [Path.Combine(scratch, "main.map"), mainEntries, new[] { ClassIDType.Texture2D, ClassIDType.TextAsset }]);
+            var otherDoc = Activator.CreateInstance(mapDocumentType, [Path.Combine(scratch, "other.map"), otherEntries, new[] { ClassIDType.Texture2D, ClassIDType.TextAsset }]);
+            var diff = mapComparisonType.GetMethod("Create").Invoke(null, [mainEntries, otherEntries]);
+            workspaceType.GetField("mainMap", privInst).SetValue(workspace, mainDoc);
+            workspaceType.GetField("otherMap", privInst).SetValue(workspace, otherDoc);
+            workspaceType.GetField("mapComparison", privInst).SetValue(workspace, diff);
+
+            var tools = (McpServerTool[])workspaceType.GetMethod("CreateMcpTools", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Invoke(workspace, null);
+
+            JsonElement Rpc(string method, object parameters = null)
+            {
+                var frame = new DispatcherFrame();
+                JsonElement result = default;
+                Exception error = null;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var transport = new StreamableHttpServerTransport { Stateless = true };
+                        await using var server = McpServer.Create(transport, new McpServerOptions
+                        {
+                            ServerInfo = new() { Name = "HarukaGIStudio", Version = "test" },
+                            ToolCollection = [.. tools],
+                            ResourceCollection = []
+                        });
+                        var running = server.RunAsync(CancellationToken.None);
+                        var req = new JsonRpcRequest
+                        {
+                            Id = new RequestId(1),
+                            Method = method,
+                            Params = parameters == null ? null : JsonSerializer.SerializeToNode(parameters, McpJsonUtilities.DefaultOptions)
+                        };
+                        using var body = new MemoryStream();
+                        Assert(await transport.HandlePostRequestAsync(req, body, CancellationToken.None), $"MCP {method} produced no response.");
+                        await transport.DisposeAsync();
+                        await running;
+                        var sse = Encoding.UTF8.GetString(body.ToArray());
+                        var dataLine = sse.Split('\n').FirstOrDefault(line => line.StartsWith("data:", StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException($"Missing SSE data line for {method}: {sse}");
+                        using var doc = JsonDocument.Parse(dataLine[5..].Trim());
+                        if (doc.RootElement.TryGetProperty("error", out var rpcErr))
+                            throw new InvalidOperationException($"JSON-RPC error for {method}: {rpcErr}");
+                        result = doc.RootElement.GetProperty("result").Clone();
+                    }
+                    catch (Exception ex) { error = ex; }
+                    finally { frame.Continue = false; }
+                });
+                Dispatcher.PushFrame(frame);
+                if (error != null) throw new InvalidOperationException($"MCP RPC failed: {error.Message}", error);
+                return result;
+            }
+
+            JsonElement CallTool(string name, object args = null, bool expectError = false)
+            {
+                var res = Rpc("tools/call", new { name, arguments = args ?? new { } });
+                bool isErr = res.TryGetProperty("isError", out var errProp) && errProp.GetBoolean();
+                Assert(isErr == expectError, $"Tool {name} isError={isErr}, expected {expectError}. Response: {res}");
+                return res;
+            }
+
+            var listed = Rpc("tools/list").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToHashSet();
+            string[] expectedTools =
+            [
+                "get_workspace", "load_files", "clear_workspace", "search_assets", "get_asset_stats", "set_asset_filter", "select_asset", "select_assets",
+                "get_asset_detail", "read_asset_content", "get_asset_preview_image", "export_asset", "export_assets",
+                "get_scene_hierarchy", "select_scene_node", "export_scene_models", "search_type_trees",
+                "inspect_bindata", "query_genshin_data", "lookup_textmap", "get_asset_map_status", "search_asset_map"
+            ];
+            Assert(listed.SetEquals(expectedTools), "Registered MCP tool list does not match expected 22 tools.");
+
+            var ws = CallTool("get_workspace").GetProperty("structuredContent");
+            Assert(ws.GetProperty("loaded").GetInt32() == 3 && ws.GetProperty("exportEnabled").GetBoolean() &&
+                ws.GetProperty("exportDirectory").GetString() == testExportRoot &&
+                ws.GetProperty("textMapLoaded").GetBoolean() && ws.GetProperty("textMapCount").GetInt32() == 2 &&
+                ws.GetProperty("mainMapLoaded").GetBoolean() && ws.GetProperty("otherMapLoaded").GetBoolean(),
+                "get_workspace returned unexpected desktop state.");
+
+            var stats = CallTool("get_asset_stats").GetProperty("structuredContent");
+            Assert(stats.GetProperty("loaded").GetInt32() == 3 && stats.GetProperty("loadedTypes").GetArrayLength() == 3,
+                "get_asset_stats failed to aggregate Unity types.");
+
+            var search = CallTool("search_assets", new { limit = 10 }).GetProperty("structuredContent");
+            var assetIds = search.GetProperty("items").EnumerateArray().ToDictionary(x => x.GetProperty("name").GetString(), x => x.GetProperty("assetId").GetString());
+            Assert(assetIds.Count == 3, "search_assets did not return all 3 fixture assets.");
+
+            var detail = CallTool("get_asset_detail", new { assetId = assetIds["sample_tex"] }).GetProperty("structuredContent");
+            Assert(detail.GetProperty("details").GetProperty("width").GetInt32() == 2 &&
+                detail.GetProperty("details").GetProperty("height").GetInt32() == 2,
+                "get_asset_detail lost Texture2D dimensions.");
+
+            var content = CallTool("read_asset_content", new { assetId = assetIds["readme_note"], mode = "auto" }).GetProperty("structuredContent");
+            Assert(content.GetProperty("content").GetString() == "Hello Haruka MCP", "read_asset_content returned wrong TextAsset text.");
+            var hex = CallTool("read_asset_content", new { assetId = assetIds["readme_note"], mode = "raw_hex" }).GetProperty("structuredContent");
+            Assert(hex.GetProperty("content").GetString().Contains("48 65 6C 6C 6F"), "read_asset_content raw_hex failed.");
+
+            var imgRes = CallTool("get_asset_preview_image", new { assetId = assetIds["sample_tex"], channels = "RGB", maxSize = 64 });
+            var blocks = imgRes.GetProperty("content").EnumerateArray().ToArray();
+            var imgBlock = blocks.Single(b => b.GetProperty("type").GetString() == "image");
+            Assert(imgBlock.GetProperty("mimeType").GetString() == "image/png", "get_asset_preview_image did not return image/png.");
+            using (var decoded = SKBitmap.Decode(Convert.FromBase64String(imgBlock.GetProperty("data").GetString())))
+                Assert(decoded is { Width: 2, Height: 2 }, "get_asset_preview_image returned corrupt PNG bytes.");
+
+            var binInspect = CallTool("inspect_bindata", new { assetId = assetIds["sample_json"] }).GetProperty("structuredContent");
+            Assert(binInspect.GetProperty("kind").GetString() == "json" &&
+                binInspect.GetProperty("hashLinks").EnumerateArray().Any(l => l.GetProperty("translation").GetString() == "测试角色"),
+                "inspect_bindata failed to recognize JSON BinData or translate TextMap hash.");
+
+            var tmHash = CallTool("lookup_textmap", new { hashes = new uint[] { 12345, 99999 } }).GetProperty("structuredContent");
+            Assert(tmHash.GetProperty("entries")[0].GetProperty("text").GetString() == "测试角色" &&
+                !tmHash.GetProperty("entries")[1].GetProperty("found").GetBoolean(),
+                "lookup_textmap by hash failed.");
+            var tmQuery = CallTool("lookup_textmap", new { query = "爆发" }).GetProperty("structuredContent");
+            Assert(tmQuery.GetProperty("total").GetInt32() == 1 && tmQuery.GetProperty("entries")[0].GetProperty("hash").GetUInt32() == 67890,
+                "lookup_textmap keyword search failed.");
+
+            var scene = CallTool("get_scene_hierarchy", new { query = "Hero" }).GetProperty("structuredContent");
+            var heroNodeId = scene.GetProperty("items")[0].GetProperty("nodeId").GetString();
+            var selectedNode = CallTool("select_scene_node", new { nodeId = heroNodeId, isChecked = true }).GetProperty("structuredContent");
+            Assert(selectedNode.GetProperty("checked").GetBoolean(), "select_scene_node failed to check node.");
+
+            var typeTrees = CallTool("search_type_trees", new { query = "GameObject", includeStructure = true }).GetProperty("structuredContent");
+            Assert(typeTrees.GetProperty("total").GetInt32() == 1 &&
+                typeTrees.GetProperty("items")[0].GetProperty("structure").GetString().Contains("m_Name"),
+                "search_type_trees failed to return structure.");
+
+            var mapStatus = CallTool("get_asset_map_status").GetProperty("structuredContent");
+            Assert(mapStatus.GetProperty("hasComparison").GetBoolean() && mapStatus.GetProperty("changedCount").GetInt32() == 1 &&
+                mapStatus.GetProperty("mainOnlyCount").GetInt32() == 1 && mapStatus.GetProperty("otherOnlyCount").GetInt32() == 1,
+                "get_asset_map_status reported wrong diff counts.");
+            var mapSearch = CallTool("search_asset_map", new { view = "changed", query = "Hero" }).GetProperty("structuredContent");
+            Assert(mapSearch.GetProperty("total").GetInt32() == 1 &&
+                mapSearch.GetProperty("items")[0].GetProperty("otherHash").GetString() == "h-old",
+                "search_asset_map changed view failed.");
+
+            var filtered = CallTool("set_asset_filter", new { types = new[] { "TextAsset" } }).GetProperty("structuredContent");
+            Assert(filtered.GetProperty("visible").GetInt32() == 1, "set_asset_filter did not narrow visible list.");
+            CallTool("select_asset", new { assetId = assetIds["readme_note"] }, expectError: true); // Stale ID rejected after filter change.
+            var resetFilter = CallTool("set_asset_filter", new { types = Array.Empty<string>(), sortBy = "name", descending = false }).GetProperty("structuredContent");
+            Assert(resetFilter.GetProperty("visible").GetInt32() == 3, "set_asset_filter failed to reset types.");
+
+            var freshIds = CallTool("search_assets").GetProperty("structuredContent").GetProperty("items").EnumerateArray()
+                .ToDictionary(x => x.GetProperty("name").GetString(), x => x.GetProperty("assetId").GetString());
+            var multiSel = CallTool("select_assets", new { assetIds = new[] { freshIds["readme_note"], freshIds["sample_json"] }, mode = "replace" }).GetProperty("structuredContent");
+            Assert(multiSel.GetProperty("selectedCount").GetInt32() == 2, "select_assets failed to multi-select.");
+
+            var singleExport = CallTool("export_asset", new { assetId = freshIds["readme_note"], format = "Convert" }).GetProperty("structuredContent");
+            var singleDir = singleExport.GetProperty("directory").GetString();
+            Assert(singleDir.StartsWith(testExportRoot, StringComparison.OrdinalIgnoreCase) &&
+                singleExport.GetProperty("files").GetArrayLength() == 1 &&
+                File.Exists(Path.Combine(singleDir, singleExport.GetProperty("files")[0].GetString())),
+                "export_asset did not write to MCPExport subdirectory.");
+
+            var batchExport = CallTool("export_assets", new { scope = "selected", format = "Convert" }).GetProperty("structuredContent");
+            var batchDir = batchExport.GetProperty("directory").GetString();
+            Assert(batchDir.StartsWith(testExportRoot, StringComparison.OrdinalIgnoreCase) &&
+                batchExport.GetProperty("exported").GetInt32() == 2 &&
+                batchExport.GetProperty("totalFiles").GetInt32() >= 2,
+                "export_assets failed to export selected items.");
+
+            // Closing MCP stops export and tool access cleanly.
+            workspaceType.GetField("mcpExportRoot", privInst).SetValue(workspace, null);
+            CallTool("export_asset", new { assetId = freshIds["readme_note"] }, expectError: true);
+
+            // load_files & clear_workspace round-trip (keeping AssetMap and TextMap by default).
+            CallTool("load_files", new { paths = new[] { Path.Combine(scratch, "does-not-exist.blk") } }, expectError: true);
+            var loadedRaw = CallTool("load_files", new { paths = new[] { binPath } }).GetProperty("structuredContent");
+            Assert(loadedRaw.GetProperty("loadedAssets").GetInt32() == 1 && loadedRaw.GetProperty("rawBinDataCount").GetInt32() == 1,
+                "load_files failed to load raw BinData fixture.");
+
+            var clearedKeepMaps = CallTool("clear_workspace").GetProperty("structuredContent");
+            Assert(clearedKeepMaps.GetProperty("cleared").GetBoolean() && clearedKeepMaps.GetProperty("loaded").GetInt32() == 0 &&
+                clearedKeepMaps.GetProperty("mainMapLoaded").GetBoolean() && clearedKeepMaps.GetProperty("textMapLoaded").GetBoolean(),
+                "clear_workspace did not clear assets while preserving maps and TextMap.");
+
+            var clearedWithMaps = CallTool("clear_workspace", new { clearMaps = true }).GetProperty("structuredContent");
+            Assert(!clearedWithMaps.GetProperty("mainMapLoaded").GetBoolean(),
+                "clear_workspace(clearMaps=true) did not clear loaded AssetMap.");
+        }
+        finally
+        {
+            workspaceType.GetField("mcp", privInst).SetValue(workspace, null);
+            workspaceType.GetField("mcpExportRoot", privInst).SetValue(workspace, null);
+            studioType.GetField("Game").SetValue(null, previousGame);
+            studioType.GetField("exportableAssets").SetValue(null, previousAssets);
+        }
     }
 
     private static void CheckNativeLibraries()

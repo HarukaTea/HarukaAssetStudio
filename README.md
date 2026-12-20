@@ -72,23 +72,41 @@ HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基
 
 ### 接入 Codex 等 MCP 客户端
 
-桌面端内置本机 MCP 服务。Codex 可以查看当前窗口已经加载的资源、搜索筛选结果、选中一行并在桌面预览，也可以在你授权后导出。无需另外启动 CLI。
+桌面端内置本机 MCP 服务。Codex 等客户端可以查询当前窗口已加载的资源、场景层级、TypeTree 结构、原神 BinData 配置表/TextMap 与资源映射差异，免导出直接读取文本与贴图预览，也可以在工作台执行筛选、定位和导出。无需另外启动 CLI。
 
-1. 打开 `HarukaStudio.exe`，在要连接的窗口选择 **MCP → 启用本机 MCP 服务**。菜单显示「MCP · 已开启」后，选择 **MCP → 复制 Codex 配置**。
+1. 打开 `HarukaStudio.exe`，程序启动时会自动开启本机 MCP 服务（顶部菜单显示「MCP · 已开启」；若同时开了多个窗口，仅首个占用端口的窗口会自动开启）。选择 **MCP → 复制 Codex 配置**。
 2. 将复制的内容粘贴到 `%USERPROFILE%\.codex\config.toml` 并保存。若已有 `[mcp_servers.haruka]`，替换该配置段，避免重名。配置含本机访问令牌，请勿提交到仓库或发给他人。
 3. 保持窗口开启，新建 Codex 会话。如果客户端还未加载配置，重启 Codex。在工作台打开资源后试着说「用 haruka 看我选中了什么，再找出当前列表里的前五张 Texture2D，选中第二张让我预览。」
-4. 如需导出，在桌面选择 **MCP → 允许导出到…** 并指定文件夹。再次点击可撤销授权。每次导出创建一个新子目录，返回保存位置和文件清单。
+4. 无需手动选择导出文件夹：MCP 导出固定写入**程序所在目录下的 `MCPExport` 文件夹**（每次导出自动新建独立子目录，返回保存位置和文件清单），可在 **MCP → 打开导出目录（MCPExport）** 中直接打开查看。如需临时关闭服务，取消勾选 **MCP → 启用本机 MCP 服务** 即可。
 
 服务使用 Streamable HTTP，地址为 `http://127.0.0.1:48679/mcp/`。同一时间只能有一个窗口启用。其他客户端可从 MCP 菜单分别复制连接地址和访问令牌，以 `Authorization: Bearer <令牌>` 请求头连接。Codex 的配置字段见[官方 MCP 指南](https://developers.openai.com/codex/mcp/)。
 
-| 工具 | 对桌面工作台的操作 |
-| --- | --- |
-| `get_workspace` | 读取窗口标题、资源格式、加载与筛选后的数量、搜索框内容、导出授权状态和资源列表的选中项（前 25 项）。 |
-| `search_assets` | 只查询当前筛选后的资源列表。`query` 匹配名称、容器或路径 ID，`type` 筛选类型，`selectedOnly` 限定选中项。`offset` 从 0 开始，`limit` 默认 25，最多 100。 |
-| `select_asset` | 使用查询所得的 `assetId` 定位资源，替换当前选区并刷新预览。预览遵循桌面端的预览设置。 |
-| `export_asset` | 使用 `assetId` 导出单项，可选 `format` 为 `Convert`（默认）、`Raw`、`Dump` 或 `JSON`。只能写入桌面授权的目录。 |
+| 分类 | 工具 | 对桌面工作台的操作 |
+| --- | --- | --- |
+| **工作台与筛选** | `get_workspace` | 读取窗口标题、资源格式、加载与筛选数量、搜索词、导出授权目录、场景/TypeTree/TextMap/AssetMap 概况和前 25 条选中项。 |
+| | `load_files` | 将本机指定文件或文件夹（如 `.blk`、UnityFS、`.assets`、原始 BinData）加载到工作台，支持可选 `filters` 按 `search_asset_map` 条目过滤加载。 |
+| | `clear_workspace` | 清空当前已加载资源、场景层级与预览释放内存（默认保留已加载的 AssetMap 与简中 TextMap，可设 `clearMaps=true` 一并清空）。 |
+| | `search_assets` | 检索当前筛选后的资源列表。`query` 匹配名称、容器或 PathID，`type` 筛选精确 Unity 类型，`selectedOnly` 限定选中项。 |
+| | `get_asset_stats` | 统计已加载与当前筛选结果的 Unity 类型分布、源文件与体积汇总。 |
+| | `set_asset_filter` | 修改桌面端搜索表达式、类型筛选与排序列，并同步刷新列表。 |
+| | `select_asset` | 使用 `assetId` 单选资源、替换当前选区并刷新桌面预览。 |
+| | `select_assets` | 批量设置选区（支持 `replace`/`add`/`remove`/`clear` 模式）。 |
+| **内容与预览读取** | `get_asset_detail` | 读取完整属性信息及类型专有摘要（贴图尺寸与格式、音频时长、Mesh 顶点数/面数、GameObject 组件等）。 |
+| | `read_asset_content` | 免导出直接读取文本、Shader、AnimationClip、MonoBehaviour/Material JSON、序列化 Dump 或十六进制预览（支持分页）。 |
+| | `get_asset_preview_image` | 将 `Texture2D` 或 `Sprite` 渲染为 PNG（支持 RGBA 通道筛选与尺寸缩放），以 MCP 图片块直接返回。 |
+| **导出** | `export_asset` | 使用 `assetId` 导出单项，支持 `Convert`（默认）、`Raw`、`Dump`、`JSON`。写入授权目录下的独立子目录。 |
+| | `export_assets` | 批量导出指定 `assetIds`、当前选中项（`selected`）或筛选结果（`filtered`），支持 `Convert`/`Raw`/`Dump`/`JSON`/`XML`。 |
+| | `export_scene_models` | 导出场景模型（FBX），支持指定 `nodeIds`、已勾选节点、全部模型或 `Animator`，支持合并导出与附加 `AnimationClip`。 |
+| **场景与类型结构** | `get_scene_hierarchy` | 浏览或搜索场景层级树，返回稳定 `nodeId`、父子结构、勾选状态、模型标记和组件列表。 |
+| | `select_scene_node` | 在「场景层级」中展开定位节点（支持 `nodeId` 或 `assetId`），并可设置节点勾选状态。 |
+| | `search_type_trees` | 按类名、ClassID 或 Unity 版本检索已加载的 TypeTree，可选返回完整字段结构文本。 |
+| **原神配置表与词典** | `inspect_bindata` | 运行原生 `BinDataInspector` 解析 `MiHoYoBinData`（角色/技能组/技能/天赋/武器/突破/材料/来源/副本/能力特效/JSON），支持分页与筛选。 |
+| | `query_genshin_data` | 关联查询原神角色技能与各级倍率（`avatar_skills`）或角色/武器突破材料与副本来源（`avatar_promotions`/`weapon_promotions`）。 |
+| | `lookup_textmap` | 按十进制哈希批量查简中 TextMap 译文，或按关键词反向检索文本哈希与译文。 |
+| **资源映射浏览器** | `get_asset_map_status` | 读取已加载的主映射/对比映射信息与跨版本差异统计（新增、删除、变更、未校验）。 |
+| | `search_asset_map` | 按全部/仅主映射/仅对比映射/有变更视图及多字段、类型、正则检索已加载的资源映射条目。 |
 
-重新加载、排序或筛选后，需重新查询 `assetId`。客户端不能指定任意磁盘文件加载，也不能自行设置导出路径。关闭服务或退出窗口即停止连接并撤销导出授权。下次打开工作台需要重新启用服务，访问令牌随本机用户设置保留。
+重新加载、排序或筛选后，需重新查询 `assetId`（重新加载后需重新查询 `nodeId`）。客户端不能更改导出根目录（始终限制在 `MCPExport` 下）。关闭服务或退出窗口即停止连接；访问令牌随本机用户设置保留。
 
 ## 从源码构建
 

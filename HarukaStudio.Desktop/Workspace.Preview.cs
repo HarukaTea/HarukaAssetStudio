@@ -44,11 +44,6 @@ internal sealed partial class Workspace
             case "previewShown": return;
         }
         if (view != "preview" || message.Int("revision") != previewRevision) return;
-        if (type == "previewNativeAvatarText" && preview.Mode == "bindata")
-        {
-            await SendNativeAvatarText();
-            return;
-        }
         if (busy) return;
         switch (type)
         {
@@ -96,8 +91,6 @@ internal sealed partial class Workspace
         promotionRawFolder = null;
         promotionCatalog = null;
         previewBinData = null;
-        localTextFile = null;
-        localSkillText = null;
         previewAvatars = null;
         previewDepots = null;
         preview = EmptyPreview;

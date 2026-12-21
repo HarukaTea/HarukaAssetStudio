@@ -222,22 +222,8 @@ namespace HarukaStudio
         }
 
         #region Scramble
-        private static int GF256Mul(int a, int b) => (a == 0 || b == 0) ? 0 : GF256Exp[(GF256Log[a] + GF256Log[b]) % 0xFF];
-
-        private void DescrambleChunk(Span<byte> input)
-        {
-            byte[] vector = new byte[input.Length];
-            for (int i = 0; i < 3; i++)
-            {
-                for (int j = 0; j < input.Length; j++)
-                {
-                    int k = mhy.MhyShiftRow[(2 - i) * 0x10 + j];
-                    int idx = j % 8;
-                    vector[j] = (byte)(mhy.MhyKey[idx] ^ mhy.SBox[(j % 4 * 0x100) | GF256Mul(mhy.MhyMul[idx], input[k % input.Length])]);
-                }
-                vector.AsSpan(0, input.Length).CopyTo(input);
-            }
-        }
+        private void DescrambleChunk(Span<byte> input) =>
+            MihoyoBlockCipher.Descramble(input, mhy.MhyShiftRow, mhy.MhyKey, mhy.SBox, mhy.MhyMul);
         private void Descramble(Span<byte> input, int blockSize, int entrySize)
         {
             var roundedEntrySize = (entrySize + 0xF) / 0x10 * 0x10;

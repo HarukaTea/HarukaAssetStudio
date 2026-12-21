@@ -70,8 +70,8 @@ namespace HarukaStudio.Desktop
                 extractedCount += ExtractBundleFile(reader, savePath);
             else if (reader.FileType == FileType.WebFile)
                 extractedCount += ExtractWebDataFile(reader, savePath);
-            else if ((Game is Blk && reader.FileType is (FileType.BlkFile or FileType.Blb3File)) ||
-                     (Game.Type == GameType.Planet && reader.FileType == FileType.HygFile))
+            else if ((Game is Blk && reader.FileType == FileType.BlkFile) ||
+                     MihoyoBlockFile.CanLoad(reader.FileType, Game))
                 extractedCount += ExtractBlockFile(reader, savePath);
             return extractedCount;
         }
@@ -103,7 +103,7 @@ namespace HarukaStudio.Desktop
                 StatusStripUpdate($"正在解压 {reader.FileName}…");
                 try
                 {
-                    var files = reader.FileType == FileType.HygFile ? new HygFile(reader).fileList : new Blb3File(reader).fileList;
+                    var files = new MihoyoBlockFile(reader).fileList;
                     var extractPath = useOuterFolder && reader.Remaining == 0
                         ? savePath
                         : Path.Combine(savePath, reader.FileName + "_unpacked");
@@ -137,7 +137,7 @@ namespace HarukaStudio.Desktop
             StatusStripUpdate($"正在解压 {reader.FileName}…");
             try
             {
-                var direct = reader.FileType is FileType.Blb3File or FileType.HygFile;
+                var direct = MihoyoBlockFile.IsContainer(reader.FileType);
                 using var stream = direct
                     ? new OffsetStream(reader.BaseStream, reader.Position)
                     : BlkUtils.Decrypt(reader, (Blk)Game);
@@ -156,8 +156,7 @@ namespace HarukaStudio.Desktop
                         case FileType.MhyFile:
                             total += ExtractMhyFile(subReader, subSavePath);
                             break;
-                        case FileType.Blb3File:
-                        case FileType.HygFile when Game.Type == GameType.Planet:
+                        case var type when MihoyoBlockFile.CanLoad(type, Game):
                             total += ExtractBlockMembers(subReader, subSavePath, direct && stream.Offset == 0);
                             break;
                     }

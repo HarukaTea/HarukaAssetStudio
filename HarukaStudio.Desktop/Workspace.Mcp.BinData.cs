@@ -18,21 +18,17 @@ internal sealed partial class Workspace
             : BinDataInspector.Inspect(bin.RawData, key, textMap);
     }
 
-    private string LookupChsText(uint hash, LocalTextMap752 local = null)
+    private string LookupChsText(uint hash)
     {
         if (hash == 0) return null;
-        if (local != null && local.TryGet(hash, out var native)) return native;
         if (textMap != null && textMap.TryGet(ChineseLanguage, hash, out var text)) return text;
         return null;
     }
 
-    private LocalTextMap752 TryGetLoadedLocalText() =>
-        localSkillText is { IsCompletedSuccessfully: true } ? localSkillText.Result : null;
-
     [McpServerTool(Name = "inspect_bindata", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Inspect a Genshin MiHoYoBinData asset using HarukaStudio's native table parsers (avatars, skill depots, skills, proud skills, weapons, promotions, materials, material sources, dungeons, TextMap volumes, ability effects, or JSON). Supports optional query filter and paging (limit 1-200).")]
     private Task<DesktopBinDataSummary> InspectBinData(string assetId, CancellationToken token,
-        string query = "", int offset = 0, int limit = 50) => OnDesktop(async () =>
+        string query = "", int offset = 0, int limit = 50) => OnDesktop(() =>
     {
         if (offset < 0 || limit is < 1 or > 200)
             throw new McpException("Use offset >= 0 and limit between 1 and 200.");
@@ -41,11 +37,8 @@ internal sealed partial class Workspace
         var bin = item.Asset as MiHoYoBinData
             ?? throw new McpException($"Asset '{item.Text}' is {item.TypeString}, expected MiHoYoBinData.");
         var result = InspectBinDataAsset(item);
-        LocalTextMap752 local = null;
-        if (result.Avatars?.IsBeta752 == true && item.SourceFile != null)
-            local = await LoadLocalSkillText(item.SourceFile);
 
-        string Lookup(uint h) => LookupChsText(h, local);
+        string Lookup(uint h) => LookupChsText(h);
         bool Matches(params string[] values) => string.IsNullOrEmpty(query) ||
             values.Any(v => !string.IsNullOrEmpty(v) && v.Contains(query, StringComparison.OrdinalIgnoreCase));
 
@@ -230,7 +223,7 @@ internal sealed partial class Workspace
             assetId, item.Text, kind, result.Recognized, result.LayoutVersion, result.XorKey,
             bin.RawData.Length, BinDataAssetPath.Resolve(item.Text, result),
             textMap != null, totalRows, offset, rows, jsonPreview, hashLinks);
-    }, token, allowDialog: true).Unwrap();
+    }, token, allowDialog: true);
 
     [McpServerTool(Name = "query_genshin_data", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Query linked Genshin native config tables from a loaded BinData asset (Avatar/SkillDepot/Weapon/Promote table). Kind: avatar_skills (pass avatarId as id, or skillDepotId as groupId), avatar_promotions (avatarId as id, or promoteGroupId as groupId), or weapon_promotions (weaponId as id, or promoteGroupId as groupId).")]
@@ -264,15 +257,12 @@ internal sealed partial class Workspace
                 throw new McpException("Could not determine a skill depot ID.");
 
             var catalog = await LoadSkillCatalog(item);
-            var local = inspection.LayoutVersion == "7.2.52" ? await LoadLocalSkillText(item.SourceFile) : null;
-            if (avatarName == null && id != 0 && inspection.Avatars?.Fields.FirstOrDefault(r => r.Id == id) is { } av)
-                avatarName = LookupChsText(av.NameHash, local);
 
             bool missingText = false;
             string Lookup(uint hash)
             {
                 if (hash == 0) return null;
-                var value = LookupChsText(hash, local);
+                var value = LookupChsText(hash);
                 if (value == null) missingText = true;
                 return value;
             }
@@ -336,7 +326,7 @@ internal sealed partial class Workspace
             {
                 kind = "avatar_skills", avatarId = id, avatarName, depotId = resolvedDepotId,
                 candidateDepotIds = candidateDepots, skills, passives, notices,
-                textMapLoaded = textMap != null || local?.Entries.Count > 0
+                textMapLoaded = textMap != null
             };
         }
         else
@@ -438,8 +428,7 @@ internal sealed partial class Workspace
         if (offset < 0 || limit is < 1 or > 100)
             throw new McpException("Use offset >= 0 and limit between 1 and 100.");
 
-        var local = TryGetLoadedLocalText();
-        if (textMap == null && local == null)
+        if (textMap == null)
             throw new McpException("No CHS TextMap is loaded in the desktop workspace. Import one via 映射 → 导入简中 TextMap… or place JSON files in bin/TextMap/CHS/.");
 
         if (hasHashes)
@@ -447,18 +436,13 @@ internal sealed partial class Workspace
             var entries = new List<DesktopTextMapEntry>(hashes.Length);
             foreach (var h in hashes)
             {
-                if (local != null && local.TryGet(h, out var native))
-                    entries.Add(new(h, native, true, "local_752"));
-                else if (textMap != null && textMap.TryGet(ChineseLanguage, h, out var imported))
+                if (textMap.TryGet(ChineseLanguage, h, out var imported))
                     entries.Add(new(h, imported, true, "imported"));
                 else
                     entries.Add(new(h, null, false, null));
             }
-            return new DesktopTextMapLookup(textMap != null, textMap?.Count ?? 0, textMap?.Source, entries.Count, entries);
+            return new DesktopTextMapLookup(true, textMap.Count, textMap.Source, entries.Count, entries);
         }
-
-        if (textMap == null)
-            throw new McpException("Keyword search requires an imported CHS TextMap.");
 
         var matches = textMap.Search(ChineseLanguage, query, offset, limit, out int total)
             .Select(m => new DesktopTextMapEntry(m.Hash, m.Text, true, "imported"))

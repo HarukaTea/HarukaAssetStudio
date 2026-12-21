@@ -17,7 +17,6 @@ export interface BinDataReport {
   rows: (string | number | null)[][] | null
   virtualizeRows: boolean
   links: { path: string; hash: number; translation: string | null; length?: number | null }[]
-  nativeAvatarText: boolean
   depotIds: number[] | null
   promotionKind: 'avatar' | 'weapon' | null
   weaponIds: number[] | null
@@ -31,7 +30,6 @@ export interface BinDataReport {
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { bridge } from './bridge'
 import SkillPanel from './SkillPanel.vue'
 import PromotionPanel from './PromotionPanel.vue'
 const { report, revision } = defineProps<{ report: BinDataReport; revision: number }>()
@@ -47,13 +45,6 @@ let tableResize: ResizeObserver | undefined
 const openAvatar = ref<number | null>(null)
 const openDepot = ref<number | null>(null)
 const openPromotion = ref<{ kind: 'avatar' | 'weapon'; id?: number; groupId?: number } | null>(null)
-interface NativeAvatarText {
-  type: string; revision: number
-  avatars: { id: number; name: string | null; description: string | null }[]
-  source?: string; notice?: string
-}
-const nativeText = ref<NativeAvatarText>()
-const nativeAvatars = computed(() => new Map(nativeText.value?.avatars.map(a => [a.id, a]) ?? []))
 const depotIds = computed(() => new Set(report.depotIds ?? []))
 const weaponIds = computed(() => new Set(report.weaponIds ?? []))
 const promotionGroups = computed(() => new Set(report.promotionGroups ?? []))
@@ -62,13 +53,6 @@ function togglePromotion(kind: 'avatar' | 'weapon', id?: number, groupId?: numbe
   openPromotion.value = current?.kind === kind && current.id === id && current.groupId === groupId
     ? null : { kind, id, groupId }
 }
-function receiveNativeText(event: MessageEvent) {
-  const data = event.data as NativeAvatarText | null
-  if (data?.type === 'nativeAvatarText' && data.revision === revision) nativeText.value = data
-}
-function requestNativeText() {
-  if (report.nativeAvatarText) bridge?.postMessage({ type: 'previewNativeAvatarText', revision })
-}
 onMounted(() => {
   if (report.virtualizeRows && rowTable.value) {
     const table = rowTable.value
@@ -76,19 +60,14 @@ onMounted(() => {
     tableResize = new ResizeObserver(() => { viewportHeight.value = table.clientHeight })
     tableResize.observe(table)
   }
-  bridge?.addEventListener('message', receiveNativeText)
-  requestNativeText()
 })
 onUnmounted(() => {
   tableResize?.disconnect()
-  bridge?.removeEventListener('message', receiveNativeText)
 })
 watch(() => revision, () => {
-  nativeText.value = undefined
   openAvatar.value = null
   openDepot.value = null
   openPromotion.value = null
-  requestNativeText()
 })
 const matches = computed(() => {
   const needle = query.value.trim().toLowerCase()
@@ -106,11 +85,7 @@ watch(query, () => {
 })
 const avatars = computed(() => {
   const needle = query.value.trim().toLowerCase()
-  const rows = report.avatars?.map(a => {
-    const native = nativeAvatars.value.get(a.id)
-    return native ? { ...a, name: native.name || a.name, description: native.description || a.description } : a
-  })
-  return rows?.filter(a => !needle || [a.id, a.icon, a.sideIcon, a.nameHash, a.descHash, a.name].some(
+  return report.avatars?.filter(a => !needle || [a.id, a.icon, a.sideIcon, a.nameHash, a.descHash, a.name].some(
     value => value != null && String(value).toLowerCase().includes(needle))) ?? []
 })
 const size = (n: number) => n.toLocaleString('zh-CN')
@@ -191,9 +166,6 @@ const hexDump = computed(() => {
       <details v-if="report.mapSource" class="source"><summary>简中 TextMap 来源</summary><p>{{ report.mapSource }}</p></details>
       <button v-else type="button" @click="$emit('importMap')">导入简中 TextMap…</button>
       <template v-if="report.avatars">
-        <p v-if="report.nativeAvatarText" class="muted">{{ nativeText?.notice ?? (nativeText
-          ? '已按文本哈希关联可用的本机角色原文，未收录的文本可通过导入同版本词典补充。'
-          : '正在读取可关联的本机简中原文…') }}</p>
         <label>查找角色 <input v-model="query" type="search" placeholder="中文名、ID、图标或哈希"></label>
         <p v-if="!avatars.length" class="muted">没有匹配的角色。</p>
         <section v-for="a in avatars" :key="a.id" class="avatar-record">
@@ -206,9 +178,6 @@ const hexDump = computed(() => {
             <template v-if="a.promoteId"><dt>avatarPromoteId</dt><dd>{{ a.promoteId }}</dd></template>
             <template v-if="a.candidates.length"><dt>候选技能组</dt><dd>{{ a.candidates.join('，') }}</dd></template>
           </dl>
-          <details v-if="nativeText?.source && (nativeAvatars.get(a.id)?.name || nativeAvatars.get(a.id)?.description)" class="source">
-            <summary>本机简中来源</summary><p>{{ nativeText.source }}</p>
-          </details>
           <button v-if="a.canPreviewSkills" type="button" :aria-expanded="openAvatar === a.id"
             @click="openAvatar = openAvatar === a.id ? null : a.id">{{ openAvatar === a.id ? '收起技能' : '查看技能' }}</button>
           <SkillPanel v-if="openAvatar === a.id" :revision="revision" :avatar-id="a.id" :depot-id="a.depotId"

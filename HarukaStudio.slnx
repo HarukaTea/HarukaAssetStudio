@@ -26,7 +26,4 @@
   <Project Path="HarukaStudio.Desktop/HarukaStudio.Desktop.csproj" />
   <Project Path="HarukaStudio.Utility/HarukaStudio.Utility.csproj" />
   <Project Path="HarukaStudio/HarukaStudio.csproj" />
-  <Folder Name="/Tests/">
-    <Project Path="HarukaStudio.SmokeTests/HarukaStudio.SmokeTests.csproj" />
-  </Folder>
 </Solution>

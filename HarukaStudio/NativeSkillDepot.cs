@@ -10,16 +10,12 @@ namespace HarukaStudio
 
     public static class NativeSkillDepot
     {
-        public static bool IsBeta752(ReadOnlySpan<byte> data) => Beta752SkillTables.ReadDepots(data) != null;
-
         private static ReadOnlySpan<byte> RowPrefix => [0x8F, 0x5F, 0x72, 0x7A, 0x42, 0x3B, 0x42, 0x3B, 0x42, 0x3B];
         private static ReadOnlySpan<byte> FourSkills => [0x20, 0xFC, 0xB7, 0xB3];
         private static ReadOnlySpan<byte> FiveInherentSlots => [0x50, 0x09, 0xD8, 0xAE];
 
         public static IReadOnlyList<NativeSkillDepotRow> Inspect(ReadOnlySpan<byte> data)
         {
-            var beta = Beta752SkillTables.ReadDepots(data);
-            if (beta != null) return beta;
             // This header and 171 records were verified together in the 7.2.0 payload.
             if (data.Length < 4 || data.Length > 256 * 1024 || ReadUInt(data) != 0xBBC7B8C5u) return null;
             var rows = new List<NativeSkillDepotRow>(171);

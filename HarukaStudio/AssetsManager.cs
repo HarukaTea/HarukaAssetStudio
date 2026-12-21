@@ -306,8 +306,7 @@ namespace HarukaStudio
                     LoadZipFile(reader, archivePath ?? reader.FullPath);
                     break;
                 case FileType.BlkFile when Game is Blk:
-                case FileType.Blb3File when Game is Blk:
-                case FileType.HygFile when Game.Type == GameType.Planet:
+                case var type when MihoyoBlockFile.CanLoad(type, Game):
                     LoadBlockFile(reader, archivePath: archivePath);
                     break;
                 case FileType.MhyFile when Game is Mhy:
@@ -447,8 +446,7 @@ namespace HarukaStudio
                         case FileType.BundleFile:
                             LoadGameBlockFile(subReader, reader.FullPath, archivePath: archivePath);
                             break;
-                        case FileType.Blb3File when Game is Blk:
-                        case FileType.HygFile when Game.Type == GameType.Planet:
+                        case var type when MihoyoBlockFile.CanLoad(type, Game):
                             LoadBlockFile(subReader, reader.FullPath, archivePath);
                             break;
                         case FileType.WebFile:
@@ -539,7 +537,7 @@ namespace HarukaStudio
             Logger.Info("Loading " + reader.FullPath);
             try
             {
-                var stream = reader.FileType is FileType.Blb3File or FileType.HygFile
+                var stream = MihoyoBlockFile.IsContainer(reader.FileType)
                     ? new OffsetStream(reader.BaseStream, reader.Position)
                     : BlkUtils.Decrypt(reader, (Blk)Game);
                 var sourcePath = originalPath ?? reader.FullPath;
@@ -600,11 +598,8 @@ namespace HarukaStudio
                     case FileType.MhyFile:
                         file = new MhyFile(reader, (Mhy)Game);
                         break;
-                    case FileType.Blb3File:
-                        file = new Blb3File(reader);
-                        break;
-                    case FileType.HygFile when Game.Type == GameType.Planet:
-                        file = new HygFile(reader);
+                    case var type when MihoyoBlockFile.CanLoad(type, Game):
+                        file = new MihoyoBlockFile(reader);
                         break;
                 }
 

@@ -49,22 +49,20 @@ namespace HarukaStudio
                 return new(key, json);
             if (bytes.Length == totalLength)
             {
-                if (BinDataAvatarProbe.Inspect(bytes) is { } avatars) return new(key, Avatars: avatars, LayoutVersion: Version(avatars.IsBeta752));
-                if (NativeSkillDepot.Inspect(bytes) is { } depots) return new(key, Depots: depots, LayoutVersion: Version(NativeSkillDepot.IsBeta752(bytes)));
-                if (NativeAvatarSkills.Inspect(bytes) is { } skills) return new(key, Skills: skills, LayoutVersion: Version(NativeAvatarSkills.IsBeta752(bytes)));
-                if (NativeProudSkills.Read(bytes) is { } levels) return new(key, Levels: levels, LayoutVersion: Version(Beta752ProudSkills.MatchesEnvelope(bytes, 0)));
-                if (NativePromotions.Inspect(bytes) is { } promotions) return new(key, Promotions: promotions, LayoutVersion: Version(promotions.IsBeta752));
-                if (NativeWeapons.Inspect(bytes) is { } weapons) return new(key, Weapons: weapons, LayoutVersion: Version(NativeWeapons.IsBeta752(bytes)));
-                if (NativeMaterials.Inspect(bytes) is { } materials) return new(key, Materials: materials, LayoutVersion: Version(NativeMaterials.IsBeta752(bytes)));
-                if (NativeMaterialSources.Read(bytes) is { } sources) return new(key, MaterialSources: sources, LayoutVersion: Version(NativeMaterialSources.IsBeta752(bytes)));
-                if (NativeDungeons.Inspect(bytes) is { } dungeons) return new(key, Dungeons: dungeons, LayoutVersion: Version(NativeDungeons.IsBeta752(bytes)));
+                if (BinDataAvatarProbe.Inspect(bytes) is { } avatars) return new(key, Avatars: avatars, LayoutVersion: "7.2.0");
+                if (NativeSkillDepot.Inspect(bytes) is { } depots) return new(key, Depots: depots, LayoutVersion: "7.2.0");
+                if (NativeAvatarSkills.Inspect(bytes) is { } skills) return new(key, Skills: skills, LayoutVersion: "7.2.0");
+                if (NativeProudSkills.Read(bytes) is { } levels) return new(key, Levels: levels, LayoutVersion: "7.2.0");
+                if (NativePromotions.Inspect(bytes) is { } promotions) return new(key, Promotions: promotions, LayoutVersion: "7.2.0");
+                if (NativeWeapons.Inspect(bytes) is { } weapons) return new(key, Weapons: weapons, LayoutVersion: "7.2.0");
+                if (NativeMaterials.Inspect(bytes) is { } materials) return new(key, Materials: materials, LayoutVersion: "7.2.0");
+                if (NativeMaterialSources.Read(bytes) is { } sources) return new(key, MaterialSources: sources, LayoutVersion: "7.2.0");
+                if (NativeDungeons.Inspect(bytes) is { } dungeons) return new(key, Dungeons: dungeons, LayoutVersion: "7.2.0");
             }
             if (BinDataTextMapProbe.Inspect(bytes, totalLength, index) is { } textMap)
                 return new(key, TextMap: textMap);
             return new(key, Effects: BinDataEffectProbe.Inspect(bytes[..Math.Min(BinaryProbeLimit, bytes.Length)]));
         }
-
-        private static string Version(bool beta) => beta ? "7.2.52" : "7.2.0";
 
         internal static bool TryReadJson(ReadOnlySpan<byte> bytes, out JsonElement json)
         {

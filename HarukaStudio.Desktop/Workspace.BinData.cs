@@ -94,8 +94,7 @@ internal sealed partial class Workspace
         else if (result.Avatars is { } avatars)
         {
             title = "角色配置表 · AvatarExcelConfigData";
-            var version = avatars.IsBeta752 ? "国服测试 7.2.52" : "国服 7.2.0";
-            evidence = $"{version} 角色表，共 {avatars.Count} 条记录。已校验行边界、角色 ID、主图标、侧栏图标和技能组字段。";
+            evidence = $"国服 7.2.0 角色表，共 {avatars.Count} 条记录。已校验行边界、角色 ID、主图标、侧栏图标和技能组字段。";
         }
         else if (result.Depots is { } depots)
         {
@@ -190,7 +189,6 @@ internal sealed partial class Workspace
             hex = Convert.ToBase64String(data, 0, Math.Min(data.Length, hexLimit)),
             fields = result.Effects?.Fields.Select(f => new { offset = f.Offset, length = f.Length, field = f.Action + ".effectPattern", name = f.Name }),
             totalFields = result.Effects?.Count ?? 0,
-            nativeAvatarText = result.Avatars?.IsBeta752 == true && currentAsset?.SourceFile != null,
             depotIds = result.Depots?.Select(d => d.Id),
             weaponIds = result.Weapons?.Select(w => w.Id),
             promotionKind = result.Promotions != null ? (result.Promotions.IsWeapon ? "weapon" : "avatar") : null,

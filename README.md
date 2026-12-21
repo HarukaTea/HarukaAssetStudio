@@ -2,6 +2,8 @@
 
 HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基于 Anime Studio 和 AssetStudio 魔改而来。
 
+![HarukaStudio 桌面工作台预览](docs/preview.jpg)
+
 目前主要支持三种资源格式：
 
 - **原神正式服**（`GI`，默认）
@@ -36,7 +38,7 @@ HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基
 **其他说明**
 
 - 桌面界面使用随包的梦源黑体简体版 W17（字体许可见 `bin/web/fonts/DreamHanSans-OFL.txt`）。
-- 在选项中开启「调试终端」后，会弹出一个随包的只读 Alacritty 窗口显示英文彩色日志；手动关掉这个日志窗口会让主程序一并正常退出。
+- 在选项中开启「调试终端」后，会弹出一个本地 `cmd.exe` 只读窗口显示英文彩色日志；手动关掉这个日志窗口会让主程序一并正常退出。
 
 ### 查看原神配置表（BinData）与中文文本
 
@@ -154,18 +156,8 @@ dotnet run --project HarukaStudio.Desktop -- --web-dev
 ## 测试与验证
 
 ```powershell
-# 运行 .NET 冒烟测试
-dotnet run --project HarukaStudio.SmokeTests -c Release
-
 # 单独进行前端类型检查和生产构建
 pnpm --dir HarukaStudio.Web run build
-```
-
-如果你本地有真实原神客户端包和 `reference/AnimeGameData/` 对照数据，还可以用冒烟程序核对原生配置表解析是否与对照 JSON 一致：
-
-```powershell
-# 核对角色技能链（测试服改用 --verify-beta-skill-chain，突破/武器/材料链用 --verify-promotions）
-dotnet run --project HarukaStudio.SmokeTests -c Release -- --verify-skill-chain "D:/Game/blocks/00/25539185.blk" "reference/AnimeGameData/7.2.0/ExcelBinOutput"
 ```
 
 ## 致谢与许可
@@ -181,7 +173,7 @@ HarukaStudio 承袭自 [Anime Studio](https://github.com/Escartem/AnimeStudio)�
 - **3Dmigoto**（[bo3b/3Dmigoto](https://github.com/bo3b/3Dmigoto)）与 **HLSLcc**（[Unity-Technologies/HLSLcc](https://github.com/Unity-Technologies/HLSLcc)）：着色器反编译
 - **ACL**（[nfrechette/acl](https://github.com/nfrechette/acl)）与 **RTM**（[nfrechette/rtm](https://github.com/nfrechette/rtm)）：动画解压，封装由 Razmoth 编写
 - **FMOD Engine**（[官网](https://www.fmod.com/)）：音频预览与导出
-- **梦源黑体 / Alacritty / Clink / JetBrainsMono Nerd Font**：界面字体与终端组件
+- **梦源黑体**：界面字体
 
 
 项目本体遵循根目录下的 [LICENSE](LICENSE)（MIT 许可证）。FMOD 依据 Firelight 免费许可用于非商业用途，FBX SDK 遵循 Autodesk 条款，其余第三方组件分别遵循各自许可证（随发行包附带）。

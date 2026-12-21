@@ -16,7 +16,6 @@ namespace HarukaStudio
         private static readonly byte[] zipSpannedMagic = { 0x50, 0x4B, 0x07, 0x08 };
         private static readonly byte[] mhy0Magic = { 0x6D, 0x68, 0x79, 0x30 };
         private static readonly byte[] mhy1Magic = { 0x6D, 0x68, 0x79, 0x31 };
-        private static readonly byte[] blb3Magic = { 0x42, 0x6C, 0x62, 0x03 };
 
 
         public FileReader(string path) : this(path, File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { }
@@ -82,15 +81,9 @@ namespace HarukaStudio
                         {
                             return FileType.MhyFile;
                         }
-                        if (blb3Magic.SequenceEqual(magic))
+                        if (MihoyoBlockFile.TryDetect(this, magic, out var mihoyoBlockType))
                         {
-                            return FileType.Blb3File;
-                        }
-                        if (HygFile.Signature.StartsWith(magic) && magic.Length == 4)
-                        {
-                            var signatureBytes = ReadBytes(HygFile.Signature.Length);
-                            Position = 0;
-                            if (HygFile.Signature.SequenceEqual(signatureBytes)) return FileType.HygFile;
+                            return mihoyoBlockType;
                         }
                         Logger.Verbose($"File signature does not match {Convert.ToHexString(mhy0Magic)} or {Convert.ToHexString(mhy1Magic)}.");
                         return FileType.ResourceFile;

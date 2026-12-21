@@ -16,7 +16,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<EmbeddedResource Include="Resources\LocalTextMap752.json" LogicalName="HarukaStudio.LocalTextMap752.json" />
 		<ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.Ooz.dll">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<TargetPath>HarukaStudio.Ooz.dll</TargetPath>

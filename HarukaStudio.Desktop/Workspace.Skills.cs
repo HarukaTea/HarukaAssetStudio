@@ -10,8 +10,6 @@ internal sealed partial class Workspace
     private SerializedFile skillFile;
     private string skillRawFolder;
     private Task<NativeSkillCatalog> skillCatalog;
-    private SerializedFile localTextFile;
-    private Task<LocalTextMap752> localSkillText;
 
     private Task<NativeSkillCatalog> LoadSkillCatalog(AssetItem asset)
     {
@@ -40,44 +38,6 @@ internal sealed partial class Workspace
         return skillCatalog;
     }
 
-    private async Task<LocalTextMap752> LoadLocalSkillText(SerializedFile file)
-    {
-        if (file == null) return null;
-        try
-        {
-            if (localTextFile != file || localSkillText == null || localSkillText.IsFaulted)
-            {
-                localTextFile = file;
-                localSkillText = LocalTextMap752.Load(file);
-            }
-            return await localSkillText;
-        }
-        catch (Exception ex)
-        {
-            Logger.Warning("Could not read local skill TextMap: " + ex.Message);
-            return null;
-        }
-    }
-
-    private async Task SendNativeAvatarText()
-    {
-        if (previewAvatars?.IsBeta752 != true || currentAsset?.SourceFile is not { } file) return;
-        int revision = previewRevision;
-        var fields = previewAvatars.Fields;
-        var data = await LoadLocalSkillText(file);
-        if (disposed || revision != previewRevision) return;
-        string Lookup(uint hash) => data != null && data.TryGet(hash, out var text) ? text : null;
-        var avatars = fields.Select(row => new
-        {
-            id = row.Id, name = Lookup(row.NameHash), description = Lookup(row.DescHash)
-        }).Where(row => row.name != null || row.description != null).ToArray();
-        string notice = avatars.Length == 0
-            ? "未找到可关联的本机角色原文。可以导入同版本的简中 TextMap。"
-            : "已关联本机已验证的部分角色原文，其他文本按当前导入词典查询。";
-        Send(new { type = "nativeAvatarText", revision, avatars,
-            source = data?.Entries.Count > 0 ? data.SourcePath : null, notice }, "preview");
-    }
-
     private async Task SendAvatarSkills(JsonElement message)
     {
         int revision = previewRevision;
@@ -96,18 +56,13 @@ internal sealed partial class Workspace
 
         try
         {
-            var catalogTask = LoadSkillCatalog(asset);
-            var localTask = previewBinData?.LayoutVersion != "7.2.52"
-                ? Task.FromResult<LocalTextMap752>(null) : LoadLocalSkillText(asset.SourceFile);
-            var catalog = await catalogTask;
-            var local = await localTask;
+            var catalog = await LoadSkillCatalog(asset);
             if (disposed || revision != previewRevision) return;
             var imported = textMap;
             bool missingText = false;
             string Lookup(uint hash)
             {
                 if (hash == 0) return null;
-                if (local != null && local.TryGet(hash, out var native)) return native;
                 if (imported != null && imported.TryGet(ChineseLanguage, hash, out var text)) return text;
                 missingText = true;
                 return null;
@@ -158,10 +113,7 @@ internal sealed partial class Workspace
                 }
             }
             if (missingText) notices.Add("部分文本尚未收录，可导入与客户端版本一致的简中 TextMap。");
-            var sources = new List<string>();
-            if (local?.Entries.Count > 0) sources.Add("本机已验证的部分简中原文" + Environment.NewLine + local.SourcePath);
-            if (imported != null) sources.Add("已加载的简中 TextMap" + Environment.NewLine + imported.Source);
-            string source = sources.Count == 0 ? null : string.Join(Environment.NewLine, sources);
+            string source = imported == null ? null : "已加载的简中 TextMap" + Environment.NewLine + imported.Source;
             Send(new { type = "avatarSkills", revision, avatarId, depotId, skills, passives, notices, source }, "preview");
         }
         catch (Exception ex)

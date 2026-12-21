@@ -9,7 +9,7 @@ namespace HarukaStudio
         int IdOffset, int NameHashOffset, int DescHashOffset, uint SkillDepotId, IReadOnlyList<uint> CandSkillDepotIds,
         uint AvatarPromoteId = 0);
 
-    public sealed record BinDataAvatarResult(int Count, IReadOnlyList<BinDataAvatarField> Fields, bool IsBeta752 = false);
+    public sealed record BinDataAvatarResult(int Count, IReadOnlyList<BinDataAvatarField> Fields);
 
     public static class BinDataAvatarProbe
     {
@@ -24,8 +24,6 @@ namespace HarukaStudio
             const int limit = 256 * 1024;
             const int firstRow = 4;
             const int expectedCount = 169;
-            if (Beta752AvatarProbe.HasHeader(data))
-                return Beta752AvatarProbe.Inspect(data);
             // This header/row-count pair is verified in the 7.2.0 table. The general
             // count encoding is unknown, so a row-aligned prefix is not a complete table.
             if (data.Length > limit || data.Length < firstRow + 2 ||

@@ -16,7 +16,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
     private string status = "就绪";
     private int progress;
     private string[] startupPaths = [];
-    private AlacrittyLogWindow logWindow;
+    private ConsoleLogWindow logWindow;
 
     public async Task Start(string[] paths)
     {
@@ -166,7 +166,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
     {
         if (Settings.Default.enableConsole && logWindow == null)
         {
-            logWindow = AlacrittyLogWindow.TryOpen(new StatusLogger(this));
+            logWindow = ConsoleLogWindow.TryOpen(new StatusLogger(this));
             if (logWindow != null) _ = CloseWithConsole(logWindow);
         }
         else if (!Settings.Default.enableConsole)
@@ -177,7 +177,7 @@ internal sealed partial class Workspace(Window window, WebView2 browser, bool de
         }
     }
 
-    private async Task CloseWithConsole(AlacrittyLogWindow terminal)
+    private async Task CloseWithConsole(ConsoleLogWindow terminal)
     {
         if (await terminal.WindowClosed && !disposed && logWindow == terminal) window.Close();
     }

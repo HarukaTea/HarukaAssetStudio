@@ -12,17 +12,18 @@ using System.Threading.Tasks;
 
 namespace HarukaStudio.Desktop
 {
-    sealed class AlacrittyLogWindow : ILogger, IDisposable
+    sealed class ConsoleLogWindow : ILogger, IDisposable
     {
         private readonly NamedPipeServerStream pipe;
         private readonly ILogger fallback;
         private readonly Channel<(LoggerEvent Level, string Message)> messages =
             Channel.CreateUnbounded<(LoggerEvent, string)>(new UnboundedChannelOptions { SingleReader = true });
         private int connected;
+        private int disposed;
 
         public Task<bool> WindowClosed { get; }
 
-        private AlacrittyLogWindow(NamedPipeServerStream pipe, ILogger fallback, Process terminal)
+        private ConsoleLogWindow(NamedPipeServerStream pipe, ILogger fallback, Process terminal)
         {
             this.pipe = pipe;
             this.fallback = fallback;
@@ -30,43 +31,25 @@ namespace HarukaStudio.Desktop
             WindowClosed = WaitForWindowAsync(terminal);
         }
 
-        public static AlacrittyLogWindow? TryOpen(ILogger fallback)
+        public static ConsoleLogWindow? TryOpen(ILogger fallback)
         {
             var directory = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             if (Path.GetFileName(directory).Equals("bin", StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(Path.Combine(directory, "..", "HarukaStudio.exe")))
                 directory = Directory.GetParent(directory)!.FullName;
-            var alacritty = Path.Combine(directory, "terminal", "alacritty", "alacritty.exe");
-            var bundled = File.Exists(alacritty);
-            if (!bundled)
-            {
-                alacritty = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Alacritty", "alacritty.exe");
-                foreach (var path in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var candidate = Path.Combine(path.Trim('"'), "alacritty.exe");
-                    if (File.Exists(candidate))
-                    {
-                        alacritty = candidate;
-                        break;
-                    }
-                }
-                if (!File.Exists(alacritty))
-                    return null;
-            }
 
-            var pipeName = $"HarukaStudio-Log-{Guid.NewGuid():N}";
-            var start = new ProcessStartInfo(alacritty) { UseShellExecute = false, WorkingDirectory = directory };
-            var config = Environment.GetEnvironmentVariable("HARUKA_ALACRITTY_CONFIG");
-            var bundledConfig = Path.Combine(directory, "HarukaStudio.Alacritty.toml");
-            if (string.IsNullOrEmpty(config) && bundled && File.Exists(bundledConfig))
-                config = bundledConfig;
-            if (!string.IsNullOrEmpty(config))
-            {
-                start.ArgumentList.Add("--config-file");
-                start.ArgumentList.Add(config);
-            }
+            var comSpec = Environment.GetEnvironmentVariable("ComSpec");
+            var cmd = !string.IsNullOrWhiteSpace(comSpec) && File.Exists(comSpec)
+                ? comSpec
+                : Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            if (!File.Exists(cmd))
+                return null;
 
             var reader = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(reader))
+                return null;
+
+            var pipeName = $"HarukaStudio-Log-{Guid.NewGuid():N}";
             var script = $$"""
                 $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '{{pipeName}}', [IO.Pipes.PipeDirection]::In)
                 $reader = [IO.BinaryReader]::new($pipe)
@@ -75,6 +58,13 @@ namespace HarukaStudio.Desktop
                     [Console]::OutputEncoding = [Text.Encoding]::UTF8
                     [Console]::Title = 'HarukaStudio Debug Log'
                     [Console]::TreatControlCAsInput = $true
+                    try {
+                        $w = [Math]::Min(104, [Console]::LargestWindowWidth)
+                        $h = [Math]::Min(26, [Console]::LargestWindowHeight)
+                        if ([Console]::BufferWidth -lt $w) { [Console]::BufferWidth = $w }
+                        if ([Console]::BufferHeight -lt $h) { [Console]::BufferHeight = $h }
+                        [Console]::SetWindowSize($w, $h)
+                    } catch {}
                     $foreground = [Console]::ForegroundColor
                     while ($true) {
                         $level = $reader.ReadByte()
@@ -98,12 +88,14 @@ namespace HarukaStudio.Desktop
                     $reader.Dispose()
                 }
                 """;
-            foreach (var argument in new[] { "--working-directory", directory, "--option", "window.dimensions={columns=104,lines=26}",
-                "-e", reader, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
+
+            var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            var start = new ProcessStartInfo(cmd)
             {
-                start.ArgumentList.Add(argument);
-            }
+                UseShellExecute = false,
+                WorkingDirectory = directory,
+                Arguments = $"/d /c \"\"{reader}\" -NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}\""
+            };
 
             NamedPipeServerStream? pipe = null;
             try
@@ -112,7 +104,7 @@ namespace HarukaStudio.Desktop
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 var process = Process.Start(start);
                 if (process is not null)
-                    return new AlacrittyLogWindow(pipe, fallback, process);
+                    return new ConsoleLogWindow(pipe, fallback, process);
             }
             catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException)
             {
@@ -136,7 +128,7 @@ namespace HarukaStudio.Desktop
             using (terminal)
             {
                 await terminal.WaitForExitAsync().ConfigureAwait(false);
-                return terminal.ExitCode == 0 && Volatile.Read(ref connected) != 0;
+                return Volatile.Read(ref disposed) == 0 && Volatile.Read(ref connected) != 0;
             }
         }
 
@@ -171,6 +163,8 @@ namespace HarukaStudio.Desktop
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+                return;
             messages.Writer.TryComplete();
             pipe.Dispose();
         }

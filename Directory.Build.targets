@@ -1,4 +1,24 @@
 <Project>
+  <Target Name="SetDynamicVersion"
+          BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo"
+          Condition="'$(DesignTimeBuild)' != 'true' And ('$(MSBuildProjectName)' == 'HarukaStudio' Or '$(MSBuildProjectName)' == 'HarukaStudio.CLI' Or '$(MSBuildProjectName)' == 'HarukaStudio.Desktop')">
+    <Exec Command="git rev-parse --short=6 HEAD"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true"
+          StandardOutputImportance="Low"
+          StandardErrorImportance="Low"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitShortHash" />
+      <Output TaskParameter="ExitCode" PropertyName="GitExitCode" />
+    </Exec>
+    <PropertyGroup>
+      <GitShortHash Condition="'$(GitExitCode)' != '0'"></GitShortHash>
+      <InformationalVersion Condition="'$(GitShortHash)' != ''">$(BuildDatePrefix)+$(GitShortHash)</InformationalVersion>
+      <InformationalVersion Condition="'$(GitShortHash)' == ''">$(BuildDatePrefix)</InformationalVersion>
+      <Version>$(InformationalVersion)</Version>
+    </PropertyGroup>
+  </Target>
+
   <Target Name="ExcludeReleaseSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(Configuration)' == 'Release'">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />

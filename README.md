@@ -40,39 +40,7 @@ HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基
 - 桌面界面使用随包的梦源黑体简体版 W17（字体许可见 `bin/web/fonts/DreamHanSans-OFL.txt`）。
 - 在选项中开启「调试终端」后，会弹出一个本地 `cmd.exe` 只读窗口显示英文彩色日志；手动关掉这个日志窗口会让主程序一并正常退出。
 
-### 查看原神配置表（BinData）与中文文本
-
-工作台内置了原神 `MiHoYoBinData` 的结构识别，直接打开 `.blk`、从映射加载，或者直接拖入已导出的原始 bin 文件（同目录放齐关联表会自动串联）都能看：
-
-- **角色与技能**：打开角色配置表（索引短名 `9930d6e8`），按中文名、英文代号或 ID 搜索角色后，点击「查看技能」就能看主动技能、元素爆发、固有天赋以及各天赋等级的伤害倍率和冷却；旅行者支持切换技能组。
-- **角色与武器突破**：在角色表或武器表（`52de0bdd`）里点击「查看突破材料」，可以按阶段查看等级上限、摩拉消耗、材料数量、获取途径和关联秘境。
-- **能力配置与未知数据**：能力配置会列出已识别的特效引用；尚未识别结构的二进制数据会直接展开十六进制与 ASCII 视图，并支持切换原始字节 / XOR 字节查看。
-
-涉及的主要原生配置表对应关系如下（直接打开 `.blk` 时程序会自动从包内索引关联，单独打开导出文件时把需要的表放在同一目录即可）：
-
-| 内容 | 配置表名 | 索引短名 |
-| --- | --- | --- |
-| 角色信息与突破组 | `AvatarExcelConfigData` | `9930d6e8` |
-| 角色技能组 | `AvatarSkillDepotExcelConfigData` | `111ad972` |
-| 技能定义 | `AvatarSkillExcelConfigData` | `1cb9bcab` |
-| 天赋与各级倍率 | `ProudSkillExcelConfigData` | `c768ed2e` |
-| 武器信息与突破组 | `WeaponExcelConfigData` | `52de0bdd` |
-| 角色突破消耗 | `AvatarPromoteExcelConfigData` | `e64e071f` |
-| 武器突破消耗 | `WeaponPromoteExcelConfigData` | `8cc6ecc8` |
-| 材料信息 | `MaterialExcelConfigData` | `b9943871` |
-| 材料获取途径 | `MaterialSourceDataExcelConfigData` | `54302e8e` |
-| 秘境名称 | `DungeonExcelConfigData` | `c39aec1e` |
-
-**关于简中 TextMap 词典**
-
-发行包**不内置**游戏文本词典，配置表字段直接从客户端读取，中文名称和描述需要自行准备同版本的 JSON 词典（格式为「十进制哈希 → 文本」的键值对）：
-
-- **临时加载**：点菜单「映射 → 导入简中 TextMap…」，按住 `Ctrl` 可以一次选中主卷和 Medium 卷（角色名、技能名等通常在 Medium 卷里）。
-- **自动加载**：在程序目录下新建 `bin/TextMap/CHS/`，把词典放进去，以后启动会自动读取。
-- 没导入词典也能正常看 ID、数值、倍率和原始哈希，只是缺中文译文；预览里可以点击「简中 TextMap 来源」确认当前生效的文件。
-
-
-### 接入 Codex 等 MCP 客户端
+### 接入MCP
 
 桌面端内置本机 MCP 服务。Codex 等客户端可以查询当前窗口已加载的资源、场景层级、TypeTree 结构、原神 BinData 配置表/TextMap 与资源映射差异，免导出直接读取文本与贴图预览，也可以在工作台执行筛选、定位和导出。无需另外启动 CLI。
 

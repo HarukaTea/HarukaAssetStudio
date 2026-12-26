@@ -1098,16 +1098,23 @@ namespace HarukaStudio
         public byte[] m_Script;
         //5.3 - 5.4
         public uint decompressedSize;
-        public byte[] m_SubProgramBlob;
+        public byte[] m_SubProgramBlob => m_SubProgramBlobReader?.GetData();
+        private ResourceReader m_SubProgramBlobReader;
         //5.5 and up
         public SerializedShader m_ParsedForm;
         public ShaderCompilerPlatform[] platforms;
         public uint[][] offsets;
         public uint[][] compressedLengths;
         public uint[][] decompressedLengths;
-        public byte[] compressedBlob;
+        public byte[] compressedBlob => compressedBlobReader?.GetData();
+        private ResourceReader compressedBlobReader;
         public byte[][] programDictionaries;
         public uint[] stageCounts;
+
+        public bool HasSubProgramBlob => m_SubProgramBlobReader != null;
+        public bool HasCompressedBlob => compressedBlobReader != null;
+        public byte[] ReadSubProgramBlob() => m_SubProgramBlobReader?.GetData();
+        public byte[] ReadCompressedBlob() => compressedBlobReader?.GetData();
 
         public override string Name => m_ParsedForm?.m_Name ?? m_Name;
 
@@ -1139,16 +1146,27 @@ namespace HarukaStudio
                         decompressedLengths = reader.ReadUInt32Array().Select(x => new[] { x }).ToArray();
                     }
 
-                    compressedBlob = reader.ReadUInt8Array();
-                    reader.AlignStream();
-                    if (reader.Game.Type.IsGI())
+                    var blobSize = reader.ReadInt32();
+                    var blobPos = reader.Position;
+                    if (reader.Game.Type.IsGI() && blobSize >= 4)
                     {
-                        if (BinaryPrimitives.ReadInt32LittleEndian(compressedBlob) == -1)
+                        var marker = reader.ReadInt32();
+                        reader.Position = blobPos + blobSize;
+                        reader.AlignStream();
+                        if (marker == -1)
                         {
-                            compressedBlob = reader.ReadUInt8Array(); //blobDataBlocks
+                            blobSize = reader.ReadInt32();
+                            blobPos = reader.Position;
+                            reader.Position = blobPos + blobSize;
                             reader.AlignStream();
                         }
                     }
+                    else
+                    {
+                        reader.Position = blobPos + blobSize;
+                        reader.AlignStream();
+                    }
+                    compressedBlobReader = new ResourceReader(reader, blobPos, blobSize);
 
                     if (reader.Game.Type == GameType.Planet)
                     {
@@ -1199,7 +1217,10 @@ namespace HarukaStudio
                 if (version[0] == 5 && version[1] >= 3) //5.3 - 5.4
                 {
                     decompressedSize = reader.ReadUInt32();
-                    m_SubProgramBlob = reader.ReadUInt8Array();
+                    var subBlobSize = reader.ReadInt32();
+                    var subBlobPos = reader.Position;
+                    reader.Position = subBlobPos + subBlobSize;
+                    m_SubProgramBlobReader = new ResourceReader(reader, subBlobPos, subBlobSize);
                 }
             }
         }

@@ -35,6 +35,22 @@ namespace HarukaStudio
         private readonly Dictionary<FileIdentifier, SerializedFile> resolvedExternals = new();
         private readonly Dictionary<string, BinaryReader> resourceFileReaders = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, FileReader> uniqueArchiveResources = new(StringComparer.OrdinalIgnoreCase);
+        private readonly OpenFilePool openFilePool = new();
+        private readonly List<CachedArchive> cachedArchives = new();
+        private readonly List<IDisposable> ownedBlockSources = new();
+        private readonly object onDemandCacheGate = new();
+        private readonly Object[] onDemandRing = new Object[256];
+        private int onDemandRingIndex;
+
+        internal void RememberOnDemandObject(Object obj)
+        {
+            if (obj == null) return;
+            lock (onDemandCacheGate)
+            {
+                onDemandRing[onDemandRingIndex] = obj;
+                onDemandRingIndex = (onDemandRingIndex + 1) % onDemandRing.Length;
+            }
+        }
 
         private void CacheArchiveResource(FileReader resource)
         {
@@ -51,8 +67,14 @@ namespace HarukaStudio
         internal BinaryReader OpenResource(string fullPath)
         {
             if (resourceFileReaders.TryGetValue(fullPath, out var resource)) return resource;
-            if (!File.Exists(fullPath)) return null;
-            resource = new BinaryReader(File.OpenRead(fullPath));
+            Stream stream;
+            if (File.Exists(fullPath))
+                stream = File.Open(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            else if (SplitFileStream.HasSplitParts(fullPath))
+                stream = SplitFileStream.Open(fullPath);
+            else
+                return null;
+            resource = new BinaryReader(stream);
             resourceFileReaders.Add(fullPath, resource);
             return resource;
         }
@@ -144,17 +166,22 @@ namespace HarukaStudio
 
             public Func<Object, bool> CreateMatcher()
             {
-                if (Items.Count == 0) return _ => true;
+                var infoMatcher = CreateInfoMatcher();
+                return asset => infoMatcher(asset.assetsFile, asset.type, asset.m_PathID);
+            }
+
+            public Func<SerializedFile, ClassIDType, long, bool> CreateInfoMatcher()
+            {
+                if (Items.Count == 0) return (_, _, _) => true;
                 var bySource = Items.GroupBy(x => Path.GetFullPath(x.Source), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g => g.Key, g => g.GroupBy(x => x.ArchiveEntry ?? "", StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(group => group.Key, group => group.Select(x => (x.Offset, x.Type, x.PathID)).ToHashSet(),
                             StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
-                return asset =>
+                return (file, type, pathID) =>
                 {
-                    var file = asset.assetsFile;
                     if (!bySource.TryGetValue(file.SourcePath, out var members)) return false;
                     bool Matches(string member) => members.TryGetValue(member, out var entries) &&
-                        (entries.Contains((file.offset, asset.type, asset.m_PathID)) || entries.Contains((-1L, asset.type, asset.m_PathID)));
+                        (entries.Contains((file.offset, type, pathID)) || entries.Contains((-1L, type, pathID)));
                     return Matches("") || (file.ArchiveEntry != null && Matches(file.ArchiveEntry));
                 };
             }
@@ -226,7 +253,19 @@ namespace HarukaStudio
             //use a for loop because list size can change
             for (var i = 0; i < importFiles.Count; i++)
             {
-                LoadFile(importFiles[i]);
+                try
+                {
+                    LoadFile(importFiles[i]);
+                }
+                catch (OperationCanceledException)
+                {
+                    Logger.Info("Loading files has been aborted !!");
+                    break;
+                }
+                catch (Exception e)
+                {
+                    Logger.Error($"Error while loading file {importFiles[i]}", e);
+                }
                 Progress.Report(i + 1, importFiles.Count);
                 if (tokenSource.IsCancellationRequested)
                 {
@@ -537,9 +576,29 @@ namespace HarukaStudio
             Logger.Info("Loading " + reader.FullPath);
             try
             {
-                var stream = MihoyoBlockFile.IsContainer(reader.FileType)
-                    ? new OffsetStream(reader.BaseStream, reader.Position)
-                    : BlkUtils.Decrypt(reader, (Blk)Game);
+                bool isDiskBacked = archivePath == null &&
+                    (File.Exists(reader.FullPath) || SplitFileStream.HasSplitParts(reader.FullPath));
+                OffsetStream stream;
+                IBlockSource blockSource = null;
+                if (MihoyoBlockFile.IsContainer(reader.FileType))
+                {
+                    stream = new OffsetStream(reader.BaseStream, reader.Position);
+                    if (isDiskBacked)
+                    {
+                        blockSource = new FileBlockSource(openFilePool, reader.FullPath);
+                        ownedBlockSources.Add(blockSource);
+                    }
+                }
+                else
+                {
+                    var (dataOffset, xorpad) = BlkUtils.ExtractKey(reader, (Blk)Game);
+                    stream = new XORStream(reader.BaseStream, dataOffset, xorpad);
+                    if (isDiskBacked)
+                    {
+                        blockSource = new BlkBlockSource(openFilePool, reader.FullPath, dataOffset, xorpad);
+                        ownedBlockSources.Add(blockSource);
+                    }
+                }
                 var sourcePath = originalPath ?? reader.FullPath;
 
                 Progress.Reset();
@@ -560,7 +619,7 @@ namespace HarukaStudio
 
                         var dummyPath = Path.Combine(reader.FullPath, name);
                         var subReader = new FileReader(dummyPath, stream, true);
-                        LoadGameBlockFile(subReader, sourcePath, offset, false, archivePath);
+                        LoadGameBlockFile(subReader, sourcePath, offset, false, archivePath, blockSource, offset);
 
                         if (manualTotal.HasValue)
                             Progress.Report(idx + 1, manualTotal.Value);
@@ -580,7 +639,7 @@ namespace HarukaStudio
                 reader.Dispose();
             }
         }
-        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, string archivePath = null)
+        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, string archivePath = null, IBlockSource blockSource = null, long blockSourceBaseOffset = 0)
         {
             if (log)
             {
@@ -588,32 +647,61 @@ namespace HarukaStudio
             }
             try
             {
-                dynamic file = null;
+                if (blockSource == null && archivePath == null &&
+                    (File.Exists(reader.FullPath) || SplitFileStream.HasSplitParts(reader.FullPath)))
+                {
+                    blockSource = new FileBlockSource(openFilePool, reader.FullPath);
+                    ownedBlockSources.Add(blockSource);
+                    blockSourceBaseOffset = 0;
+                }
+
+                BundleFile.Header header;
+                List<StreamFile> fileList;
+                CachedArchive archive = null;
 
                 switch (reader.FileType)
                 {
                     case FileType.BundleFile:
-                        file = new BundleFile(reader, Game);
-                        break;
+                        {
+                            var bundle = new BundleFile(reader, Game, blockSource, blockSourceBaseOffset);
+                            header = bundle.m_Header;
+                            fileList = bundle.fileList;
+                            archive = bundle.Archive;
+                            break;
+                        }
                     case FileType.MhyFile:
-                        file = new MhyFile(reader, (Mhy)Game);
-                        break;
+                        {
+                            var mhy = new MhyFile(reader, (Mhy)Game, blockSource, blockSourceBaseOffset);
+                            header = mhy.m_Header;
+                            fileList = mhy.fileList;
+                            archive = mhy.Archive;
+                            break;
+                        }
                     case var type when MihoyoBlockFile.CanLoad(type, Game):
-                        file = new MihoyoBlockFile(reader);
-                        break;
+                        {
+                            var blockFile = new MihoyoBlockFile(reader, blockSource, blockSourceBaseOffset);
+                            header = blockFile.m_Header;
+                            fileList = blockFile.fileList;
+                            archive = blockFile.Archive;
+                            break;
+                        }
+                    default:
+                        throw new Exception("Unsupported game block file type");
                 }
 
-                if (file == null)
-                    throw new Exception("Unsupported game block file type");
-
-                Logger.Verbose($"file total size: {(long)file.m_Header.size:X8}");
-                foreach (var innerFile in file.fileList)
+                if (archive != null)
                 {
-                    var dummyPath = StreamFile.EntryPath(reader.FullPath, (string)innerFile.path);
+                    cachedArchives.Add(archive);
+                }
+
+                Logger.Verbose($"file total size: {header.size:X8}");
+                foreach (var innerFile in fileList)
+                {
+                    var dummyPath = StreamFile.EntryPath(reader.FullPath, innerFile.path);
                     var cabReader = new FileReader(dummyPath, innerFile.stream);
                     if (cabReader.FileType == FileType.AssetsFile)
                     {
-                        LoadAssetsFromMemory(cabReader, originalPath ?? reader.FullPath, reader.FullPath, file.m_Header.unityRevision, originalOffset, archivePath);
+                        LoadAssetsFromMemory(cabReader, originalPath ?? reader.FullPath, reader.FullPath, header.unityRevision, originalOffset, archivePath);
                     }
                     else
                     {
@@ -659,7 +747,7 @@ namespace HarukaStudio
         }
 
         /// <summary>
-        /// Dispose loaded streams and release their lookup indexes.
+        /// Dispose loaded streams, evict cached archive blocks, and release lookup indexes.
         /// </summary>
         public void ClearLoadedAssets()
         {
@@ -667,8 +755,7 @@ namespace HarukaStudio
 
             foreach (var assetsFile in assetsFileList)
             {
-                assetsFile.Objects.Clear();
-                assetsFile.ObjectsDic.Clear();
+                assetsFile.ClearObjects();
                 assetsFile.reader.Close();
             }
             assetsFileList.Clear();
@@ -679,6 +766,25 @@ namespace HarukaStudio
             }
             resourceFileReaders.Clear();
             uniqueArchiveResources.Clear();
+
+            foreach (var archive in cachedArchives)
+            {
+                archive.Dispose();
+            }
+            cachedArchives.Clear();
+
+            foreach (var source in ownedBlockSources)
+            {
+                source.Dispose();
+            }
+            ownedBlockSources.Clear();
+            openFilePool.CloseAll();
+
+            lock (onDemandCacheGate)
+            {
+                Array.Clear(onDemandRing, 0, onDemandRing.Length);
+                onDemandRingIndex = 0;
+            }
 
             assetsByPath.Clear();
             assetsByName.Clear();
@@ -705,7 +811,7 @@ namespace HarukaStudio
         {
             Logger.Info("Read assets...");
 
-            var newFiles = assetsFileList.Skip(firstNewFile);
+            var newFiles = assetsFileList.Skip(firstNewFile).ToList();
             var progressCount = newFiles.Sum(x => x.m_Objects.Count);
             int i = 0;
             Progress.Reset();
@@ -718,55 +824,18 @@ namespace HarukaStudio
                         Logger.Info("Reading assets has been cancelled !!");
                         return;
                     }
-                    var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objectInfo, Game);
-                    try
+
+                    // Keep only structural scene/container objects resident; heavy payloads
+                    // (Mesh, Texture2D, AnimationClip, TextAsset, MiHoYoBinData, Shader, etc.)
+                    // are materialized on demand via SerializedFile.TryGetObject.
+                    var type = SerializedFile.ResolveClassID(objectInfo.classID);
+                    if (SerializedFile.IsKeptType(type))
                     {
-                        Object obj = objectReader.type switch
+                        var obj = assetsFile.CreateObject(objectInfo);
+                        if (obj != null)
                         {
-                            ClassIDType.Animation when ClassIDType.Animation.CanParse() => new Animation(objectReader),
-                            ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse() => new AnimationClip(objectReader),
-                            ClassIDType.Animator when ClassIDType.Animator.CanParse() => new Animator(objectReader),
-                            ClassIDType.AnimatorController when ClassIDType.AnimatorController.CanParse() => new AnimatorController(objectReader),
-                            ClassIDType.AnimatorOverrideController when ClassIDType.AnimatorOverrideController.CanParse() => new AnimatorOverrideController(objectReader),
-                            ClassIDType.AssetBundle when ClassIDType.AssetBundle.CanParse() => new AssetBundle(objectReader),
-                            ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse() => new AudioClip(objectReader),
-                            ClassIDType.Avatar when ClassIDType.Avatar.CanParse() => new Avatar(objectReader),
-                            ClassIDType.Font when ClassIDType.Font.CanParse() => new Font(objectReader),
-                            ClassIDType.GameObject when ClassIDType.GameObject.CanParse() => new GameObject(objectReader),
-                            ClassIDType.IndexObject when ClassIDType.IndexObject.CanParse() => new IndexObject(objectReader),
-                            ClassIDType.Material when ClassIDType.Material.CanParse() => new Material(objectReader),
-                            ClassIDType.Mesh when ClassIDType.Mesh.CanParse() => new Mesh(objectReader),
-                            ClassIDType.MeshFilter when ClassIDType.MeshFilter.CanParse() => new MeshFilter(objectReader),
-                            ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => new MeshRenderer(objectReader),
-                            ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanParse() => new MiHoYoBinData(objectReader),
-                            ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse() => new MonoBehaviour(objectReader),
-                            ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse() => new MonoScript(objectReader),
-                            ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanParse() => new MovieTexture(objectReader),
-                            ClassIDType.PlayerSettings when ClassIDType.PlayerSettings.CanParse() => new PlayerSettings(objectReader),
-                            ClassIDType.RectTransform when ClassIDType.RectTransform.CanParse() => new RectTransform(objectReader),
-                            ClassIDType.Shader when ClassIDType.Shader.CanParse() => new Shader(objectReader),
-                            ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => new SkinnedMeshRenderer(objectReader),
-                            ClassIDType.Sprite when ClassIDType.Sprite.CanParse() => new Sprite(objectReader),
-                            ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
-                            ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
-                            ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
-                            ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
-                            ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
-                            ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
-                            _ => new Object(objectReader),
-                        };
-                        assetsFile.AddObject(obj);
-                    }
-                    catch (Exception e)
-                    {
-                        var sb = new StringBuilder();
-                        sb.AppendLine("Unable to load object")
-                            .AppendLine($"Assets {assetsFile.fileName}")
-                            .AppendLine($"Path {assetsFile.originalPath}")
-                            .AppendLine($"Type {objectReader.type}")
-                            .AppendLine($"PathID {objectInfo.m_PathID}")
-                            .Append(e);
-                        Logger.Error(sb.ToString());
+                            assetsFile.AddObject(obj);
+                        }
                     }
 
                     Progress.Report(++i, progressCount);
@@ -792,34 +861,34 @@ namespace HarukaStudio
                         Logger.Verbose($"Reading {m_GameObject.m_Components.Count} components for GameObject {m_GameObject.m_PathID} in {m_GameObject.assetsFile.fileName}.");
                         foreach (var pptr in m_GameObject.m_Components)
                         {
-                            if (pptr.TryGet(out var m_Component))
+                            if (pptr.TryGetKept<Component>(out var m_Component))
                             {
                                 switch (m_Component)
                                 {
                                     case Transform m_Transform:
                                         Logger.Verbose($"Linking Transform {m_Transform.m_PathID} in {m_Transform.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Transform = m_Transform;
-                                            break;
+                                        break;
                                     case MeshRenderer m_MeshRenderer:
                                         Logger.Verbose($"Linking MeshRenderer {m_MeshRenderer.m_PathID} in {m_MeshRenderer.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_MeshRenderer = m_MeshRenderer;
-                                            break;
+                                        break;
                                     case MeshFilter m_MeshFilter:
                                         Logger.Verbose($"Linking MeshFilter {m_MeshFilter.m_PathID} in {m_MeshFilter.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_MeshFilter = m_MeshFilter;
-                                            break;
+                                        break;
                                     case SkinnedMeshRenderer m_SkinnedMeshRenderer:
                                         Logger.Verbose($"Linking SkinnedMeshRenderer {m_SkinnedMeshRenderer.m_PathID} in {m_SkinnedMeshRenderer.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_SkinnedMeshRenderer = m_SkinnedMeshRenderer;
-                                            break;
+                                        break;
                                     case Animator m_Animator:
                                         Logger.Verbose($"Linking Animator {m_Animator.m_PathID} in {m_Animator.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Animator = m_Animator;
-                                            break;
+                                        break;
                                     case Animation m_Animation:
                                         Logger.Verbose($"Linking Animation {m_Animation.m_PathID} in {m_Animation.assetsFile.fileName} to its GameObject.");
                                         m_GameObject.m_Animation = m_Animation;
-                                            break;
+                                        break;
                                 }
                             }
                         }
@@ -828,21 +897,12 @@ namespace HarukaStudio
                     {
                         if (m_SpriteAtlas.m_RenderDataMap.Count > 0)
                         {
-                            Logger.Verbose($"Reading {m_SpriteAtlas.m_PackedSprites.Count} sprites in SpriteAtlas {m_SpriteAtlas.m_PathID} from {m_SpriteAtlas.assetsFile.fileName}.");
+                            Logger.Verbose($"Registering {m_SpriteAtlas.m_PackedSprites.Count} sprites in SpriteAtlas {m_SpriteAtlas.m_PathID} from {m_SpriteAtlas.assetsFile.fileName}.");
                             foreach (var m_PackedSprite in m_SpriteAtlas.m_PackedSprites)
                             {
-                                if (m_PackedSprite.TryGet(out var m_Sprite))
+                                if (m_PackedSprite.TryResolveTarget(out var spriteFile, out var spritePathID))
                                 {
-                                    if (m_Sprite.m_SpriteAtlas.IsNull)
-                                    {
-                                        Logger.Verbose($"Linking Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} to its parent atlas.");
-                                        m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
-                                    }
-                                    else if (m_Sprite.m_SpriteAtlas.TryGet(out var oldAtlas) && oldAtlas.m_IsVariant)
-                                    {
-                                        Logger.Verbose($"Sprite {m_Sprite.m_PathID} in {m_Sprite.assetsFile.fileName} uses an atlas variant. Replacing the variant with its parent atlas.");
-                                        m_Sprite.m_SpriteAtlas.Set(m_SpriteAtlas);
-                                    }
+                                    spriteFile.RegisterSpriteAtlasLink(spritePathID, m_SpriteAtlas);
                                 }
                             }
                         }

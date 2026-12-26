@@ -19,9 +19,10 @@ namespace HarukaStudio
         {
             var pos = Index;
             var read = base.Read(buffer, offset, count);
-            if (pos >= 0)
+            if (pos >= 0 && read > 0)
             {
-                for (int i = offset; i < count; i++)
+                int end = offset + read;
+                for (int i = offset; i < end; i++)
                 {
                     buffer[i] ^= _xorpad[pos++ % _xorpad.Length];
                 }

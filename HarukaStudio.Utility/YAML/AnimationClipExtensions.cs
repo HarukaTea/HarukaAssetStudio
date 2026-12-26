@@ -49,7 +49,8 @@ namespace HarukaStudio
         public static Dictionary<uint, string> FindTOS(this AnimationClip clip)
         {
             var tos = new Dictionary<uint, string>() { { 0, string.Empty } };
-            foreach (var asset in clip.assetsFile.assetsManager.assetsFileList.SelectMany(x => x.Objects).OrderBy(x => x.type).ToArray())
+            var allObjects = clip.assetsFile.assetsManager.assetsFileList.SelectMany(x => x.Objects).OrderBy(x => x.type).ToArray();
+            foreach (var asset in allObjects)
             {
                 switch (asset.type)
                 {
@@ -82,7 +83,35 @@ namespace HarukaStudio
                         break;
                 }
             }
+
+            // Fallback: resolve bone/object paths from loaded root GameObjects when no Animator/Avatar links the clip.
+            if (HasUnresolvedPaths(clip, tos))
+            {
+                foreach (var asset in allObjects)
+                {
+                    if (asset is Transform transform && transform.m_Father.IsNull && transform.m_GameObject.TryGet(out var rootGo))
+                    {
+                        var rootTos = rootGo.BuildTOS();
+                        if (clip.AddTOS(rootTos, tos))
+                        {
+                            return tos;
+                        }
+                    }
+                }
+            }
             return tos;
+        }
+
+        private static bool HasUnresolvedPaths(AnimationClip clip, Dictionary<uint, string> tos)
+        {
+            var bindings = clip.m_ClipBindingConstant?.genericBindings;
+            if (bindings == null) return false;
+            foreach (var binding in bindings)
+            {
+                if (!tos.ContainsKey(binding.path))
+                    return true;
+            }
+            return false;
         }
         private static bool AddAvatarTOS(this AnimationClip clip, Avatar avatar, Dictionary<uint, string> tos)
         {

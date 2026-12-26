@@ -37,6 +37,7 @@ namespace HarukaStudio.CLI.Properties {
         public static Settings Default => defaultInstance;
 
         public bool convertTexture => AppSettings.Get("convertTexture", true);
+        public bool enableHDR => AppSettings.Get("enableHDR", false);
         public bool convertAudio => AppSettings.Get("convertAudio", true);
         public ImageFormat convertType => AppSettings.Get("convertType", ImageFormat.Png);
         public bool eulerFilter => AppSettings.Get("eulerFilter", true);

@@ -18,9 +18,14 @@ namespace HarukaStudio.CLI
             var m_Texture2D = (Texture2D)item.Asset;
             if (Properties.Settings.Default.convertTexture)
             {
-                var type = Properties.Settings.Default.convertType;
+                bool isHDR = HdrTexture.IsHdrFormat(m_Texture2D.m_TextureFormat) && Properties.Settings.Default.enableHDR;
+                var type = isHDR ? ImageFormat.Hdr : Properties.Settings.Default.convertType;
                 if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                     return false;
+                if (isHDR)
+                {
+                    return HdrTexture.TryWriteHdr(m_Texture2D, exportFullPath);
+                }
                 var image = m_Texture2D.ConvertToImage(true);
                 if (image == null)
                     return false;
@@ -384,7 +389,9 @@ namespace HarukaStudio.CLI
         private static bool TryExportFile(string dir, AssetItem item, string extension, out string fullPath)
         {
             var fileName = FixFileName(item.Text);
-            fullPath = Path.Combine(dir, $"{fileName}{extension}");
+            var safeExt = SafePath.SanitizeExtension(extension);
+            fullPath = Path.Combine(dir, $"{fileName}{safeExt}");
+            SafePath.EnsureUnderRoot(dir, fullPath);
             if (!File.Exists(fullPath))
             {
                 Directory.CreateDirectory(dir);
@@ -394,7 +401,8 @@ namespace HarukaStudio.CLI
             {
                 for (int i = 0; ; i++)
                 {
-                    fullPath = Path.Combine(dir, $"{fileName} ({i}){extension}");
+                    fullPath = Path.Combine(dir, $"{fileName} ({i}){safeExt}");
+                    SafePath.EnsureUnderRoot(dir, fullPath);
                     if (!File.Exists(fullPath))
                     {
                         return true;
@@ -408,6 +416,7 @@ namespace HarukaStudio.CLI
         {
             var fileName = FixFileName(item.Text);
             fullPath = Path.Combine(dir, fileName);
+            SafePath.EnsureUnderRoot(dir, fullPath);
             if (!Directory.Exists(fullPath))
             {
                 return true;
@@ -417,6 +426,7 @@ namespace HarukaStudio.CLI
                 for (int i = 0; ; i++)
                 {
                     fullPath = Path.Combine(dir, $"{fileName} ({i})");
+                    SafePath.EnsureUnderRoot(dir, fullPath);
                     if (!Directory.Exists(fullPath))
                     {
                         return true;
@@ -599,10 +609,6 @@ namespace HarukaStudio.CLI
             return true;
         }
 
-        public static string FixFileName(string str)
-        {
-            if (str.Length >= 260) return Path.GetRandomFileName();
-            return Path.GetInvalidFileNameChars().Aggregate(str, (current, c) => current.Replace(c, '_'));
-        }
+        public static string FixFileName(string str) => SafePath.SanitizeFileName(str);
     }
 }

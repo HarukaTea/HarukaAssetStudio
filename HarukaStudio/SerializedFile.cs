@@ -1,14 +1,63 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace HarukaStudio
 {
+    public readonly struct ObjectSummary
+    {
+        public readonly string Name;
+        public readonly long FullSize;
+        public readonly ClassIDType Type;
+        public readonly long PathID;
+
+        public ObjectSummary(string name, long fullSize, ClassIDType type, long pathID)
+        {
+            Name = name ?? string.Empty;
+            FullSize = fullSize;
+            Type = type;
+            PathID = pathID;
+        }
+    }
+
     public class SerializedFile
     {
+        private static readonly FrozenSet<int> KnownClassIds = Enum.GetValues<ClassIDType>().Select(x => (int)x).ToFrozenSet();
+
+        public static ClassIDType ResolveClassID(int classID)
+            => KnownClassIds.Contains(classID) ? (ClassIDType)classID : ClassIDType.UnknownType;
+
+        /// <summary>
+        /// Structural scene, container, and index types kept resident in memory during load.
+        /// Heavy payload types (Mesh, Texture2D, AnimationClip, TextAsset, MiHoYoBinData, Shader, etc.)
+        /// are materialized on demand and cached via weak/bounded caches.
+        /// </summary>
+        public static bool IsKeptType(ClassIDType type) => type is
+            ClassIDType.AssetBundle or
+            ClassIDType.ResourceManager or
+            ClassIDType.IndexObject or
+            ClassIDType.PlayerSettings or
+            ClassIDType.GameObject or
+            ClassIDType.Transform or
+            ClassIDType.RectTransform or
+            ClassIDType.MeshFilter or
+            ClassIDType.MeshRenderer or
+            ClassIDType.SkinnedMeshRenderer or
+            ClassIDType.Animator or
+            ClassIDType.Animation or
+            ClassIDType.Avatar or
+            ClassIDType.SpriteAtlas;
+
+        private readonly object objectGate = new();
+        private readonly Dictionary<long, ObjectInfo> objectInfoByPathID = new();
+        private readonly Dictionary<long, WeakReference<Object>> onDemandWeakCache = new();
+        private Dictionary<long, SpriteAtlas> deferredSpriteAtlases;
+        private int weakCacheWrites;
         public AssetsManager assetsManager;
         public FileReader reader;
         public Game game;
@@ -189,6 +238,7 @@ namespace HarukaStudio
                 }
                 Logger.Verbose($"Object Info: {objectInfo}");
                 m_Objects.Add(objectInfo);
+                objectInfoByPathID.TryAdd(objectInfo.m_PathID, objectInfo);
             }
 
             if (header.m_Version >= SerializedFileFormatVersion.HasScriptTypeIndex)
@@ -426,8 +476,314 @@ namespace HarukaStudio
         public void AddObject(Object obj)
         {
             Logger.Verbose($"Caching object {obj.m_PathID} in {fileName}...");
-            Objects.Add(obj);
-            ObjectsDic.Add(obj.m_PathID, obj);
+            lock (objectGate)
+            {
+                Objects.Add(obj);
+                ObjectsDic[obj.m_PathID] = obj;
+            }
+        }
+
+        public bool TryGetObjectInfo(long pathID, out ObjectInfo info)
+            => objectInfoByPathID.TryGetValue(pathID, out info);
+
+        public bool TryGetKeptObject(long pathID, out Object obj)
+        {
+            lock (objectGate)
+            {
+                return ObjectsDic.TryGetValue(pathID, out obj);
+            }
+        }
+
+        public void RegisterSpriteAtlasLink(long spritePathID, SpriteAtlas atlas)
+        {
+            if (atlas == null) return;
+            lock (objectGate)
+            {
+                deferredSpriteAtlases ??= new Dictionary<long, SpriteAtlas>();
+                if (!deferredSpriteAtlases.TryGetValue(spritePathID, out var existing) || existing.m_IsVariant)
+                {
+                    deferredSpriteAtlases[spritePathID] = atlas;
+                }
+                if (onDemandWeakCache.TryGetValue(spritePathID, out var weak) && weak.TryGetTarget(out var cached) && cached is Sprite sprite)
+                {
+                    ApplySpriteAtlasLink(sprite, atlas);
+                }
+            }
+        }
+
+        private static void ApplySpriteAtlasLink(Sprite sprite, SpriteAtlas atlas)
+        {
+            if (sprite.m_SpriteAtlas.IsNull)
+            {
+                sprite.m_SpriteAtlas.Set(atlas);
+            }
+            else if (sprite.m_SpriteAtlas.TryGet(out var oldAtlas) && oldAtlas.m_IsVariant)
+            {
+                sprite.m_SpriteAtlas.Set(atlas);
+            }
+        }
+
+        public Object GetObject(long pathID) => TryGetObject(pathID, out var obj) ? obj : null;
+
+        public bool TryGetObject(long pathID, out Object obj)
+        {
+            ObjectInfo info;
+            lock (objectGate)
+            {
+                if (ObjectsDic.TryGetValue(pathID, out obj))
+                    return true;
+
+                if (onDemandWeakCache.TryGetValue(pathID, out var weak) && weak.TryGetTarget(out obj))
+                {
+                    assetsManager?.RememberOnDemandObject(obj);
+                    return true;
+                }
+
+                if (!objectInfoByPathID.TryGetValue(pathID, out info))
+                {
+                    obj = null;
+                    return false;
+                }
+
+                obj = CreateObjectLocked(info);
+                if (obj == null)
+                    return false;
+
+                if (obj is Sprite sprite && deferredSpriteAtlases != null &&
+                    deferredSpriteAtlases.TryGetValue(pathID, out var atlas))
+                {
+                    ApplySpriteAtlasLink(sprite, atlas);
+                }
+
+                onDemandWeakCache[pathID] = new WeakReference<Object>(obj);
+                if (++weakCacheWrites >= 256)
+                {
+                    weakCacheWrites = 0;
+                    PruneDeadWeakEntriesLocked();
+                }
+            }
+
+            assetsManager?.RememberOnDemandObject(obj);
+            return true;
+        }
+
+        public IEnumerable<T> EnumerateObjectsOfType<T>(ClassIDType classId) where T : Object
+        {
+            foreach (var info in m_Objects)
+            {
+                if ((ClassIDType)info.classID != classId)
+                    continue;
+                if (TryGetObject(info.m_PathID, out var obj) && obj is T typed)
+                    yield return typed;
+            }
+        }
+
+        public ObjectSummary ReadObjectSummary(ObjectInfo info)
+        {
+            var type = ResolveClassID(info.classID);
+            lock (objectGate)
+            {
+                if (ObjectsDic.TryGetValue(info.m_PathID, out var kept))
+                {
+                    return new ObjectSummary(kept.Name, ComputeFullSize(kept), kept.type, kept.m_PathID);
+                }
+
+                if (onDemandWeakCache.TryGetValue(info.m_PathID, out var weak) && weak.TryGetTarget(out var cached))
+                {
+                    return new ObjectSummary(cached.Name, ComputeFullSize(cached), cached.type, cached.m_PathID);
+                }
+
+                if (type == ClassIDType.MiHoYoBinData)
+                {
+                    // MiHoYoBinData has no embedded name; its name comes from IndexObject.
+                    return new ObjectSummary(string.Empty, info.byteSize, type, info.m_PathID);
+                }
+
+                try
+                {
+                    var objectReader = new ObjectReader(reader, this, info, game);
+                    switch (type)
+                    {
+                        case ClassIDType.Mesh when ClassIDType.Mesh.CanParse():
+                        case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse():
+                        case ClassIDType.Material when ClassIDType.Material.CanParse():
+                        case ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse():
+                        case ClassIDType.Font when ClassIDType.Font.CanParse():
+                        case ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanParse():
+                        case ClassIDType.Sprite when ClassIDType.Sprite.CanParse():
+                        case ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse():
+                        case ClassIDType.AnimatorController when ClassIDType.AnimatorController.CanParse():
+                        case ClassIDType.AnimatorOverrideController when ClassIDType.AnimatorOverrideController.CanParse():
+                            return new ObjectSummary(ReadNamedObjectName(objectReader), info.byteSize, type, info.m_PathID);
+
+                        case ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse():
+                            {
+                                var tex = new Texture2D(objectReader);
+                                long fullSize = !string.IsNullOrEmpty(tex.m_StreamData?.path)
+                                    ? info.byteSize + tex.m_StreamData.size
+                                    : info.byteSize;
+                                return new ObjectSummary(tex.Name, fullSize, type, info.m_PathID);
+                            }
+
+                        case ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse():
+                            {
+                                var clip = new AudioClip(objectReader);
+                                long fullSize = !string.IsNullOrEmpty(clip.m_Source)
+                                    ? info.byteSize + clip.m_Size
+                                    : info.byteSize;
+                                return new ObjectSummary(clip.Name, fullSize, type, info.m_PathID);
+                            }
+
+                        case ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse():
+                            {
+                                var video = new VideoClip(objectReader);
+                                long fullSize = !string.IsNullOrEmpty(video.m_OriginalPath)
+                                    ? info.byteSize + video.m_ExternalResources.m_Size
+                                    : info.byteSize;
+                                return new ObjectSummary(video.Name, fullSize, type, info.m_PathID);
+                            }
+
+                        case ClassIDType.Shader when ClassIDType.Shader.CanParse():
+                            {
+                                var shader = new Shader(objectReader);
+                                return new ObjectSummary(shader.Name, info.byteSize, type, info.m_PathID);
+                            }
+
+                        case ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse():
+                            {
+                                var mb = new MonoBehaviour(objectReader);
+                                var name = mb.m_Name;
+                                if (string.IsNullOrEmpty(name) &&
+                                    mb.m_Script.TryResolveTarget(out var scriptFile, out var scriptPathID) &&
+                                    scriptFile.TryGetObjectInfo(scriptPathID, out var scriptInfo))
+                                {
+                                    name = ReferenceEquals(scriptFile, this)
+                                        ? ReadNamedObjectName(new ObjectReader(reader, this, scriptInfo, game))
+                                        : scriptFile.ReadObjectSummary(scriptInfo).Name;
+                                }
+                                return new ObjectSummary(name, info.byteSize, type, info.m_PathID);
+                            }
+
+                        default:
+                            return new ObjectSummary(string.Empty, info.byteSize, type, info.m_PathID);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Logger.Error($"Unable to summarize {type} PathID {info.m_PathID} in {fileName}", e);
+                    return new ObjectSummary(string.Empty, info.byteSize, type, info.m_PathID);
+                }
+            }
+        }
+
+        private static long ComputeFullSize(Object obj) => obj switch
+        {
+            Texture2D tex when !string.IsNullOrEmpty(tex.m_StreamData?.path) => obj.byteSize + tex.m_StreamData.size,
+            AudioClip clip when !string.IsNullOrEmpty(clip.m_Source) => obj.byteSize + clip.m_Size,
+            VideoClip video when !string.IsNullOrEmpty(video.m_OriginalPath) => obj.byteSize + video.m_ExternalResources.m_Size,
+            _ => obj.byteSize
+        };
+
+        private static string ReadNamedObjectName(ObjectReader reader)
+        {
+            reader.Reset();
+            if (reader.platform == BuildTarget.NoTarget)
+            {
+                reader.ReadUInt32(); // m_ObjectHideFlags
+                EditorExtension.ReadPrefabReferences(reader);
+            }
+            return reader.ReadAlignedString();
+        }
+
+        internal Object CreateObject(ObjectInfo objectInfo)
+        {
+            lock (objectGate)
+            {
+                return CreateObjectLocked(objectInfo);
+            }
+        }
+
+        private Object CreateObjectLocked(ObjectInfo objectInfo)
+        {
+            var objectReader = new ObjectReader(reader, this, objectInfo, game);
+            try
+            {
+                return objectReader.type switch
+                {
+                    ClassIDType.Animation when ClassIDType.Animation.CanParse() => new Animation(objectReader),
+                    ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse() => new AnimationClip(objectReader),
+                    ClassIDType.Animator when ClassIDType.Animator.CanParse() => new Animator(objectReader),
+                    ClassIDType.AnimatorController when ClassIDType.AnimatorController.CanParse() => new AnimatorController(objectReader),
+                    ClassIDType.AnimatorOverrideController when ClassIDType.AnimatorOverrideController.CanParse() => new AnimatorOverrideController(objectReader),
+                    ClassIDType.AssetBundle when ClassIDType.AssetBundle.CanParse() => new AssetBundle(objectReader),
+                    ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse() => new AudioClip(objectReader),
+                    ClassIDType.Avatar when ClassIDType.Avatar.CanParse() => new Avatar(objectReader),
+                    ClassIDType.Font when ClassIDType.Font.CanParse() => new Font(objectReader),
+                    ClassIDType.GameObject when ClassIDType.GameObject.CanParse() => new GameObject(objectReader),
+                    ClassIDType.IndexObject when ClassIDType.IndexObject.CanParse() => new IndexObject(objectReader),
+                    ClassIDType.Material when ClassIDType.Material.CanParse() => new Material(objectReader),
+                    ClassIDType.Mesh when ClassIDType.Mesh.CanParse() => new Mesh(objectReader),
+                    ClassIDType.MeshFilter when ClassIDType.MeshFilter.CanParse() => new MeshFilter(objectReader),
+                    ClassIDType.MeshRenderer when ClassIDType.MeshRenderer.CanParse() => new MeshRenderer(objectReader),
+                    ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanParse() => new MiHoYoBinData(objectReader),
+                    ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse() => new MonoBehaviour(objectReader),
+                    ClassIDType.MonoScript when ClassIDType.MonoScript.CanParse() => new MonoScript(objectReader),
+                    ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanParse() => new MovieTexture(objectReader),
+                    ClassIDType.PlayerSettings when ClassIDType.PlayerSettings.CanParse() => new PlayerSettings(objectReader),
+                    ClassIDType.RectTransform when ClassIDType.RectTransform.CanParse() => new RectTransform(objectReader),
+                    ClassIDType.Shader when ClassIDType.Shader.CanParse() => new Shader(objectReader),
+                    ClassIDType.SkinnedMeshRenderer when ClassIDType.SkinnedMeshRenderer.CanParse() => new SkinnedMeshRenderer(objectReader),
+                    ClassIDType.Sprite when ClassIDType.Sprite.CanParse() => new Sprite(objectReader),
+                    ClassIDType.SpriteAtlas when ClassIDType.SpriteAtlas.CanParse() => new SpriteAtlas(objectReader),
+                    ClassIDType.TextAsset when ClassIDType.TextAsset.CanParse() => new TextAsset(objectReader),
+                    ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse() => new Texture2D(objectReader),
+                    ClassIDType.Transform when ClassIDType.Transform.CanParse() => new Transform(objectReader),
+                    ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse() => new VideoClip(objectReader),
+                    ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse() => new ResourceManager(objectReader),
+                    _ => new Object(objectReader),
+                };
+            }
+            catch (Exception e)
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("Unable to load object")
+                    .AppendLine($"Assets {fileName}")
+                    .AppendLine($"Path {originalPath}")
+                    .AppendLine($"Type {objectReader.type}")
+                    .AppendLine($"PathID {objectInfo.m_PathID}")
+                    .Append(e);
+                Logger.Error(sb.ToString());
+                return null;
+            }
+        }
+
+        private void PruneDeadWeakEntriesLocked()
+        {
+            List<long> dead = null;
+            foreach (var kv in onDemandWeakCache)
+            {
+                if (!kv.Value.TryGetTarget(out _))
+                {
+                    dead ??= new List<long>();
+                    dead.Add(kv.Key);
+                }
+            }
+            if (dead != null)
+            {
+                foreach (var key in dead)
+                    onDemandWeakCache.Remove(key);
+            }
+        }
+
+        public void ClearObjects()
+        {
+            lock (objectGate)
+            {
+                Objects.Clear();
+                ObjectsDic.Clear();
+                onDemandWeakCache.Clear();
+                deferredSpriteAtlases?.Clear();
+            }
         }
 
         private static int DecodeClassID(int value)

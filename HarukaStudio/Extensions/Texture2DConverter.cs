@@ -28,7 +28,11 @@ namespace HarukaStudio
 
         public bool DecodeTexture2D(byte[] bytes)
         {
-            if (reader.Size == 0 || m_Width == 0 || m_Height == 0)
+            if (reader.Size <= 0 || m_Width <= 0 || m_Height <= 0)
+            {
+                return false;
+            }
+            if ((long)m_Width * m_Height * 4 > bytes.Length)
             {
                 return false;
             }
@@ -375,13 +379,31 @@ namespace HarukaStudio
             return true;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static byte FloatToByte(float v)
+        {
+            if (float.IsNaN(v) || v <= 0f) return 0;
+            if (v >= 1f) return 255;
+            return (byte)MathF.Round(v * 255f);
+        }
+
+        private bool HasBytes(long required) => reader.Size >= required;
+
+        private bool HasBlockBytes(int blockWidth, int blockHeight, int bytesPerBlock)
+        {
+            long bx = ((long)m_Width + blockWidth - 1) / blockWidth;
+            long by = ((long)m_Height + blockHeight - 1) / blockHeight;
+            return reader.Size >= bx * by * bytesPerBlock;
+        }
+
         private bool DecodeRHalf(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 2)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = 0;
-                buff[i + 2] = (byte)Math.Round(Half.ToHalf(image_data, i / 2) * 255f);
+                buff[i + 2] = FloatToByte(Half.ToHalf(image_data, i / 2));
                 buff[i + 3] = 255;
             }
             return true;
@@ -389,11 +411,12 @@ namespace HarukaStudio
 
         private bool DecodeRGHalf(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
                 buff[i] = 0;
-                buff[i + 1] = (byte)Math.Round(Half.ToHalf(image_data, i + 2) * 255f);
-                buff[i + 2] = (byte)Math.Round(Half.ToHalf(image_data, i) * 255f);
+                buff[i + 1] = FloatToByte(Half.ToHalf(image_data, i + 2));
+                buff[i + 2] = FloatToByte(Half.ToHalf(image_data, i));
                 buff[i + 3] = 255;
             }
             return true;
@@ -401,23 +424,25 @@ namespace HarukaStudio
 
         private bool DecodeRGBAHalf(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 8)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
-                buff[i] = (byte)Math.Round(Half.ToHalf(image_data, i * 2 + 4) * 255f);
-                buff[i + 1] = (byte)Math.Round(Half.ToHalf(image_data, i * 2 + 2) * 255f);
-                buff[i + 2] = (byte)Math.Round(Half.ToHalf(image_data, i * 2) * 255f);
-                buff[i + 3] = (byte)Math.Round(Half.ToHalf(image_data, i * 2 + 6) * 255f);
+                buff[i] = FloatToByte(Half.ToHalf(image_data, i * 2 + 4));
+                buff[i + 1] = FloatToByte(Half.ToHalf(image_data, i * 2 + 2));
+                buff[i + 2] = FloatToByte(Half.ToHalf(image_data, i * 2));
+                buff[i + 3] = FloatToByte(Half.ToHalf(image_data, i * 2 + 6));
             }
             return true;
         }
 
         private bool DecodeRFloat(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = 0;
-                buff[i + 2] = (byte)Math.Round(BitConverter.ToSingle(image_data, i) * 255f);
+                buff[i + 2] = FloatToByte(BitConverter.ToSingle(image_data, i));
                 buff[i + 3] = 255;
             }
             return true;
@@ -425,11 +450,12 @@ namespace HarukaStudio
 
         private bool DecodeRGFloat(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 8)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
                 buff[i] = 0;
-                buff[i + 1] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 2 + 4) * 255f);
-                buff[i + 2] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 2) * 255f);
+                buff[i + 1] = FloatToByte(BitConverter.ToSingle(image_data, i * 2 + 4));
+                buff[i + 2] = FloatToByte(BitConverter.ToSingle(image_data, i * 2));
                 buff[i + 3] = 255;
             }
             return true;
@@ -437,12 +463,13 @@ namespace HarukaStudio
 
         private bool DecodeRGBAFloat(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 16)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
-                buff[i] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 4 + 8) * 255f);
-                buff[i + 1] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 4 + 4) * 255f);
-                buff[i + 2] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 4) * 255f);
-                buff[i + 3] = (byte)Math.Round(BitConverter.ToSingle(image_data, i * 4 + 12) * 255f);
+                buff[i] = FloatToByte(BitConverter.ToSingle(image_data, i * 4 + 8));
+                buff[i + 1] = FloatToByte(BitConverter.ToSingle(image_data, i * 4 + 4));
+                buff[i + 2] = FloatToByte(BitConverter.ToSingle(image_data, i * 4));
+                buff[i + 3] = FloatToByte(BitConverter.ToSingle(image_data, i * 4 + 12));
             }
             return true;
         }
@@ -485,17 +512,18 @@ namespace HarukaStudio
 
         private bool DecodeRGB9e5Float(byte[] image_data, byte[] buff)
         {
+            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
             for (var i = 0; i < outPutSize; i += 4)
             {
-                var n = BitConverter.ToInt32(image_data, i);
-                var scale = n >> 27 & 0x1f;
-                var scalef = Math.Pow(2, scale - 24);
-                var b = n >> 18 & 0x1ff;
-                var g = n >> 9 & 0x1ff;
-                var r = n & 0x1ff;
-                buff[i] = (byte)Math.Round(b * scalef * 255f);
-                buff[i + 1] = (byte)Math.Round(g * scalef * 255f);
-                buff[i + 2] = (byte)Math.Round(r * scalef * 255f);
+                var n = BitConverter.ToUInt32(image_data, i);
+                var scale = (int)((n >> 27) & 0x1Fu);
+                var scalef = MathF.ScaleB(1f, scale - 24);
+                var b = ((n >> 18) & 0x1FFu) * scalef;
+                var g = ((n >> 9) & 0x1FFu) * scalef;
+                var r = (n & 0x1FFu) * scalef;
+                buff[i] = FloatToByte(b);
+                buff[i + 1] = FloatToByte(g);
+                buff[i + 2] = FloatToByte(r);
                 buff[i + 3] = 255;
             }
             return true;
@@ -503,29 +531,30 @@ namespace HarukaStudio
 
         private bool DecodeBC4(byte[] image_data, byte[] buff)
         {
-            return TextureDecoder.DecodeBC4(image_data, m_Width, m_Height, buff);
+            return HasBlockBytes(4, 4, 8) && TextureDecoder.DecodeBC4(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeBC5(byte[] image_data, byte[] buff)
         {
-            return TextureDecoder.DecodeBC5(image_data, m_Width, m_Height, buff);
+            return HasBlockBytes(4, 4, 16) && TextureDecoder.DecodeBC5(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeBC6H(byte[] image_data, byte[] buff)
         {
-            return TextureDecoder.DecodeBC6(image_data, m_Width, m_Height, buff);
+            return Bc6hDecoder.DecodeToBgra32(image_data.AsSpan(0, reader.Size), m_Width, m_Height, buff);
         }
 
         private bool DecodeBC7(byte[] image_data, byte[] buff)
         {
-            return TextureDecoder.DecodeBC7(image_data, m_Width, m_Height, buff);
+            return HasBlockBytes(4, 4, 16) && TextureDecoder.DecodeBC7(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeDXT1Crunched(byte[] image_data, byte[] buff)
         {
             if (UnpackCrunch(image_data, out var result))
             {
-                if (DecodeDXT1(result, buff))
+                long needed = (((long)m_Width + 3) / 4) * (((long)m_Height + 3) / 4) * 8;
+                if (result.Length >= needed && TextureDecoder.DecodeDXT1(result, m_Width, m_Height, buff))
                 {
                     return true;
                 }
@@ -537,7 +566,8 @@ namespace HarukaStudio
         {
             if (UnpackCrunch(image_data, out var result))
             {
-                if (DecodeDXT5(result, buff))
+                long needed = (((long)m_Width + 3) / 4) * (((long)m_Height + 3) / 4) * 16;
+                if (result.Length >= needed && TextureDecoder.DecodeDXT5(result, m_Width, m_Height, buff))
                 {
                     return true;
                 }
@@ -602,7 +632,17 @@ namespace HarukaStudio
 
         private bool DecodeASTC(byte[] image_data, byte[] buff, int blocksize)
         {
-            return TextureDecoder.DecodeASTC(image_data, m_Width, m_Height, blocksize, blocksize, buff);
+            if (!HasBlockBytes(blocksize, blocksize, 16))
+                return false;
+            try
+            {
+                return TextureDecoder.DecodeASTC(image_data, m_Width, m_Height, blocksize, blocksize, buff);
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Failed to decode ASTC {blocksize}x{blocksize} texture ({m_Width}x{m_Height})", e);
+                return false;
+            }
         }
 
         private bool DecodeRG16(byte[] image_data, byte[] buff)
@@ -635,7 +675,8 @@ namespace HarukaStudio
         {
             if (UnpackCrunch(image_data, out var result))
             {
-                if (DecodeETC1(result, buff))
+                long needed = (((long)m_Width + 3) / 4) * (((long)m_Height + 3) / 4) * 8;
+                if (result.Length >= needed && TextureDecoder.DecodeETC1(result, m_Width, m_Height, buff))
                 {
                     return true;
                 }
@@ -647,7 +688,8 @@ namespace HarukaStudio
         {
             if (UnpackCrunch(image_data, out var result))
             {
-                if (DecodeETC2A8(result, buff))
+                long needed = (((long)m_Width + 3) / 4) * (((long)m_Height + 3) / 4) * 16;
+                if (result.Length >= needed && TextureDecoder.DecodeETC2A8(result, m_Width, m_Height, buff))
                 {
                     return true;
                 }
@@ -700,21 +742,35 @@ namespace HarukaStudio
 
         private bool UnpackCrunch(byte[] image_data, out byte[] result)
         {
-            if (version[0] > 2017 || (version[0] == 2017 && version[1] >= 3) //2017.3 and up
-                || m_TextureFormat == TextureFormat.ETC_RGB4Crunched
-                || m_TextureFormat == TextureFormat.ETC2_RGBA8Crunched)
+            result = null;
+            // Standard Crunch header is at least 74 bytes and begins with big-endian magic 0x4878 ("Hx").
+            if (reader.Size < 74 || image_data[0] != 0x48 || image_data[1] != 0x78)
             {
-                result = TextureDecoder.UnpackUnityCrunch(image_data);
+                return false;
             }
-            else
+            try
             {
-                result = TextureDecoder.UnpackCrunch(image_data);
+                var exact = image_data.Length == reader.Size
+                    ? image_data
+                    : image_data.AsSpan(0, reader.Size).ToArray();
+                if (version[0] > 2017 || (version[0] == 2017 && version[1] >= 3) //2017.3 and up
+                    || m_TextureFormat == TextureFormat.ETC_RGB4Crunched
+                    || m_TextureFormat == TextureFormat.ETC2_RGBA8Crunched)
+                {
+                    result = TextureDecoder.UnpackUnityCrunch(exact);
+                }
+                else
+                {
+                    result = TextureDecoder.UnpackCrunch(exact);
+                }
+                return result != null && result.Length > 0;
             }
-            if (result != null)
+            catch (Exception e)
             {
-                return true;
+                Logger.Error($"Failed to unpack crunched texture ({m_TextureFormat}, {m_Width}x{m_Height})", e);
+                result = null;
+                return false;
             }
-            return false;
         }
     }
 }

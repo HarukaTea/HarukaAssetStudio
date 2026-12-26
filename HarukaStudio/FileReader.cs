@@ -18,7 +18,16 @@ namespace HarukaStudio
         private static readonly byte[] mhy1Magic = { 0x6D, 0x68, 0x79, 0x31 };
 
 
-        public FileReader(string path) : this(path, File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { }
+        public FileReader(string path) : this(path, OpenStream(path)) { }
+
+        private static Stream OpenStream(string path)
+        {
+            if (File.Exists(path))
+                return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (SplitFileStream.HasSplitParts(path))
+                return SplitFileStream.Open(path);
+            return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        }
 
         public FileReader(string path, Stream stream, bool leaveOpen = false) : base(stream, EndianType.BigEndian, leaveOpen)
         {

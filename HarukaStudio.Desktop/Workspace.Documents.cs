@@ -273,10 +273,10 @@ internal sealed partial class Workspace
             if (!string.IsNullOrEmpty(assetSearch)) regex = new Regex(assetSearch, RegexOptions.IgnoreCase, RegexTimeout);
             visibleAssets = Studio.exportableAssets.Where(asset =>
                 (allTypes || filterTypes.Contains(asset.Type)) &&
-                (!Settings.Default.modelsOnly || asset.Asset switch
+                (!Settings.Default.modelsOnly || asset.Type switch
                 {
-                    GameObject obj => obj.HasModel(),
-                    Animator animator => animator.m_GameObject.TryGet(out var obj) && obj.HasModel(),
+                    ClassIDType.GameObject => asset.Asset is GameObject obj && obj.HasModel(),
+                    ClassIDType.Animator => asset.Asset is Animator animator && animator.m_GameObject.TryGetKept<GameObject>(out var obj) && obj.HasModel(),
                     _ => true
                 }) &&
                 (regex == null || regex.IsMatch(asset.Text) || regex.IsMatch(asset.Container) || regex.IsMatch(asset.m_PathID.ToString()))

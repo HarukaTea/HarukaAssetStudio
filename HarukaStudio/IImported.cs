@@ -343,7 +343,7 @@ namespace HarukaStudio
 
             foreach (var tex in importedTextureList)
             {
-                if (tex.Name == name)
+                if (string.Equals(tex.Name, name, StringComparison.OrdinalIgnoreCase))
                 {
                     return tex;
                 }

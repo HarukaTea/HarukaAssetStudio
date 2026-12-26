@@ -23,39 +23,51 @@ namespace HarukaStudio
                 case BindingCustomType.BlendShape:
                     {
                         const string Prefix = "blendShape.";
-                        if (AnimationClipConverter.UnknownPathRegex.IsMatch(path))
+                        if (!AnimationClipConverter.UnknownPathRegex.IsMatch(path))
                         {
-                            return Prefix + attribute;
+                            foreach (GameObject root in Roots)
+                            {
+                                var rootTransform = root.m_Transform;
+                                var child = rootTransform.FindChild(path);
+                                if (child == null)
+                                {
+                                    continue;
+                                }
+                                SkinnedMeshRenderer skin = null;
+                                if (child.m_GameObject.TryGet(out var go))
+                                {
+                                    skin = go.m_SkinnedMeshRenderer;
+                                }
+                                if (skin == null)
+                                {
+                                    continue;
+                                }
+                                if (!skin.m_Mesh.TryGet(out var mesh))
+                                {
+                                    continue;
+                                }
+                                string shapeName = mesh.FindBlendShapeNameByCRC(attribute);
+                                if (shapeName != null)
+                                {
+                                    return Prefix + shapeName;
+                                }
+                            }
                         }
 
-                        foreach (GameObject root in Roots)
+                        // Fallback: search loaded meshes when the clip has no linked Animator root.
+                        foreach (var file in m_clip.assetsFile.assetsManager.assetsFileList)
                         {
-                            var rootTransform = root.m_Transform;
-                            var child = rootTransform.FindChild(path);
-                            if (child == null)
+                            foreach (var mesh in file.EnumerateObjectsOfType<Mesh>(ClassIDType.Mesh))
                             {
-                                continue;
+                                if (mesh.m_Shapes != null)
+                                {
+                                    string shapeName = mesh.FindBlendShapeNameByCRC(attribute);
+                                    if (shapeName != null)
+                                    {
+                                        return Prefix + shapeName;
+                                    }
+                                }
                             }
-                            SkinnedMeshRenderer skin = null;
-                            if (child.m_GameObject.TryGet(out var go))
-                            {
-                                skin = go.m_SkinnedMeshRenderer;
-                            }
-                            if (skin == null)
-                            {
-                                continue;
-                            }
-                            if (!skin.m_Mesh.TryGet(out var mesh))
-                            {
-                                continue;
-                            }
-                            string shapeName = mesh.FindBlendShapeNameByCRC(attribute);
-                            if (shapeName == null)
-                            {
-                                continue;
-                            }
-
-                            return Prefix + shapeName;
                         }
                         return Prefix + attribute;
                     }
@@ -66,62 +78,82 @@ namespace HarukaStudio
                 case BindingCustomType.RendererMaterial:
                     {
                         const string Prefix = "material.";
-                        if (AnimationClipConverter.UnknownPathRegex.IsMatch(path))
+                        uint crc28 = attribute & 0xFFFFFFF;
+                        string property = null;
+                        if (!AnimationClipConverter.UnknownPathRegex.IsMatch(path))
+                        {
+                            foreach (GameObject root in Roots)
+                            {
+                                Transform rootTransform = root.m_Transform;
+                                Transform child = rootTransform.FindChild(path);
+                                if (child == null)
+                                {
+                                    continue;
+                                }
+
+                                Renderer renderer = null;
+                                if (child.m_GameObject.TryGet(out var go))
+                                {
+                                    renderer = (Renderer)go.m_SkinnedMeshRenderer ?? go.m_MeshRenderer;
+                                }
+                                if (renderer == null)
+                                {
+                                    continue;
+                                }
+                                property = renderer.FindMaterialPropertyNameByCRC28(crc28);
+                                if (property != null)
+                                {
+                                    break;
+                                }
+                            }
+                        }
+
+                        // Fallback: search loaded materials when no Animator/Renderer root is linked.
+                        if (property == null)
+                        {
+                            foreach (var file in m_clip.assetsFile.assetsManager.assetsFileList)
+                            {
+                                foreach (var mat in file.EnumerateObjectsOfType<Material>(ClassIDType.Material))
+                                {
+                                    property = mat.FindPropertyNameByCRC28(crc28);
+                                    if (property != null)
+                                    {
+                                        break;
+                                    }
+                                }
+                                if (property != null) break;
+                            }
+                        }
+
+                        if (property == null)
                         {
                             return Prefix + attribute;
                         }
 
-                        foreach (GameObject root in Roots)
+                        if ((attribute & 0x80000000) != 0)
                         {
-                            Transform rootTransform = root.m_Transform;
-                            Transform child = rootTransform.FindChild(path);
-                            if (child == null)
-                            {
-                                continue;
-                            }
-
-                            uint crc28 = attribute & 0xFFFFFFF;
-                            Renderer renderer = null;
-                            if (child.m_GameObject.TryGet(out var go))
-                            {
-                                renderer = (Renderer)go.m_SkinnedMeshRenderer ?? go.m_MeshRenderer;
-                            }
-                            if (renderer == null)
-                            {
-                                continue;
-                            }
-                            string property = renderer.FindMaterialPropertyNameByCRC28(crc28);
-                            if (property == null)
-                            {
-                                continue;
-                            }
-
-                            if ((attribute & 0x80000000) != 0)
-                            {
-                                return Prefix + property;
-                            }
-                            char subProperty;
-                            uint subPropIndex = attribute >> 28 & 3;
-                            bool isRgba = (attribute & 0x40000000) != 0;
-                            switch (subPropIndex)
-                            {
-                                case 0:
-                                    subProperty = isRgba ? 'r' : 'x';
-                                    break;
-                                case 1:
-                                    subProperty = isRgba ? 'g' : 'y';
-                                    break;
-                                case 2:
-                                    subProperty = isRgba ? 'b' : 'z';
-                                    break;
-
-                                default:
-                                    subProperty = isRgba ? 'a' : 'w';
-                                    break;
-                            }
-                            return Prefix + property + "." + subProperty;
+                            return Prefix + property;
                         }
-                        return Prefix + attribute;
+                        char subProperty;
+                        uint subPropIndex = attribute >> 28 & 3;
+                        bool isRgba = (attribute & 0x40000000) != 0;
+                        switch (subPropIndex)
+                        {
+                            case 0:
+                                subProperty = isRgba ? 'r' : 'x';
+                                break;
+                            case 1:
+                                subProperty = isRgba ? 'g' : 'y';
+                                break;
+                            case 2:
+                                subProperty = isRgba ? 'b' : 'z';
+                                break;
+
+                            default:
+                                subProperty = isRgba ? 'a' : 'w';
+                                break;
+                        }
+                        return Prefix + property + "." + subProperty;
                     }
 
                 case BindingCustomType.SpriteRenderer:

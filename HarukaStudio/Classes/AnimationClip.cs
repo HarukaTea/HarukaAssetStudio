@@ -1560,6 +1560,7 @@ namespace HarukaStudio
         public byte customType;
         public byte isPPtrCurve;
         public byte isIntCurve;
+        public byte isSerializeReferenceCurve;
 
         public GenericBinding() { }
 
@@ -1583,6 +1584,10 @@ namespace HarukaStudio
             {
                 isIntCurve = reader.ReadByte();
             }
+            if (version[0] > 2022 || (version[0] == 2022 && (version[1] > 3 || (version[1] == 3 && version[2] >= 19)))) //2022.3.19 and up
+            {
+                isSerializeReferenceCurve = reader.ReadByte();
+            }
             reader.AlignStream();
         }
 
@@ -1595,6 +1600,14 @@ namespace HarukaStudio
             node.Add("classID", ((int)typeID).ToString());
             node.Add(nameof(customType), customType);
             node.Add(nameof(isPPtrCurve), isPPtrCurve);
+            if (version[0] > 2022 || (version[0] == 2022 && version[1] >= 1))
+            {
+                node.Add(nameof(isIntCurve), isIntCurve);
+            }
+            if (version[0] > 2022 || (version[0] == 2022 && (version[1] > 3 || (version[1] == 3 && version[2] >= 19))))
+            {
+                node.Add(nameof(isSerializeReferenceCurve), isSerializeReferenceCurve);
+            }
             return node;
         }
     }

@@ -11,7 +11,7 @@ namespace HarukaStudio
         private const int KeySize = 0x1000;
         private const int SeedBlockSize = 0x800;
 
-        public static XORStream Decrypt(FileReader reader, Blk blk)
+        public static (long DataOffset, byte[] XorPad) ExtractKey(FileReader reader, Blk blk)
         {
             reader.Endian = EndianType.LittleEndian;
 
@@ -61,7 +61,13 @@ namespace HarukaStudio
                 BinaryPrimitives.WriteUInt64LittleEndian(xorpad.AsSpan(i, 8), mt64.Int64());
             }
 
-            return new XORStream(reader.BaseStream, DataOffset, xorpad);
+            return (DataOffset, xorpad);
+        }
+
+        public static XORStream Decrypt(FileReader reader, Blk blk)
+        {
+            var (dataOffset, xorpad) = ExtractKey(reader, blk);
+            return new XORStream(reader.BaseStream, dataOffset, xorpad);
         }
     }
 }

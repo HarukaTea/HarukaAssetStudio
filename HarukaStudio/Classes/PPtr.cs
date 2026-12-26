@@ -51,11 +51,33 @@ namespace HarukaStudio
             return false;
         }
 
+        public bool TryResolveTarget(out SerializedFile sourceFile, out long pathID)
+        {
+            pathID = m_PathID;
+            if (IsNull || assetsFile == null)
+            {
+                sourceFile = null;
+                return false;
+            }
+            return TryGetAssetsFile(out sourceFile);
+        }
+
+        public bool TryGetKept<T2>(out T2 result) where T2 : Object
+        {
+            if (TryGetAssetsFile(out var sourceFile) && sourceFile.TryGetKeptObject(m_PathID, out var obj) && obj is T2 variable)
+            {
+                result = variable;
+                return true;
+            }
+            result = null;
+            return false;
+        }
+
         public bool TryGet(out T result)
         {
             if (TryGetAssetsFile(out var sourceFile))
             {
-                if (sourceFile.ObjectsDic.TryGetValue(m_PathID, out var obj))
+                if (sourceFile.TryGetObject(m_PathID, out var obj))
                 {
                     if (obj is T variable)
                     {
@@ -73,7 +95,7 @@ namespace HarukaStudio
         {
             if (TryGetAssetsFile(out var sourceFile))
             {
-                if (sourceFile.ObjectsDic.TryGetValue(m_PathID, out var obj))
+                if (sourceFile.TryGetObject(m_PathID, out var obj))
                 {
                     if (obj is T2 variable)
                     {

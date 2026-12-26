@@ -13,6 +13,7 @@ namespace HarukaStudio.FbxInterop
         private readonly Dictionary<ImportedFrame, IntPtr> _frameToNode;
         private readonly List<KeyValuePair<string, IntPtr>> _createdMaterials;
         private readonly Dictionary<string, IntPtr> _createdTextures;
+        private readonly HashSet<string> _writtenTextureFiles;
         private readonly Fbx.ExportOptions _exportOptions;
         private readonly string _exportDirectory;
 
@@ -23,7 +24,8 @@ namespace HarukaStudio.FbxInterop
             _pContext = AsFbxCreateContext();
             _frameToNode = new Dictionary<ImportedFrame, IntPtr>();
             _createdMaterials = new List<KeyValuePair<string, IntPtr>>();
-            _createdTextures = new Dictionary<string, IntPtr>();
+            _createdTextures = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
+            _writtenTextureFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _exportOptions = exportOptions;
             _exportDirectory = exportDirectory;
         }
@@ -201,21 +203,32 @@ namespace HarukaStudio.FbxInterop
                 return IntPtr.Zero;
             }
 
-            if (_createdTextures.ContainsKey(texture.Name))
+            if (_createdTextures.TryGetValue(texture.Name, out var existing))
             {
-                return _createdTextures[texture.Name];
+                return existing;
             }
 
-            var pTex = AsFbxCreateTexture(_pContext, texture.Name);
-
-            _createdTextures.Add(texture.Name, pTex);
-
             var rawName = Path.GetFileNameWithoutExtension(texture.Name);
-            var safeRaw = GetSafeFilename(rawName);
+            var ext = SafePath.SanitizeExtension(Path.GetExtension(texture.Name));
+            if (string.IsNullOrEmpty(ext))
+                ext = ".png";
+
+            var safeRaw = SafePath.SanitizeFileName(rawName, "Texture");
             if (safeRaw.Length > 100)
                 safeRaw = safeRaw.Substring(0, 100);
-            var safeName = $"{safeRaw}.png";
+
+            var safeName = $"{safeRaw}{ext}";
             var fullPath = Path.Combine(_exportDirectory, safeName);
+            for (int suffix = 1; _writtenTextureFiles.Contains(safeName); suffix++)
+            {
+                safeName = $"{safeRaw} ({suffix}){ext}";
+                fullPath = Path.Combine(_exportDirectory, safeName);
+            }
+            SafePath.EnsureUnderRoot(_exportDirectory, fullPath);
+            _writtenTextureFiles.Add(safeName);
+
+            var pTex = AsFbxCreateTexture(_pContext, safeName);
+            _createdTextures.Add(texture.Name, pTex);
 
             var file = new FileInfo(fullPath);
             using (var writer = new BinaryWriter(file.Create()))
@@ -625,13 +638,19 @@ namespace HarukaStudio.FbxInterop
 
                     foreach (var channel in morph.Channels)
                     {
-                        AsFbxMorphAddBlendShapeChannel(_pContext, pMorphContext, channel.Name);
-
-                        for (var i = 0; i < channel.KeyframeList.Count; i++)
+                        // Split multi-keyframe (in-between) BlendShape channels into separate single-shape
+                        // channels so Blender and other DCC importers can load every target cleanly.
+                        // Keep the final (full-weight) target under channel.Name so animations match it.
+                        int count = channel.KeyframeList.Count;
+                        for (var i = 0; i < count; i++)
                         {
                             var keyframe = channel.KeyframeList[i];
+                            var shapeName = (count == 1 || i == count - 1)
+                                ? channel.Name
+                                : $"{channel.Name}_{i + 1}";
 
-                            AsFbxMorphAddBlendShapeChannelShape(_pContext, pMorphContext, keyframe.Weight, i == 0 ? channel.Name : $"{channel.Name}_{i + 1}");
+                            AsFbxMorphAddBlendShapeChannel(_pContext, pMorphContext, shapeName);
+                            AsFbxMorphAddBlendShapeChannelShape(_pContext, pMorphContext, count == 1 ? keyframe.Weight : 100f, shapeName);
 
                             AsFbxMorphCopyBlendShapeControlPoints(pMorphContext);
 

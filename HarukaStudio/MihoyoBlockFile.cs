@@ -16,6 +16,7 @@ namespace HarukaStudio
 
         public readonly BundleFile.Header m_Header;
         public readonly List<StreamFile> fileList;
+        public readonly CachedArchive Archive;
 
         public static bool IsContainer(FileType fileType) => fileType is FileType.Blb3File or FileType.HygFile;
 
@@ -47,22 +48,22 @@ namespace HarukaStudio
             return false;
         }
 
-        public MihoyoBlockFile(FileReader reader)
+        public MihoyoBlockFile(FileReader reader, IBlockSource blockSource = null, long blockSourceBaseOffset = 0)
         {
             switch (reader.FileType)
             {
                 case FileType.Blb3File:
-                    ReadBlb3(reader, out m_Header, out fileList);
+                    ReadBlb3(reader, blockSource, blockSourceBaseOffset, out m_Header, out fileList, out Archive);
                     break;
                 case FileType.HygFile:
-                    ReadHyg(reader, out m_Header, out fileList);
+                    ReadHyg(reader, blockSource, blockSourceBaseOffset, out m_Header, out fileList, out Archive);
                     break;
                 default:
                     throw new InvalidDataException($"Unsupported miHoYo block container type: {reader.FileType}.");
             }
         }
 
-        private static void ReadBlb3(FileReader reader, out BundleFile.Header header, out List<StreamFile> files)
+        private static void ReadBlb3(FileReader reader, IBlockSource blockSource, long blockSourceBaseOffset, out BundleFile.Header header, out List<StreamFile> files, out CachedArchive archive)
         {
             reader.Endian = EndianType.LittleEndian;
             if (!reader.ReadBytes(Blb3Signature.Length).AsSpan().SequenceEqual(Blb3Signature))
@@ -147,12 +148,25 @@ namespace HarukaStudio
                 nodes.Add(node);
             }
 
-            using var blocksStream = StreamFile.CreateBuffer(blocks.Sum(block => (long)block.uncompressedSize));
-            ReadBlb3Blocks(reader, blocksStream, blocks, blockKey);
-            files = ReadEntries(blocksStream, nodes);
+            if (blockSource != null)
+            {
+                ValidateNodePaths(nodes);
+                var cachedBlocks = BuildBlockDescriptors(blocks, blockSourceBaseOffset + reader.Position, out long totalCompressed);
+                reader.Position += totalCompressed;
+                var keyCopy = (byte[])blockKey.Clone();
+                archive = new CachedArchive(blockSource, cachedBlocks, (IBlockSource src, in CachedBlockInfo blk, int _) => DecodeBlb3Block(src, in blk, keyCopy));
+                files = OpenArchiveEntries(archive, nodes);
+            }
+            else
+            {
+                archive = null;
+                using var blocksStream = StreamFile.CreateBuffer(blocks.Sum(block => (long)block.uncompressedSize));
+                ReadBlb3Blocks(reader, blocksStream, blocks, blockKey);
+                files = ReadEntries(blocksStream, nodes);
+            }
         }
 
-        private static void ReadHyg(FileReader reader, out BundleFile.Header header, out List<StreamFile> files)
+        private static void ReadHyg(FileReader reader, IBlockSource blockSource, long blockSourceBaseOffset, out BundleFile.Header header, out List<StreamFile> files, out CachedArchive archive)
         {
             reader.Endian = EndianType.BigEndian;
             if (!HygSignature.SequenceEqual(reader.ReadBytes(HygSignature.Length)))
@@ -213,25 +227,175 @@ namespace HarukaStudio
             if (storedSize > reader.Remaining || reader.Position + storedSize != header.size)
                 throw new InvalidDataException("HYG block sizes do not match the container header.");
 
-            using var data = StreamFile.CreateBuffer(blocks.Sum(b => (long)b.uncompressedSize));
-            foreach (var block in blocks)
+            if (blockSource != null)
             {
-                switch ((CompressionType)block.flags)
+                ValidateNodePaths(nodes);
+                var cachedBlocks = BuildBlockDescriptors(blocks, blockSourceBaseOffset + reader.Position, out long totalCompressed);
+                reader.Position += totalCompressed;
+                archive = new CachedArchive(blockSource, cachedBlocks, DecodeHygBlock);
+                files = OpenArchiveEntries(archive, nodes);
+            }
+            else
+            {
+                archive = null;
+                using var data = StreamFile.CreateBuffer(blocks.Sum(b => (long)b.uncompressedSize));
+                foreach (var block in blocks)
                 {
-                    case CompressionType.None when block.compressedSize == block.uncompressedSize:
-                        reader.BaseStream.CopyTo(data, (long)block.compressedSize);
-                        break;
-                    case CompressionType.Lz4:
-                    case CompressionType.Lz4HC:
-                    case CompressionType.Lz4Mr0k:
-                        DecodeHygLz4Block(reader, data, block.compressedSize, block.uncompressedSize, (int)block.flags == 5);
-                        break;
-                    default:
-                        throw new InvalidDataException($"Unsupported HYG block flags {(int)block.flags}.");
+                    switch ((CompressionType)block.flags)
+                    {
+                        case CompressionType.None when block.compressedSize == block.uncompressedSize:
+                            reader.BaseStream.CopyTo(data, (long)block.compressedSize);
+                            break;
+                        case CompressionType.Lz4:
+                        case CompressionType.Lz4HC:
+                        case CompressionType.Lz4Mr0k:
+                            DecodeHygLz4Block(reader, data, block.compressedSize, block.uncompressedSize, (int)block.flags == 5);
+                            break;
+                        default:
+                            throw new InvalidDataException($"Unsupported HYG block flags {(int)block.flags}.");
+                    }
                 }
+
+                files = ReadEntries(data, nodes);
+            }
+        }
+
+        private static CachedBlockInfo[] BuildBlockDescriptors(List<BundleFile.StorageBlock> blocks, long startCompressedOffset, out long totalCompressed)
+        {
+            var result = new CachedBlockInfo[blocks.Count];
+            long compPos = startCompressedOffset;
+            long uncompPos = 0;
+            totalCompressed = 0;
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                var b = blocks[i];
+                int compSize = checked((int)b.compressedSize);
+                int uncompSize = checked((int)b.uncompressedSize);
+                result[i] = new CachedBlockInfo(uncompPos, uncompSize, compPos, compSize, b.flags);
+                compPos += compSize;
+                uncompPos += uncompSize;
+                totalCompressed += compSize;
+            }
+            return result;
+        }
+
+        private static byte[] DecodeBlb3Block(IBlockSource source, in CachedBlockInfo block, byte[] blockKey)
+        {
+            var compression = (CompressionType)(block.Flags & StorageBlockFlags.CompressionTypeMask);
+            int expected = block.UncompressedSize;
+            int compressed = block.CompressedSize;
+            if (compression == CompressionType.Lzma)
+            {
+                var compBytes = GC.AllocateUninitializedArray<byte>(compressed);
+                source.ReadRaw(block.CompressedOffset, compBytes);
+                var output = GC.AllocateUninitializedArray<byte>(expected);
+                using var inStream = new MemoryStream(compBytes, writable: false);
+                using var outStream = new MemoryStream(output, writable: true);
+                SevenZipHelper.StreamDecompress(inStream, outStream, compressed, expected);
+                if (outStream.Position != expected)
+                    throw new InvalidDataException("Incorrect BLB3 LZMA output size.");
+                return output;
             }
 
-            files = ReadEntries(data, nodes);
+            if (compression is not (CompressionType.None or CompressionType.Oodle or CompressionType.Lz4 or CompressionType.Lz4HC))
+                throw new InvalidDataException($"Unsupported BLB3 compression type: {compression}.");
+
+            var inputBuffer = ArrayPool<byte>.Shared.Rent(compressed);
+            try
+            {
+                var input = inputBuffer.AsSpan(0, compressed);
+                source.ReadRaw(block.CompressedOffset, input);
+                if (compression != CompressionType.Oodle || input.Length > 6)
+                    MihoyoBlockCipher.DecryptBlb3(blockKey, input);
+
+                if (compression == CompressionType.None)
+                {
+                    if (compressed != expected)
+                        throw new InvalidDataException("Incorrect uncompressed BLB3 block size.");
+                    var raw = GC.AllocateUninitializedArray<byte>(expected);
+                    input.CopyTo(raw);
+                    return raw;
+                }
+
+                var output = GC.AllocateUninitializedArray<byte>(expected);
+                var written = compression == CompressionType.Oodle
+                    ? OodleHelper.Decompress(input, output)
+                    : LZ4.Instance.Decompress(input, output);
+                if (written != expected)
+                    throw new InvalidDataException($"BLB3 {compression} produced {written} bytes, expected {expected}.");
+                return output;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(inputBuffer, clearArray: true);
+            }
+        }
+
+        private static byte[] DecodeHygBlock(IBlockSource source, in CachedBlockInfo block, int blockIndex)
+        {
+            var compType = (CompressionType)block.Flags;
+            switch (compType)
+            {
+                case CompressionType.None when block.CompressedSize == block.UncompressedSize:
+                    {
+                        var output = GC.AllocateUninitializedArray<byte>(block.CompressedSize);
+                        source.ReadRaw(block.CompressedOffset, output);
+                        return output;
+                    }
+                case CompressionType.Lz4:
+                case CompressionType.Lz4HC:
+                case CompressionType.Lz4Mr0k:
+                    {
+                        int inputSize = block.CompressedSize;
+                        int outputSize = block.UncompressedSize;
+                        if (outputSize > 255L * inputSize + 16)
+                            throw new InvalidDataException("Invalid HYG LZ4 block length.");
+                        var rentedInput = ArrayPool<byte>.Shared.Rent(inputSize);
+                        try
+                        {
+                            var input = rentedInput.AsSpan(0, inputSize);
+                            source.ReadRaw(block.CompressedOffset, input);
+                            if ((int)block.Flags == 5)
+                                MihoyoBlockCipher.DecryptHyg(input, (uint)inputSize, (uint)outputSize);
+                            var output = GC.AllocateUninitializedArray<byte>(outputSize);
+                            var written = LZ4.Instance.Decompress(input, output);
+                            if (written != outputSize)
+                                throw new InvalidDataException($"HYG LZ4 produced {written} bytes, expected {outputSize}.");
+                            return output;
+                        }
+                        finally
+                        {
+                            ArrayPool<byte>.Shared.Return(rentedInput, clearArray: true);
+                        }
+                    }
+                default:
+                    throw new InvalidDataException($"Unsupported HYG block flags {(int)block.Flags}.");
+            }
+        }
+
+        private static void ValidateNodePaths(List<BundleFile.Node> nodes)
+        {
+            foreach (var node in nodes)
+            {
+                if (string.IsNullOrWhiteSpace(node.path) || Path.IsPathRooted(node.path) || node.path.Contains(':') ||
+                    Array.Exists(node.path.Split('/', '\\'), part => part.TrimEnd(' ') == ".."))
+                    throw new InvalidDataException("Invalid archive entry path.");
+            }
+        }
+
+        private static List<StreamFile> OpenArchiveEntries(CachedArchive archive, List<BundleFile.Node> nodes)
+        {
+            var files = new List<StreamFile>(nodes.Count);
+            foreach (var node in nodes)
+            {
+                files.Add(new StreamFile
+                {
+                    path = node.path,
+                    fileName = Path.GetFileName(node.path),
+                    stream = archive.OpenEntry(node.offset, node.size)
+                });
+            }
+            return files;
         }
 
         private static void CheckTable(long offset, int count, int elementSize, long length)

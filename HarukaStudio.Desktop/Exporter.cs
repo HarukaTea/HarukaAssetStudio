@@ -17,7 +17,7 @@ namespace HarukaStudio.Desktop
             var m_Texture2D = (Texture2D)item.Asset;
             if (Properties.Settings.Default.convertTexture)
             {
-                bool isHDR = m_Texture2D.m_TextureFormat == TextureFormat.RGBAHalf && Properties.Settings.Default.enableHDR;
+                bool isHDR = HdrTexture.IsHdrFormat(m_Texture2D.m_TextureFormat) && Properties.Settings.Default.enableHDR;
 
                 var type = Properties.Settings.Default.convertType;
                 if (isHDR)
@@ -29,10 +29,9 @@ namespace HarukaStudio.Desktop
 
                 if (isHDR)
                 {
-                    WriteHdr(m_Texture2D, exportFullPath);
-
-                    return true;
-                } else
+                    return HdrTexture.TryWriteHdr(m_Texture2D, exportFullPath);
+                }
+                else
                 {
                     var image = m_Texture2D.ConvertToImage(true);
 
@@ -58,44 +57,6 @@ namespace HarukaStudio.Desktop
                     return false;
                 m_Texture2D.image_data.WriteData(exportFullPath, overwrite: false);
                 return true;
-            }
-        }
-
-        private static void WriteHdr(Texture2D texture, string path)
-        {
-            int width = texture.m_Width, height = texture.m_Height;
-            if (width <= 0 || height <= 0 || checked((long)width * height * 8) > texture.image_data.Size)
-                throw new InvalidDataException("Invalid RGBAHalf texture dimensions or payload length.");
-
-            var pixels = texture.image_data.GetData();
-            var row = new byte[width * 4];
-            var header = $"#?RADIANCE\nPRIMARIES=0 0 0 0 0 0 0 0\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n";
-            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            file.Write(Encoding.ASCII.GetBytes(header));
-            for (int y = height - 1; y >= 0; y--)
-            {
-                int src = y * width * 8;
-                for (int dst = 0; dst < row.Length; dst += 4, src += 8)
-                {
-                    float r = Half.ToHalf(pixels, src);
-                    float g = Half.ToHalf(pixels, src + 2);
-                    float b = Half.ToHalf(pixels, src + 4);
-                    float max = Math.Max(r, Math.Max(g, b));
-                    if (max < 1e-32f)
-                    {
-                        row.AsSpan(dst, 4).Clear();
-                        continue;
-                    }
-
-                    // RGBE encoding adapted from https://github.com/Opioid/rgbe/blob/master/encode.go
-                    float scale = (float)Double.Frexp(max, out int exponent);
-                    scale *= 256.0f / max;
-                    row[dst] = (byte)(r * scale);
-                    row[dst + 1] = (byte)(g * scale);
-                    row[dst + 2] = (byte)(b * scale);
-                    row[dst + 3] = (byte)(exponent + 128);
-                }
-                file.Write(row);
             }
         }
 
@@ -349,7 +310,9 @@ namespace HarukaStudio.Desktop
         private static bool TryExportFile(string dir, AssetItem item, string extension, out string fullPath)
         {
             var fileName = FixFileName(item.Text);
-            fullPath = Path.Combine(dir, $"{fileName}{extension}");
+            var safeExt = SafePath.SanitizeExtension(extension);
+            fullPath = Path.Combine(dir, $"{fileName}{safeExt}");
+            SafePath.EnsureUnderRoot(dir, fullPath);
             if (!File.Exists(fullPath))
             {
                 Directory.CreateDirectory(dir);
@@ -359,7 +322,8 @@ namespace HarukaStudio.Desktop
             {
                 for (int i = 1; i < int.MaxValue; i++)
                 {
-                    fullPath = Path.Combine(dir, $"{fileName} ({i}){extension}");
+                    fullPath = Path.Combine(dir, $"{fileName} ({i}){safeExt}");
+                    SafePath.EnsureUnderRoot(dir, fullPath);
                     if (!File.Exists(fullPath))
                     {
                         return true;
@@ -372,6 +336,7 @@ namespace HarukaStudio.Desktop
         {
             var fileName = FixFileName(item.Text);
             fullPath = Path.Combine(dir, fileName);
+            SafePath.EnsureUnderRoot(dir, fullPath);
             if (!Directory.Exists(fullPath))
             {
                 return true;
@@ -381,6 +346,7 @@ namespace HarukaStudio.Desktop
                 for (int i = 1; i < int.MaxValue; i++)
                 {
                     fullPath = Path.Combine(dir, $"{fileName} ({i})");
+                    SafePath.EnsureUnderRoot(dir, fullPath);
                     if (!Directory.Exists(fullPath))
                     {
                         return true;
@@ -406,7 +372,7 @@ namespace HarukaStudio.Desktop
             if (!TryExportFolder(exportPath, item, out var exportFullPath))
                 return false;
 
-            exportFullPath = Path.Combine(exportFullPath, item.Text + ".fbx");
+            exportFullPath = Path.Combine(exportFullPath, FixFileName(item.Text) + ".fbx");
             var m_Animator = (Animator)item.Asset;
             var options = new ModelConverter.Options()
             {
@@ -609,10 +575,6 @@ namespace HarukaStudio.Desktop
             }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
         }
 
-        public static string FixFileName(string str)
-        {
-            if (str.Length >= 260) return Path.GetRandomFileName();
-            return Path.GetInvalidFileNameChars().Aggregate(str, (current, c) => current.Replace(c, '_'));
-        }
+        public static string FixFileName(string str) => SafePath.SanitizeFileName(str);
     }
 }

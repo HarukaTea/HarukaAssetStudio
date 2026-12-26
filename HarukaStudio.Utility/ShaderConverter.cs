@@ -23,10 +23,11 @@ namespace HarukaStudio
 
         private static string Convert(Shader shader, bool preview)
         {
-            if (shader.m_SubProgramBlob != null) //5.3 - 5.4
+            if (shader.HasSubProgramBlob) //5.3 - 5.4
             {
+                var subProgramBlob = shader.ReadSubProgramBlob();
                 var decompressedBytes = new byte[shader.decompressedSize];
-                var numWrite = LZ4.Instance.Decompress(shader.m_SubProgramBlob, decompressedBytes);
+                var numWrite = LZ4.Instance.Decompress(subProgramBlob, decompressedBytes);
                 if (numWrite != shader.decompressedSize)
                 {
                     throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {shader.decompressedSize} bytes");
@@ -39,7 +40,7 @@ namespace HarukaStudio
                 }
             }
 
-            if (shader.compressedBlob != null) //5.5 and up
+            if (shader.HasCompressedBlob) //5.5 and up
             {
                 return ConvertSerializedShader(shader, preview);
             }
@@ -49,6 +50,7 @@ namespace HarukaStudio
 
         private static string ConvertSerializedShader(Shader shader, bool preview)
         {
+            var compressedBlob = shader.ReadCompressedBlob();
             var length = shader.platforms.Length;
             var shaderPrograms = new ShaderProgram[length];
             var isPlanet = shader.assetsFile.game.Type == GameType.Planet;
@@ -84,11 +86,11 @@ namespace HarukaStudio
                     var decompressedBytes = new byte[decompressedLength];
                     if (shader.assetsFile.game.Type.IsGI())
                     {
-                        Buffer.BlockCopy(shader.compressedBlob, (int)offset, decompressedBytes, 0, (int)decompressedLength);
+                        Buffer.BlockCopy(compressedBlob, (int)offset, decompressedBytes, 0, (int)decompressedLength);
                     }
                     else
                     {
-                        var compressed = shader.compressedBlob.AsSpan((int)offset, (int)compressedLength);
+                        var compressed = compressedBlob.AsSpan((int)offset, (int)compressedLength);
                         int numWrite;
                         if (isPlanet && compressed.Length >= sizeof(uint)
                             && BinaryPrimitives.ReadUInt32LittleEndian(compressed) == 0xFD2FB528)
@@ -323,17 +325,29 @@ namespace HarukaStudio
 
             sb.Append(ConvertSerializedShaderRTBlendState(m_State.rtBlend, m_State.rtSeparateBlend));
 
-            if (m_State.alphaToMask.val > 0f)
+            if (HasProp(m_State.alphaToMask))
+            {
+                sb.Append($"  AlphaToMask [{m_State.alphaToMask.name}]\n");
+            }
+            else if (m_State.alphaToMask.val > 0f)
             {
                 sb.Append("  AlphaToMask On\n");
             }
 
-            if (m_State.zClip?.val != 1f) //ZClip On
+            if (HasProp(m_State.zClip))
+            {
+                sb.Append($"  ZClip [{m_State.zClip.name}]\n");
+            }
+            else if (m_State.zClip != null && m_State.zClip.val != 1f) //ZClip On
             {
                 sb.Append("  ZClip Off\n");
             }
 
-            if (m_State.zTest.val != 4f) //ZTest LEqual
+            if (HasProp(m_State.zTest))
+            {
+                sb.Append($"  ZTest [{m_State.zTest.name}]\n");
+            }
+            else if (m_State.zTest.val != 4f) //ZTest LEqual
             {
                 sb.Append("  ZTest ");
                 switch (m_State.zTest.val) //enum CompareFunction
@@ -367,12 +381,20 @@ namespace HarukaStudio
                 sb.Append("\n");
             }
 
-            if (m_State.zWrite.val != 1f) //ZWrite On
+            if (HasProp(m_State.zWrite))
+            {
+                sb.Append($"  ZWrite [{m_State.zWrite.name}]\n");
+            }
+            else if (m_State.zWrite.val != 1f) //ZWrite On
             {
                 sb.Append("  ZWrite Off\n");
             }
 
-            if (m_State.culling.val != 2f) //Cull Back
+            if (HasProp(m_State.culling))
+            {
+                sb.Append($"  Cull [{m_State.culling.name}]\n");
+            }
+            else if (m_State.culling.val != 2f) //Cull Back
             {
                 sb.Append("  Cull ");
                 switch (m_State.culling.val) //enum CullMode
@@ -387,58 +409,41 @@ namespace HarukaStudio
                 sb.Append("\n");
             }
 
-            if (m_State.offsetFactor.val != 0f || m_State.offsetUnits.val != 0f)
+            if (HasProp(m_State.offsetFactor) || HasProp(m_State.offsetUnits) ||
+                m_State.offsetFactor.val != 0f || m_State.offsetUnits.val != 0f)
             {
-                sb.Append($"  Offset {m_State.offsetFactor.val}, {m_State.offsetUnits.val}\n");
+                sb.Append($"  Offset {FormatShaderFloat(m_State.offsetFactor)}, {FormatShaderFloat(m_State.offsetUnits)}\n");
             }
 
-            if (m_State.stencilRef.val != 0f ||
-                m_State.stencilReadMask.val != 255f ||
-                m_State.stencilWriteMask.val != 255f ||
-                m_State.stencilOp.pass.val != 0f ||
-                m_State.stencilOp.fail.val != 0f ||
-                m_State.stencilOp.zFail.val != 0f ||
-                m_State.stencilOp.comp.val != 8f ||
-                m_State.stencilOpFront.pass.val != 0f ||
-                m_State.stencilOpFront.fail.val != 0f ||
-                m_State.stencilOpFront.zFail.val != 0f ||
-                m_State.stencilOpFront.comp.val != 8f ||
-                m_State.stencilOpBack.pass.val != 0f ||
-                m_State.stencilOpBack.fail.val != 0f ||
-                m_State.stencilOpBack.zFail.val != 0f ||
-                m_State.stencilOpBack.comp.val != 8f)
+            if (HasProp(m_State.stencilRef) || m_State.stencilRef.val != 0f ||
+                HasProp(m_State.stencilReadMask) || m_State.stencilReadMask.val != 255f ||
+                HasProp(m_State.stencilWriteMask) || m_State.stencilWriteMask.val != 255f ||
+                HasNonDefaultStencilOp(m_State.stencilOp) ||
+                HasNonDefaultStencilOp(m_State.stencilOpFront) ||
+                HasNonDefaultStencilOp(m_State.stencilOpBack))
             {
                 sb.Append("  Stencil {\n");
-                if (m_State.stencilRef.val != 0f)
+                if (HasProp(m_State.stencilRef) || m_State.stencilRef.val != 0f)
                 {
-                    sb.Append($"   Ref {m_State.stencilRef.val}\n");
+                    sb.Append($"   Ref {FormatShaderFloat(m_State.stencilRef)}\n");
                 }
-                if (m_State.stencilReadMask.val != 255f)
+                if (HasProp(m_State.stencilReadMask) || m_State.stencilReadMask.val != 255f)
                 {
-                    sb.Append($"   ReadMask {m_State.stencilReadMask.val}\n");
+                    sb.Append($"   ReadMask {FormatShaderFloat(m_State.stencilReadMask)}\n");
                 }
-                if (m_State.stencilWriteMask.val != 255f)
+                if (HasProp(m_State.stencilWriteMask) || m_State.stencilWriteMask.val != 255f)
                 {
-                    sb.Append($"   WriteMask {m_State.stencilWriteMask.val}\n");
+                    sb.Append($"   WriteMask {FormatShaderFloat(m_State.stencilWriteMask)}\n");
                 }
-                if (m_State.stencilOp.pass.val != 0f ||
-                    m_State.stencilOp.fail.val != 0f ||
-                    m_State.stencilOp.zFail.val != 0f ||
-                    m_State.stencilOp.comp.val != 8f)
+                if (HasNonDefaultStencilOp(m_State.stencilOp))
                 {
                     sb.Append(ConvertSerializedStencilOp(m_State.stencilOp, ""));
                 }
-                if (m_State.stencilOpFront.pass.val != 0f ||
-                    m_State.stencilOpFront.fail.val != 0f ||
-                    m_State.stencilOpFront.zFail.val != 0f ||
-                    m_State.stencilOpFront.comp.val != 8f)
+                if (HasNonDefaultStencilOp(m_State.stencilOpFront))
                 {
                     sb.Append(ConvertSerializedStencilOp(m_State.stencilOpFront, "Front"));
                 }
-                if (m_State.stencilOpBack.pass.val != 0f ||
-                    m_State.stencilOpBack.fail.val != 0f ||
-                    m_State.stencilOpBack.zFail.val != 0f ||
-                    m_State.stencilOpBack.comp.val != 8f)
+                if (HasNonDefaultStencilOp(m_State.stencilOpBack))
                 {
                     sb.Append(ConvertSerializedStencilOp(m_State.stencilOpBack, "Back"));
                 }
@@ -508,6 +513,17 @@ namespace HarukaStudio
             return sb.ToString();
         }
 
+        private static bool HasProp(SerializedShaderFloatValue v) => v != null && !string.IsNullOrEmpty(v.name);
+
+        private static string FormatShaderFloat(SerializedShaderFloatValue v)
+            => HasProp(v) ? $"[{v.name}]" : v.val.ToString(CultureInfo.InvariantCulture);
+
+        private static bool HasNonDefaultStencilOp(SerializedStencilOp op) =>
+            HasProp(op.pass) || op.pass.val != 0f ||
+            HasProp(op.fail) || op.fail.val != 0f ||
+            HasProp(op.zFail) || op.zFail.val != 0f ||
+            HasProp(op.comp) || op.comp.val != 8f;
+
         private static string ConvertSerializedStencilOp(SerializedStencilOp stencilOp, string suffix)
         {
             var sb = new StringBuilder();
@@ -520,6 +536,7 @@ namespace HarukaStudio
 
         private static string ConvertStencilOp(SerializedShaderFloatValue op)
         {
+            if (HasProp(op)) return $"[{op.name}]";
             switch (op.val)
             {
                 case 0f:
@@ -544,6 +561,7 @@ namespace HarukaStudio
 
         private static string ConvertStencilComp(SerializedShaderFloatValue comp)
         {
+            if (HasProp(comp)) return $"[{comp.name}]";
             switch (comp.val)
             {
                 case 0f:
@@ -574,10 +592,10 @@ namespace HarukaStudio
             for (var i = 0; i < rtBlend.Count; i++)
             {
                 var blend = rtBlend[i];
-                if (blend.srcBlend.val != 1f ||
-                    blend.destBlend.val != 0f ||
-                    blend.srcBlendAlpha.val != 1f ||
-                    blend.destBlendAlpha.val != 0f)
+                if (HasProp(blend.srcBlend) || blend.srcBlend.val != 1f ||
+                    HasProp(blend.destBlend) || blend.destBlend.val != 0f ||
+                    HasProp(blend.srcBlendAlpha) || blend.srcBlendAlpha.val != 1f ||
+                    HasProp(blend.destBlendAlpha) || blend.destBlendAlpha.val != 0f)
                 {
                     sb.Append("  Blend ");
                     if (i != 0 || rtSeparateBlend)
@@ -585,16 +603,16 @@ namespace HarukaStudio
                         sb.Append($"{i} ");
                     }
                     sb.Append($"{ConvertBlendFactor(blend.srcBlend)} {ConvertBlendFactor(blend.destBlend)}");
-                    if (blend.srcBlendAlpha.val != 1f ||
-                        blend.destBlendAlpha.val != 0f)
+                    if (HasProp(blend.srcBlendAlpha) || blend.srcBlendAlpha.val != 1f ||
+                        HasProp(blend.destBlendAlpha) || blend.destBlendAlpha.val != 0f)
                     {
                         sb.Append($", {ConvertBlendFactor(blend.srcBlendAlpha)} {ConvertBlendFactor(blend.destBlendAlpha)}");
                     }
                     sb.Append("\n");
                 }
 
-                if (blend.blendOp.val != 0f ||
-                    blend.blendOpAlpha.val != 0f)
+                if (HasProp(blend.blendOp) || blend.blendOp.val != 0f ||
+                    HasProp(blend.blendOpAlpha) || blend.blendOpAlpha.val != 0f)
                 {
                     sb.Append("  BlendOp ");
                     if (i != 0 || rtSeparateBlend)
@@ -602,41 +620,49 @@ namespace HarukaStudio
                         sb.Append($"{i} ");
                     }
                     sb.Append(ConvertBlendOp(blend.blendOp));
-                    if (blend.blendOpAlpha.val != 0f)
+                    if (HasProp(blend.blendOpAlpha) || blend.blendOpAlpha.val != 0f)
                     {
                         sb.Append($", {ConvertBlendOp(blend.blendOpAlpha)}");
                     }
                     sb.Append("\n");
                 }
 
-                var val = (int)blend.colMask.val;
-                if (val != 0xf)
+                if (HasProp(blend.colMask))
                 {
-                    sb.Append("  ColorMask ");
-                    if (val == 0)
+                    sb.Append($"  ColorMask [{blend.colMask.name}] {i}\n");
+                }
+                else
+                {
+                    var val = (int)blend.colMask.val;
+                    if (val != 0xf)
                     {
-                        sb.Append(0);
+                        sb.Append("  ColorMask ");
+                        if (val == 0)
+                        {
+                            sb.Append(0);
+                        }
+                        else
+                        {
+                            // Unity ColorWriteMask: Alpha=1, Blue=2, Green=4, Red=8
+                            if ((val & 0x8) != 0)
+                            {
+                                sb.Append("R");
+                            }
+                            if ((val & 0x4) != 0)
+                            {
+                                sb.Append("G");
+                            }
+                            if ((val & 0x2) != 0)
+                            {
+                                sb.Append("B");
+                            }
+                            if ((val & 0x1) != 0)
+                            {
+                                sb.Append("A");
+                            }
+                        }
+                        sb.Append($" {i}\n");
                     }
-                    else
-                    {
-                        if ((val & 0x2) != 0)
-                        {
-                            sb.Append("R");
-                        }
-                        if ((val & 0x4) != 0)
-                        {
-                            sb.Append("G");
-                        }
-                        if ((val & 0x8) != 0)
-                        {
-                            sb.Append("B");
-                        }
-                        if ((val & 0x1) != 0)
-                        {
-                            sb.Append("A");
-                        }
-                    }
-                    sb.Append($" {i}\n");
                 }
             }
             return sb.ToString();
@@ -644,6 +670,7 @@ namespace HarukaStudio
 
         private static string ConvertBlendOp(SerializedShaderFloatValue op)
         {
+            if (HasProp(op)) return $"[{op.name}]";
             switch (op.val)
             {
                 case 0f:
@@ -694,6 +721,7 @@ namespace HarukaStudio
 
         private static string ConvertBlendFactor(SerializedShaderFloatValue factor)
         {
+            if (HasProp(factor)) return $"[{factor.name}]";
             switch (factor.val)
             {
                 case 0f:

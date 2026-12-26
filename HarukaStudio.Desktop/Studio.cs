@@ -217,9 +217,9 @@ namespace HarukaStudio.Desktop
 
             int i = 0;
             string productName = null;
-            var objectCount = assetsManager.assetsFileList.Sum(x => x.Objects.Count);
-            var objectAssetItemDic = new Dictionary<Object, AssetItem>(objectCount);
-            var mihoyoBinDataNames = new Dictionary<MiHoYoBinData, (string Name, int? Hash)>();
+            var objectCount = assetsManager.assetsFileList.Sum(x => x.m_Objects.Count);
+            var assetItemByKey = new Dictionary<(SerializedFile File, long PathID), AssetItem>(objectCount);
+            var mihoyoBinDataNames = new Dictionary<(SerializedFile File, long PathID), (string Name, int? Hash)>();
             var containers = new List<(PPtr<Object>, string)>();
             Progress.Reset();
             Logger.Info($"Loading {objectCount} objects from {assetsManager.assetsFileList.Count} files.");
@@ -228,7 +228,7 @@ namespace HarukaStudio.Desktop
                 (file.originalPath ?? file.fullName, file.offset);
             var bundleNames = new Dictionary<(string Path, long Offset), string>();
 
-            var matchesMap = assetsManager.FilterData.CreateMatcher();
+            var matchesInfo = assetsManager.FilterData.CreateInfoMatcher();
             // AssetMap stores the name from IndexObject, which MiHoYoBinData itself lacks.
             foreach (var indexObject in assetsManager.assetsFileList.SelectMany(file => file.Objects.OfType<IndexObject>()))
             {
@@ -239,17 +239,20 @@ namespace HarukaStudio.Desktop
                         Logger.Info("Processing asset names has been cancelled !!");
                         return (string.Empty, []);
                     }
-                    if (index.Object.TryGet<MiHoYoBinData>(out var data))
+                    if (index.Object.TryResolveTarget(out var targetFile, out var targetPathID) &&
+                        targetFile.TryGetObjectInfo(targetPathID, out var targetInfo) &&
+                        SerializedFile.ResolveClassID(targetInfo.classID) == ClassIDType.MiHoYoBinData)
                     {
-                        mihoyoBinDataNames[data] = int.TryParse(name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
-                            ? (name, hash) : ($"BinFile #{data.m_PathID}", mihoyoBinDataNames.GetValueOrDefault(data).Hash);
+                        var key = (targetFile, targetPathID);
+                        mihoyoBinDataNames[key] = int.TryParse(name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
+                            ? (name, hash) : ($"BinFile #{targetPathID}", mihoyoBinDataNames.GetValueOrDefault(key).Hash);
                     }
                 }
             }
 
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
-                foreach (var asset in assetsFile.Objects)
+                foreach (var info in assetsFile.m_Objects)
                 {
                     if (assetsManager.tokenSource.IsCancellationRequested)
                     {
@@ -257,102 +260,104 @@ namespace HarukaStudio.Desktop
                         return (string.Empty, Array.Empty<SceneNode>().ToList());
                     }
 
-                    var selected = matchesMap(asset);
-                    if (asset is not AssetBundle && asset is not ResourceManager && !selected)
+                    var type = SerializedFile.ResolveClassID(info.classID);
+                    var selected = matchesInfo(assetsFile, type, info.m_PathID);
+                    if (type is not (ClassIDType.AssetBundle or ClassIDType.ResourceManager) && !selected)
                     {
-                        Logger.Verbose($"Skipping {(asset.Name.Length > 0 ? asset.Name : "unnamed asset")}: excluded by the filter.");
+                        Progress.Report(++i, objectCount);
                         continue;
                     }
 
-                    var assetItem = new AssetItem(asset);
-                    objectAssetItemDic.Add(asset, assetItem);
+                    var summary = assetsFile.ReadObjectSummary(info);
+                    var assetItem = new AssetItem(assetsFile, summary);
+                    assetItemByKey[(assetsFile, info.m_PathID)] = assetItem;
                     assetItem.UniqueID = "#" + i;
                     var exportable = false;
-                    switch (asset)
+                    switch (type)
                     {
-                        case Texture2D m_Texture2D:
-                            if (!string.IsNullOrEmpty(m_Texture2D.m_StreamData?.path))
-                                assetItem.FullSize = asset.byteSize + m_Texture2D.m_StreamData.size;
+                        case ClassIDType.Texture2D:
                             exportable = ClassIDType.Texture2D.CanExport();
                             break;
-                        case AudioClip m_AudioClip:
-                            if (!string.IsNullOrEmpty(m_AudioClip.m_Source))
-                                assetItem.FullSize = asset.byteSize + m_AudioClip.m_Size;
+                        case ClassIDType.AudioClip:
                             exportable = ClassIDType.AudioClip.CanExport();
                             break;
-                        case VideoClip m_VideoClip:
-                            if (!string.IsNullOrEmpty(m_VideoClip.m_OriginalPath))
-                                assetItem.FullSize = asset.byteSize + m_VideoClip.m_ExternalResources.m_Size;
+                        case ClassIDType.VideoClip:
                             exportable = ClassIDType.VideoClip.CanExport();
                             break;
-                        case PlayerSettings m_PlayerSettings:
-                            productName = m_PlayerSettings.productName;
+                        case ClassIDType.PlayerSettings:
+                            if (assetsFile.TryGetKeptObject(info.m_PathID, out var psObj) && psObj is PlayerSettings m_PlayerSettings)
+                                productName = m_PlayerSettings.productName;
                             exportable = ClassIDType.PlayerSettings.CanExport();
                             break;
-                        case AssetBundle m_AssetBundle:
-                            var bundleName = m_AssetBundle.Name;
-                            if (useBundleName && !string.IsNullOrEmpty(bundleName))
+                        case ClassIDType.AssetBundle:
+                            if (assetsFile.TryGetKeptObject(info.m_PathID, out var abObj) && abObj is AssetBundle m_AssetBundle)
                             {
-                                // Without an explicit preload link, only an unambiguous owner can name the asset.
-                                var location = BundleLocation(assetsFile);
-                                if (!bundleNames.TryAdd(location, bundleName) && bundleNames[location] != bundleName)
-                                    bundleNames[location] = null;
-                            }
-                            if (!SkipContainer)
-                            {
-                                foreach (var m_Container in m_AssetBundle.m_Container)
+                                var bundleName = m_AssetBundle.Name;
+                                if (useBundleName && !string.IsNullOrEmpty(bundleName))
                                 {
-                                    var preloadIndex = m_Container.Value.preloadIndex;
-                                    var preloadSize = m_Container.Value.preloadSize;
-                                    var preloadEnd = preloadIndex + preloadSize;
-
-                                    switch (preloadIndex)
+                                    // Without an explicit preload link, only an unambiguous owner can name the asset.
+                                    var location = BundleLocation(assetsFile);
+                                    if (!bundleNames.TryAdd(location, bundleName) && bundleNames[location] != bundleName)
+                                        bundleNames[location] = null;
+                                }
+                                if (!SkipContainer)
+                                {
+                                    foreach (var m_Container in m_AssetBundle.m_Container)
                                     {
-                                        case int n when n < 0:
-                                            Logger.Warning($"preloadIndex {preloadIndex} is out of preloadTable range");
-                                            break;
-                                        default:
-                                            string containerName = useBundleName && !string.IsNullOrEmpty(bundleName) && int.TryParse(m_Container.Key, out _)
-                                                ? bundleName : m_Container.Key;
-                                            for (int k = preloadIndex; k < preloadEnd; k++)
-                                            {
-                                                try
+                                        var preloadIndex = m_Container.Value.preloadIndex;
+                                        var preloadSize = m_Container.Value.preloadSize;
+                                        var preloadEnd = preloadIndex + preloadSize;
+
+                                        switch (preloadIndex)
+                                        {
+                                            case int n when n < 0:
+                                                Logger.Warning($"preloadIndex {preloadIndex} is out of preloadTable range");
+                                                break;
+                                            default:
+                                                string containerName = useBundleName && !string.IsNullOrEmpty(bundleName) && int.TryParse(m_Container.Key, out _)
+                                                    ? bundleName : m_Container.Key;
+                                                for (int k = preloadIndex; k < preloadEnd; k++)
                                                 {
-                                                    containers.Add((m_AssetBundle.m_PreloadTable[k], containerName));
-                                                } catch
-                                                {
-                                                    Logger.Info($"Failed to add container {m_Container.Key}");
+                                                    try
+                                                    {
+                                                        containers.Add((m_AssetBundle.m_PreloadTable[k], containerName));
+                                                    }
+                                                    catch
+                                                    {
+                                                        Logger.Info($"Failed to add container {m_Container.Key}");
+                                                    }
                                                 }
-                                            }
-                                            break;
+                                                break;
+                                        }
                                     }
                                 }
                             }
-
                             exportable = ClassIDType.AssetBundle.CanExport();
                             break;
-                        case IndexObject:
+                        case ClassIDType.IndexObject:
                             exportable = ClassIDType.IndexObject.CanExport();
                             break;
-                        case ResourceManager m_ResourceManager:
-                            foreach (var m_Container in m_ResourceManager.m_Container)
+                        case ClassIDType.ResourceManager:
+                            if (assetsFile.TryGetKeptObject(info.m_PathID, out var rmObj) && rmObj is ResourceManager m_ResourceManager)
                             {
-                                containers.Add((m_Container.Value, m_Container.Key));
+                                foreach (var m_Container in m_ResourceManager.m_Container)
+                                {
+                                    containers.Add((m_Container.Value, m_Container.Key));
+                                }
                             }
-
                             exportable = ClassIDType.ResourceManager.CanExport();
                             break;
-                        case Mesh _ when ClassIDType.Mesh.CanExport():
-                        case TextAsset _ when ClassIDType.TextAsset.CanExport():
-                        case AnimationClip _ when ClassIDType.AnimationClip.CanExport():
-                        case Font _ when ClassIDType.Font.CanExport():
-                        case MovieTexture _ when ClassIDType.MovieTexture.CanExport():
-                        case Sprite _ when ClassIDType.Sprite.CanExport():
-                        case Material _ when ClassIDType.Material.CanExport():
-                        case MiHoYoBinData _ when ClassIDType.MiHoYoBinData.CanExport():
-                        case Shader _ when ClassIDType.Shader.CanExport():
-                        case Animator _ when ClassIDType.Animator.CanExport():
-                        case MonoBehaviour _ when ClassIDType.MonoBehaviour.CanExport():
+                        case ClassIDType.Mesh when ClassIDType.Mesh.CanExport():
+                        case ClassIDType.TextAsset when ClassIDType.TextAsset.CanExport():
+                        case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanExport():
+                        case ClassIDType.Font when ClassIDType.Font.CanExport():
+                        case ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanExport():
+                        case ClassIDType.Sprite when ClassIDType.Sprite.CanExport():
+                        case ClassIDType.Material when ClassIDType.Material.CanExport():
+                        case ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanExport():
+                        case ClassIDType.Shader when ClassIDType.Shader.CanExport():
+                        case ClassIDType.Animator when ClassIDType.Animator.CanExport():
+                        case ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanExport():
                             exportable = true;
                             break;
                     }
@@ -367,18 +372,18 @@ namespace HarukaStudio.Desktop
                     Progress.Report(++i, objectCount);
                 }
             }
-            foreach (var (data, indexed) in mihoyoBinDataNames)
+            foreach (var (key, indexed) in mihoyoBinDataNames)
             {
                 if (assetsManager.tokenSource.IsCancellationRequested)
                 {
                     Logger.Info("Processing asset names has been cancelled !!");
                     return (string.Empty, Array.Empty<SceneNode>().ToList());
                 }
-                if (objectAssetItemDic.TryGetValue(data, out var assetItem))
+                if (assetItemByKey.TryGetValue(key, out var assetItem))
                 {
                     assetItem.Text = indexed.Name;
                     if (indexed.Hash is int hash)
-                        assetItem.Container = bundleNames.GetValueOrDefault(BundleLocation(data.assetsFile)) ?? hash.ToString();
+                        assetItem.Container = bundleNames.GetValueOrDefault(BundleLocation(key.File)) ?? hash.ToString();
                 }
             }
             if (!SkipContainer)
@@ -390,12 +395,10 @@ namespace HarukaStudio.Desktop
                         Logger.Info("Processing containers been cancelled !!");
                         return (string.Empty, Array.Empty<SceneNode>().ToList());
                     }
-                    if (pptr.TryGet(out var obj))
+                    if (pptr.TryResolveTarget(out var targetFile, out var targetPathID) &&
+                        assetItemByKey.TryGetValue((targetFile, targetPathID), out var item))
                     {
-                        if (objectAssetItemDic.ContainsKey(obj))
-                        {
-                            objectAssetItemDic[obj].Container = container;
-                        }
+                        item.Container = container;
                     }
                 }
                 containers.Clear();
@@ -427,12 +430,6 @@ namespace HarukaStudio.Desktop
                             return (string.Empty, Array.Empty<SceneNode>().ToList());
                         }
 
-                        if (obj is not GameObject && !matchesMap(obj))
-                        {
-                            Logger.Verbose($"Skipping {(obj.Name.Length > 0 ? obj.Name : "unnamed asset")}: excluded by the filter.");
-                            continue;
-                        }
-
                         if (obj is GameObject m_GameObject)
                         {
                             if (!treeNodeDictionary.TryGetValue(m_GameObject, out var currentNode))
@@ -443,31 +440,28 @@ namespace HarukaStudio.Desktop
 
                             foreach (var pptr in m_GameObject.m_Components)
                             {
-                                if (pptr.TryGet(out var m_Component))
+                                if (pptr.TryResolveTarget(out var compFile, out var compPathID) &&
+                                    assetItemByKey.TryGetValue((compFile, compPathID), out var compItem))
                                 {
-                                    if (objectAssetItemDic.ContainsKey(m_Component))
-                                    {
-                                        objectAssetItemDic[m_Component].TreeNode = currentNode;
-                                    }
-                                    
+                                    compItem.TreeNode = currentNode;
+                                }
+
+                                if (pptr.TryGetKept<Component>(out var m_Component))
+                                {
                                     if (m_Component is MeshFilter m_MeshFilter)
                                     {
-                                        if (m_MeshFilter.m_Mesh.TryGet(out var m_Mesh))
+                                        if (m_MeshFilter.m_Mesh.TryResolveTarget(out var meshFile, out var meshPathID) &&
+                                            assetItemByKey.TryGetValue((meshFile, meshPathID), out var meshItem))
                                         {
-                                            if (objectAssetItemDic.ContainsKey(m_Mesh))
-                                            {
-                                                objectAssetItemDic[m_Mesh].TreeNode = currentNode;
-                                            }
+                                            meshItem.TreeNode = currentNode;
                                         }
                                     }
                                     else if (m_Component is SkinnedMeshRenderer m_SkinnedMeshRenderer)
                                     {
-                                        if (m_SkinnedMeshRenderer.m_Mesh.TryGet(out var m_Mesh))
+                                        if (m_SkinnedMeshRenderer.m_Mesh.TryResolveTarget(out var meshFile, out var meshPathID) &&
+                                            assetItemByKey.TryGetValue((meshFile, meshPathID), out var meshItem))
                                         {
-                                            if (objectAssetItemDic.ContainsKey(m_Mesh))
-                                            {
-                                                objectAssetItemDic[m_Mesh].TreeNode = currentNode;
-                                            }
+                                            meshItem.TreeNode = currentNode;
                                         }
                                     }
                                 }
@@ -477,9 +471,9 @@ namespace HarukaStudio.Desktop
 
                             if (m_GameObject.m_Transform != null)
                             {
-                                if (m_GameObject.m_Transform.m_Father.TryGet(out var m_Father))
+                                if (m_GameObject.m_Transform.m_Father.TryGetKept<Transform>(out var m_Father))
                                 {
-                                    if (m_Father.m_GameObject.TryGet(out var parentGameObject))
+                                    if (m_Father.m_GameObject.TryGetKept<GameObject>(out var parentGameObject))
                                     {
                                         if (!treeNodeDictionary.TryGetValue(parentGameObject, out var parentGameObjectNode))
                                         {
@@ -519,7 +513,7 @@ namespace HarukaStudio.Desktop
             }
             treeNodeDictionary.Clear();
 
-            objectAssetItemDic.Clear();
+            assetItemByKey.Clear();
 
             return (productName, treeNodeCollection);
         }
@@ -589,7 +583,7 @@ namespace HarukaStudio.Desktop
                         case AssetGroupOption.ByContainer: //container path
                             if (!string.IsNullOrEmpty(asset.Container))
                             {
-                                exportPath = Path.HasExtension(asset.Container) ? Path.Combine(savePath, Path.GetDirectoryName(asset.Container)) : Path.Combine(savePath, asset.Container);
+                                exportPath = SafePath.CombineContainerDirectory(savePath, asset.Container);
                             }
                             else
                             {
@@ -598,7 +592,7 @@ namespace HarukaStudio.Desktop
                             break;
                         case AssetGroupOption.BySource: //source file
                             exportPath = asset.RawSourcePath != null
-                                ? Path.Combine(savePath, Path.GetFileName(asset.RawSourcePath) + "_export")
+                                ? Path.Combine(savePath, SafePath.SanitizeFileName(Path.GetFileName(asset.RawSourcePath)) + "_export")
                                 : asset.SourceFile.GetSourceExportDirectory(savePath);
                             break;
                         default:
@@ -855,7 +849,7 @@ namespace HarukaStudio.Desktop
                         StatusStripUpdate($"正在导出 {gameObject.m_Name}");
                         try
                         {
-                            var subExportPath = Path.Combine(exportPath, gameObject.m_Name) + Path.DirectorySeparatorChar;
+                            var subExportPath = Path.Combine(exportPath, FixFileName(gameObject.m_Name)) + Path.DirectorySeparatorChar;
                             ExportGameObject(gameObject, subExportPath, animationList);
                             StatusStripUpdate($"已导出 {gameObject.m_Name}");
                         }
@@ -918,7 +912,8 @@ namespace HarukaStudio.Desktop
                     GetSelectedParentNode(node.Nodes, gameObjects);
                     if (gameObjects.Count > 0)
                     {
-                        var subExportPath = exportPath + Path.Combine(node.Text, FixFileName(node.Text) + ".fbx");
+                        var safeNodeName = FixFileName(node.Text);
+                        var subExportPath = Path.Combine(exportPath, safeNodeName, safeNodeName + ".fbx");
                         try
                         {
                             ExportGameObjectMerge(gameObjects, subExportPath, animationList);

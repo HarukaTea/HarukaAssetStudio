@@ -311,6 +311,8 @@ namespace HarukaStudio
             iMesh.hasColor = mesh.m_Colors?.Length > 0;
 
             int firstFace = 0;
+            var staticVertexRemap = combine ? new Dictionary<int, int>() : null;
+            var staticUsedVertices = combine ? new List<int>() : null;
             for (int i = 0; i < mesh.m_SubMeshes.Count; i++)
             {
                 int numFaces = (int)mesh.m_SubMeshes[i].indexCount / 3;
@@ -331,7 +333,7 @@ namespace HarukaStudio
                 }
                 ImportedMaterial iMat = ConvertMaterial(mat);
                 iSubmesh.Material = iMat.Name;
-                iSubmesh.BaseVertex = (int)mesh.m_SubMeshes[i].firstVertex;
+                iSubmesh.BaseVertex = combine ? 0 : (int)mesh.m_SubMeshes[i].firstVertex;
 
                 //Face
                 iSubmesh.FaceList = new List<ImportedFace>(numFaces);
@@ -340,9 +342,21 @@ namespace HarukaStudio
                 {
                     var face = new ImportedFace();
                     face.VertexIndices = new int[3];
-                    face.VertexIndices[0] = (int)(mesh.m_Indices[f * 3 + 2] - submesh.firstVertex);
-                    face.VertexIndices[1] = (int)(mesh.m_Indices[f * 3 + 1] - submesh.firstVertex);
-                    face.VertexIndices[2] = (int)(mesh.m_Indices[f * 3] - submesh.firstVertex);
+                    if (combine)
+                    {
+                        int i0 = (int)mesh.m_Indices[f * 3 + 2];
+                        int i1 = (int)mesh.m_Indices[f * 3 + 1];
+                        int i2 = (int)mesh.m_Indices[f * 3];
+                        face.VertexIndices[0] = RemapStaticVertex(i0, staticVertexRemap, staticUsedVertices);
+                        face.VertexIndices[1] = RemapStaticVertex(i1, staticVertexRemap, staticUsedVertices);
+                        face.VertexIndices[2] = RemapStaticVertex(i2, staticVertexRemap, staticUsedVertices);
+                    }
+                    else
+                    {
+                        face.VertexIndices[0] = (int)(mesh.m_Indices[f * 3 + 2] - submesh.firstVertex);
+                        face.VertexIndices[1] = (int)(mesh.m_Indices[f * 3 + 1] - submesh.firstVertex);
+                        face.VertexIndices[2] = (int)(mesh.m_Indices[f * 3] - submesh.firstVertex);
+                    }
                     iSubmesh.FaceList.Add(face);
                 }
                 firstFace = end;
@@ -350,10 +364,33 @@ namespace HarukaStudio
                 iMesh.SubmeshList.Add(iSubmesh);
             }
 
-            // Shared vertex list
-            iMesh.VertexList = new List<ImportedVertex>((int)mesh.m_VertexCount);
-            for (var j = 0; j < mesh.m_VertexCount; j++)
+            // Shared vertex list (for static-batched meshes, only extract the object's own vertices
+            // and transform them back from static batch space into the object's local space).
+            bool transformStatic = false;
+            var batchToLocal = System.Numerics.Matrix4x4.Identity;
+            var normalToLocal = System.Numerics.Matrix4x4.Identity;
+            bool flipTangentW = false;
+            if (combine && transformDictionary.TryGetValue(m_GameObject2.m_Transform, out var meshFrame))
             {
+                ImportedFrame batchRootFrame = null;
+                if (meshR.m_StaticBatchRoot != null && meshR.m_StaticBatchRoot.TryGet(out var batchRootTrans))
+                {
+                    transformDictionary.TryGetValue(batchRootTrans, out batchRootFrame);
+                }
+                var meshToBatch = ComputeRelativeMatrix(meshFrame, batchRootFrame);
+                if (System.Numerics.Matrix4x4.Invert(meshToBatch, out batchToLocal))
+                {
+                    normalToLocal = System.Numerics.Matrix4x4.Transpose(meshToBatch);
+                    flipTangentW = meshToBatch.GetDeterminant() < 0f;
+                    transformStatic = true;
+                }
+            }
+
+            int vertexTotal = combine ? staticUsedVertices.Count : (int)mesh.m_VertexCount;
+            iMesh.VertexList = new List<ImportedVertex>(vertexTotal);
+            for (var idx = 0; idx < vertexTotal; idx++)
+            {
+                int j = combine ? staticUsedVertices[idx] : idx;
                 var iVertex = new ImportedVertex();
                 //Vertices
                 int c = 3;
@@ -361,7 +398,13 @@ namespace HarukaStudio
                 {
                     c = 4;
                 }
-                iVertex.Vertex = new Vector3(-mesh.m_Vertices[j * c], mesh.m_Vertices[j * c + 1], mesh.m_Vertices[j * c + 2]);
+                var pos = new Vector3(-mesh.m_Vertices[j * c], mesh.m_Vertices[j * c + 1], mesh.m_Vertices[j * c + 2]);
+                if (transformStatic)
+                {
+                    var p = System.Numerics.Vector3.Transform(new System.Numerics.Vector3(pos.X, pos.Y, pos.Z), batchToLocal);
+                    pos = new Vector3(p.X, p.Y, p.Z);
+                }
+                iVertex.Vertex = pos;
                 //Normals
                 if (iMesh.hasNormal)
                 {
@@ -373,7 +416,15 @@ namespace HarukaStudio
                     {
                         c = 4;
                     }
-                    iVertex.Normal = new Vector3(-mesh.m_Normals[j * c], mesh.m_Normals[j * c + 1], mesh.m_Normals[j * c + 2]);
+                    var nrm = new Vector3(-mesh.m_Normals[j * c], mesh.m_Normals[j * c + 1], mesh.m_Normals[j * c + 2]);
+                    if (transformStatic)
+                    {
+                        var n = System.Numerics.Vector3.TransformNormal(new System.Numerics.Vector3(nrm.X, nrm.Y, nrm.Z), normalToLocal);
+                        float len = n.Length();
+                        if (len > 1e-6f) n /= len;
+                        nrm = new Vector3(n.X, n.Y, n.Z);
+                    }
+                    iVertex.Normal = nrm;
                 }
                 //UV
                 iVertex.UV = new float[8][];
@@ -397,7 +448,15 @@ namespace HarukaStudio
                 //Tangent
                 if (iMesh.hasTangent)
                 {
-                    iVertex.Tangent = new Vector4(-mesh.m_Tangents[j * 4], mesh.m_Tangents[j * 4 + 1], mesh.m_Tangents[j * 4 + 2], mesh.m_Tangents[j * 4 + 3]);
+                    var tan = new Vector4(-mesh.m_Tangents[j * 4], mesh.m_Tangents[j * 4 + 1], mesh.m_Tangents[j * 4 + 2], mesh.m_Tangents[j * 4 + 3]);
+                    if (transformStatic)
+                    {
+                        var t = System.Numerics.Vector3.TransformNormal(new System.Numerics.Vector3(tan.X, tan.Y, tan.Z), batchToLocal);
+                        float len = t.Length();
+                        if (len > 1e-6f) t /= len;
+                        tan = new Vector4(t.X, t.Y, t.Z, flipTangentW ? -tan.W : tan.W);
+                    }
+                    iVertex.Tangent = tan;
                 }
                 //Colors
                 if (iMesh.hasColor)
@@ -564,25 +623,47 @@ namespace HarukaStudio
                 }
             }
 
-            //TODO combine mesh
-            if (combine)
-            {
-                meshR.m_GameObject.TryGet(out var m_GameObject);
-                var frame = RootFrame.FindChild(m_GameObject.m_Name);
-                if (frame != null)
-                {
-                    frame.LocalPosition = RootFrame.LocalPosition;
-                    frame.LocalRotation = RootFrame.LocalRotation;
-                    while (frame.Parent != null)
-                    {
-                        frame = frame.Parent;
-                        frame.LocalPosition = RootFrame.LocalPosition;
-                        frame.LocalRotation = RootFrame.LocalRotation;
-                    }
-                }
-            }
-
             MeshList.Add(iMesh);
+        }
+
+        private static int RemapStaticVertex(int globalIndex, Dictionary<int, int> remap, List<int> usedVertices)
+        {
+            if (!remap.TryGetValue(globalIndex, out int localIndex))
+            {
+                localIndex = usedVertices.Count;
+                remap[globalIndex] = localIndex;
+                usedVertices.Add(globalIndex);
+            }
+            return localIndex;
+        }
+
+        private static System.Numerics.Matrix4x4 ComputeRelativeMatrix(ImportedFrame frame, ImportedFrame stopAt)
+        {
+            var result = System.Numerics.Matrix4x4.Identity;
+            var cur = frame;
+            while (cur != null && cur != stopAt)
+            {
+                var s = System.Numerics.Matrix4x4.CreateScale(cur.LocalScale.X, cur.LocalScale.Y, cur.LocalScale.Z);
+                var r = System.Numerics.Matrix4x4.CreateFromQuaternion(
+                    new System.Numerics.Quaternion(cur.LocalRotation.X, cur.LocalRotation.Y, cur.LocalRotation.Z, cur.LocalRotation.W));
+                var t = System.Numerics.Matrix4x4.CreateTranslation(cur.LocalPosition.X, cur.LocalPosition.Y, cur.LocalPosition.Z);
+                result = result * (s * r * t);
+                cur = cur.Parent;
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Converts Unity left-handed ZXY Euler angles (in degrees) to an FBX right-handed Quaternion.
+        /// </summary>
+        private static Quaternion UnityEulerDegreesToFbxQuaternion(float degX, float degY, float degZ)
+        {
+            const float deg2Rad = MathF.PI / 180f;
+            var qx = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitX, degX * deg2Rad);
+            var qy = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY, degY * deg2Rad);
+            var qz = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, degZ * deg2Rad);
+            var q = qy * qx * qz;
+            return new Quaternion(q.X, -q.Y, -q.Z, q.W);
         }
 
         private static Mesh GetMesh(Renderer meshR)
@@ -730,15 +811,18 @@ namespace HarukaStudio
                     texture.Dest = dest;
 
                     var ext = $".{options.imageFormat.ToString().ToLower()}";
+                    var safeBaseName = SafePath.SanitizeFileName(m_Texture2D.m_Name, "Texture");
+                    if (safeBaseName.Length > 100)
+                        safeBaseName = safeBaseName.Substring(0, 100);
                     if (textureNameDictionary.TryGetValue(m_Texture2D, out var textureName))
                     {
                         texture.Name = textureName;
                     }
-                    else if (ImportedHelpers.FindTexture(m_Texture2D.m_Name + ext, TextureList) != null) //已有相同名字的图片
+                    else if (ImportedHelpers.FindTexture(safeBaseName + ext, TextureList) != null) //已有相同名字的图片（忽略大小写）
                     {
                         for (int i = 1; ; i++)
                         {
-                            var name = m_Texture2D.m_Name + $" ({i}){ext}";
+                            var name = safeBaseName + $" ({i}){ext}";
                             if (ImportedHelpers.FindTexture(name, TextureList) == null)
                             {
                                 texture.Name = name;
@@ -749,7 +833,7 @@ namespace HarukaStudio
                     }
                     else
                     {
-                        texture.Name = m_Texture2D.m_Name + ext;
+                        texture.Name = safeBaseName + ext;
                         textureNameDictionary.Add(m_Texture2D, texture.Name);
                     }
 
@@ -864,7 +948,9 @@ namespace HarukaStudio
                             var track = iAnim.FindTrack(FixBonePath(animationClip, m_EulerCurve.path));
                             foreach (var m_Curve in m_EulerCurve.curve.m_Curve)
                             {
-                                track.EulerRotations.Add(new ImportedKeyframe<Vector3>(m_Curve.time, new Vector3(m_Curve.value.X, -m_Curve.value.Y, -m_Curve.value.Z)));
+                                track.Rotations.Add(new ImportedKeyframe<Quaternion>(
+                                    m_Curve.time,
+                                    UnityEulerDegreesToFbxQuaternion(m_Curve.value.X, m_Curve.value.Y, m_Curve.value.Z)));
                             }
                         }
                     }
@@ -1025,12 +1111,14 @@ namespace HarukaStudio
                         )));
                         break;
                     case 4:
-                        track.EulerRotations.Add(new ImportedKeyframe<Vector3>(time, new Vector3
-                        (
-                            data[curveIndex++ + offset],
-                            -data[curveIndex++ + offset],
-                            -data[curveIndex++ + offset]
-                        )));
+                        {
+                            float ex = data[curveIndex++ + offset];
+                            float ey = data[curveIndex++ + offset];
+                            float ez = data[curveIndex++ + offset];
+                            track.Rotations.Add(new ImportedKeyframe<Quaternion>(
+                                time,
+                                UnityEulerDegreesToFbxQuaternion(ex, ey, ez)));
+                        }
                         break;
                     default:
                         curveIndex++;

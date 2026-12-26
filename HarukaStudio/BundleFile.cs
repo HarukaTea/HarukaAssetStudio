@@ -109,9 +109,10 @@ namespace HarukaStudio
         private List<StorageBlock> m_BlocksInfo;
 
         public List<StreamFile> fileList;
-        
+        public CachedArchive Archive { get; private set; }
 
-        public BundleFile(FileReader reader, Game game)
+
+        public BundleFile(FileReader reader, Game game, IBlockSource blockSource = null, long blockSourceBaseOffset = 0)
         {
             Game = game;
             m_Header = ReadBundleHeader(reader);
@@ -135,12 +136,126 @@ namespace HarukaStudio
                 case "UnityFS":
                     ReadHeader(reader);
                     ReadBlocksInfoAndDirectory(reader);
-                    using (var blocksStream = CreateBlocksStream())
+                    if (blockSource != null)
                     {
-                        ReadBlocks(reader, blocksStream);
-                        ReadFiles(blocksStream, reader.FullPath);
+                        InitCachedArchive(reader, blockSource, blockSourceBaseOffset);
+                    }
+                    else
+                    {
+                        using (var blocksStream = CreateBlocksStream())
+                        {
+                            ReadBlocks(reader, blocksStream);
+                            ReadFiles(blocksStream, reader.FullPath);
+                        }
                     }
                     break;
+            }
+        }
+
+        private void InitCachedArchive(FileReader reader, IBlockSource blockSource, long blockSourceBaseOffset)
+        {
+            var blocks = new CachedBlockInfo[m_BlocksInfo.Count];
+            long compPos = blockSourceBaseOffset + reader.Position;
+            long uncompPos = 0;
+            long totalCompressed = 0;
+            for (int i = 0; i < m_BlocksInfo.Count; i++)
+            {
+                var b = m_BlocksInfo[i];
+                int compSize = checked((int)b.compressedSize);
+                int uncompSize = checked((int)b.uncompressedSize);
+                blocks[i] = new CachedBlockInfo(uncompPos, uncompSize, compPos, compSize, b.flags);
+                compPos += compSize;
+                uncompPos += uncompSize;
+                totalCompressed += compSize;
+            }
+
+            if (reader.Position + totalCompressed <= reader.Length)
+                reader.Position += totalCompressed;
+
+            Archive = new CachedArchive(blockSource, blocks, DecodeCachedBlock);
+            fileList = new List<StreamFile>(m_DirectoryInfo.Count);
+            foreach (var node in m_DirectoryInfo)
+            {
+                fileList.Add(new StreamFile
+                {
+                    path = node.path,
+                    fileName = Path.GetFileName(node.path),
+                    stream = Archive.OpenEntry(node.offset, node.size)
+                });
+            }
+        }
+
+        private byte[] DecodeCachedBlock(IBlockSource source, in CachedBlockInfo block, int blockIndex)
+        {
+            var compressionType = (CompressionType)(block.Flags & StorageBlockFlags.CompressionTypeMask);
+            switch (compressionType)
+            {
+                case CompressionType.None:
+                    {
+                        var output = GC.AllocateUninitializedArray<byte>(block.CompressedSize);
+                        source.ReadRaw(block.CompressedOffset, output);
+                        return output;
+                    }
+                case CompressionType.Lzma:
+                    {
+                        var compressed = GC.AllocateUninitializedArray<byte>(block.CompressedSize);
+                        source.ReadRaw(block.CompressedOffset, compressed);
+                        var output = GC.AllocateUninitializedArray<byte>(block.UncompressedSize);
+                        using var inStream = new MemoryStream(compressed, writable: false);
+                        using var outStream = new MemoryStream(output, writable: true);
+                        SevenZipHelper.StreamDecompress(inStream, outStream, block.CompressedSize, block.UncompressedSize);
+                        return output;
+                    }
+                case CompressionType.Oodle6 when Game.Type.IsGI():
+                case CompressionType.OodleMr0k when Game.Type.IsGI():
+                    {
+                        const int arrayPoolLimit = 1 * 1024 * 1024;
+                        bool poolCompressed = block.CompressedSize <= arrayPoolLimit;
+                        var compressedBytes = poolCompressed
+                            ? ArrayPool<byte>.Shared.Rent(block.CompressedSize)
+                            : GC.AllocateUninitializedArray<byte>(block.CompressedSize);
+                        try
+                        {
+                            var compressedSpan = compressedBytes.AsSpan(0, block.CompressedSize);
+                            source.ReadRaw(block.CompressedOffset, compressedSpan);
+                            if (compressionType == CompressionType.OodleMr0k && compressedSpan.StartsWith("mr0k"u8))
+                                throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
+                            var output = GC.AllocateUninitializedArray<byte>(block.UncompressedSize);
+                            var numWrite = OodleHelper.Decompress(compressedSpan, output);
+                            if (numWrite != block.UncompressedSize)
+                                Logger.Warning($"Oodle decompression error, write {numWrite} bytes but expected {block.UncompressedSize} bytes");
+                            return output;
+                        }
+                        finally
+                        {
+                            if (poolCompressed)
+                                ArrayPool<byte>.Shared.Return(compressedBytes, true);
+                        }
+                    }
+                case CompressionType.Lz4:
+                case CompressionType.Lz4HC:
+                case CompressionType.Lz4Mr0k when Game.Type.IsGI():
+                    {
+                        var compressedBytes = ArrayPool<byte>.Shared.Rent(block.CompressedSize);
+                        try
+                        {
+                            var compressedSpan = compressedBytes.AsSpan(0, block.CompressedSize);
+                            source.ReadRaw(block.CompressedOffset, compressedSpan);
+                            if (compressionType == CompressionType.Lz4Mr0k && compressedSpan.StartsWith("mr0k"u8))
+                                throw new NotSupportedException("This legacy bundle format is unsupported for Genshin Impact Live.");
+                            var output = GC.AllocateUninitializedArray<byte>(block.UncompressedSize);
+                            var numWrite = LZ4.Instance.Decompress(compressedSpan, output);
+                            if (numWrite != block.UncompressedSize)
+                                throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {block.UncompressedSize} bytes");
+                            return output;
+                        }
+                        finally
+                        {
+                            ArrayPool<byte>.Shared.Return(compressedBytes, true);
+                        }
+                    }
+                default:
+                    throw new IOException($"Unsupported compression type {compressionType}");
             }
         }
 

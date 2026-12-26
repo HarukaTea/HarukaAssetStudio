@@ -17,6 +17,7 @@ namespace HarukaStudio
 
         public BundleFile.Header m_Header;
         public List<StreamFile> fileList;
+        public CachedArchive Archive { get; private set; }
         public Mhy mhy;
 
         public long Offset;
@@ -53,7 +54,7 @@ namespace HarukaStudio
 
         public long TotalSize => 8 + m_Header.compressedBlocksInfoSize + m_BlocksInfo.Sum((BundleFile.StorageBlock x) => x.compressedSize);
 
-        public MhyFile(FileReader reader, Mhy mhy)
+        public MhyFile(FileReader reader, Mhy mhy, IBlockSource blockSource = null, long blockSourceBaseOffset = 0)
         {
             this.mhy = mhy;
             Offset = reader.Position;
@@ -74,13 +75,89 @@ namespace HarukaStudio
             };
             Logger.Verbose($"Header: {m_Header}");
             ReadBlocksInfoAndDirectory(reader);
-            using var blocksStream = CreateBlocksStream();
-            ReadBlocks(reader, blocksStream);
-            fileList = StreamFile.ReadEntries(blocksStream, m_DirectoryInfo);
-            m_Header.size = 8 + m_Header.compressedBlocksInfoSize + m_BlocksInfo.Sum(x => x.compressedSize);
-            while (reader.PeekChar() == '\0')
+            long totalCompressed = m_BlocksInfo.Sum(x => (long)x.compressedSize);
+            m_Header.size = 8 + m_Header.compressedBlocksInfoSize + totalCompressed;
+
+            if (blockSource != null)
             {
-                reader.Position++;
+                var blocks = new CachedBlockInfo[m_BlocksInfo.Count];
+                long compPos = blockSourceBaseOffset + reader.Position;
+                long uncompPos = 0;
+                for (int i = 0; i < m_BlocksInfo.Count; i++)
+                {
+                    var b = m_BlocksInfo[i];
+                    int compSize = checked((int)b.compressedSize);
+                    int uncompSize = checked((int)b.uncompressedSize);
+                    if (compSize < 0x10)
+                        throw new Exception($"Wrong compressed length: {compSize}");
+                    blocks[i] = new CachedBlockInfo(uncompPos, uncompSize, compPos, compSize, b.flags);
+                    compPos += compSize;
+                    uncompPos += uncompSize;
+                }
+
+                reader.Position += totalCompressed;
+                Archive = new CachedArchive(blockSource, blocks, DecodeCachedBlock);
+                fileList = new List<StreamFile>(m_DirectoryInfo.Count);
+                foreach (var node in m_DirectoryInfo)
+                {
+                    fileList.Add(new StreamFile
+                    {
+                        path = node.path,
+                        fileName = Path.GetFileName(node.path),
+                        stream = Archive.OpenEntry(node.offset, node.size)
+                    });
+                }
+            }
+            else
+            {
+                using var blocksStream = CreateBlocksStream();
+                ReadBlocks(reader, blocksStream);
+                ArraySegment<byte> shared = default;
+                if (blocksStream is MemoryStream memory) memory.TryGetBuffer(out shared);
+                fileList = StreamFile.ReadEntries(blocksStream, m_DirectoryInfo, shared);
+            }
+
+            while (reader.Remaining > 0)
+            {
+                if (reader.ReadByte() != 0)
+                {
+                    reader.Position--;
+                    break;
+                }
+            }
+        }
+
+        private byte[] DecodeCachedBlock(IBlockSource source, in CachedBlockInfo block, int blockIndex)
+        {
+            var compressedBytes = ArrayPool<byte>.Shared.Rent(block.CompressedSize);
+            try
+            {
+                var compressedSpan = compressedBytes.AsSpan(0, block.CompressedSize);
+                source.ReadRaw(block.CompressedOffset, compressedSpan);
+
+                int offset;
+                if (signature == "mhy0")
+                {
+                    DescrambleEntry(compressedSpan);
+                    offset = 12;
+                }
+                else
+                {
+                    DescrambleEntry2(compressedSpan);
+                    offset = 28;
+                }
+
+                var output = GC.AllocateUninitializedArray<byte>(block.UncompressedSize);
+                int numWrite = Decompress(compressedSpan.Slice(offset), output);
+                if (numWrite != block.UncompressedSize)
+                {
+                    throw new IOException($"Lz4 decompression error, write {numWrite} bytes but expected {block.UncompressedSize} bytes");
+                }
+                return output;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(compressedBytes, true);
             }
         }
 

@@ -22,6 +22,7 @@ namespace HarukaStudio
         public List<PPtr<Material>> m_Materials;
         public StaticBatchInfo m_StaticBatchInfo;
         public uint[] m_SubsetIndices;
+        public PPtr<Transform> m_StaticBatchRoot;
         private bool isNewHeader = false;
 
         protected Renderer(ObjectReader reader) : base(reader)
@@ -172,7 +173,7 @@ namespace HarukaStudio
                     m_SubsetIndices = reader.ReadUInt32Array();
                 }
 
-                var m_StaticBatchRoot = new PPtr<Transform>(reader);
+                m_StaticBatchRoot = new PPtr<Transform>(reader);
             }
 
             if (reader.Game.Type.IsGI())
@@ -211,8 +212,10 @@ namespace HarukaStudio
                     var m_SortingLayerID = reader.ReadUInt32();
                 }
 
-                //SInt16 m_SortingLayer 5.6 and up
-                var m_SortingLayer2 = reader.ReadInt16();
+                if (version[0] > 5 || (version[0] == 5 && version[1] >= 6)) //5.6 and up
+                {
+                    var m_SortingLayer = reader.ReadInt16();
+                }
                 var m_SortingOrder = reader.ReadInt16();
                 reader.AlignStream();
                 if (version[0] > 6000 || (version[0] == 6000 && version[1] >= 3)) //6000.3 and up

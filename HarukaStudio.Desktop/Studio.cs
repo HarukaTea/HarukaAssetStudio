@@ -938,6 +938,45 @@ namespace HarukaStudio.Desktop
             });
         }
 
+        public static Task<int> ExportVfxObjects(string exportPath, IReadOnlyList<GameObject> gameObjects)
+        {
+            return Task.Run(() =>
+            {
+                if (gameObjects == null || gameObjects.Count == 0)
+                {
+                    StatusStripUpdate("没有可导出的 VFX 对象。");
+                    return 0;
+                }
+
+                var exporter = new VfxPackageExporter(exportPath);
+                Progress.Reset();
+                int exported = 0;
+                for (int i = 0; i < gameObjects.Count; i++)
+                {
+                    if (assetsManager.tokenSource.IsCancellationRequested) break;
+                    var go = gameObjects[i];
+                    StatusStripUpdate($"[{i + 1}/{gameObjects.Count}] 正在导出 VFX：{go.m_Name}");
+                    try
+                    {
+                        var result = Exporter.ExportGameObjectVfx(go, exporter, allowOverwrite: true);
+                        if (result != null) exported++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error($"Export VFX {go.m_Name} error\r\n{ex.Message}\r\n{ex.StackTrace}");
+                    }
+                    Progress.Report(i + 1, gameObjects.Count);
+                }
+
+                StatusStripUpdate($"已导出 {exported:N0} 个 VFX 特效（贴图 {exporter.ExportedTextures:N0}，网格 {exporter.ExportedMeshes:N0}）。");
+                if (exported > 0 && Properties.Settings.Default.openAfterExport)
+                {
+                    OpenFolderInExplorer(exportPath);
+                }
+                return exported;
+            });
+        }
+
         public static void GetSelectedParentNode(IReadOnlyList<SceneNode> nodes, List<GameObject> gameObjects)
         {
             foreach (SceneNode i in nodes)

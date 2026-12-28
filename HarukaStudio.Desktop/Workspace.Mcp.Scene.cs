@@ -113,6 +113,7 @@ internal sealed partial class Workspace
             node.Expanded,
             go != null,
             go?.HasModel() == true,
+            go?.HasVfx() == true,
             go?.m_PathID.ToString(),
             go != null ? DescribeComponents(go) : [],
             assetId);
@@ -361,6 +362,90 @@ internal sealed partial class Workspace
         return new DesktopBatchExport(folder, requested, exported, totalFiles, files);
     }, token).Unwrap();
 
+    [McpServerTool(Name = "export_vfx", ReadOnly = false, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Export Unity VFX prefabs (ParticleSystem, ParticleSystemRenderer, TrailRenderer, LineRenderer, meshes, materials, and WebP textures) as genshin-vfx/1 packages into the MCP export directory. scope: 'nodes' (default, requires nodeIds), 'checked', or 'all' (every top-level VFX GameObject).")]
+    private Task<DesktopVfxExport> ExportVfxMcp(CancellationToken token, string scope = "nodes",
+        string[] nodeIds = null, int maxTextureDim = 512) => OnDesktop(async () =>
+    {
+        if (sceneRoots.Count == 0)
+            throw new McpException("No scene hierarchy is loaded.");
+        if (maxTextureDim < 0 || maxTextureDim > 4096)
+            throw new McpException("maxTextureDim must be between 0 (unscaled) and 4096.");
+
+        var normalized = (scope ?? "nodes").Trim().ToLowerInvariant();
+        if (normalized is not ("nodes" or "checked" or "all"))
+            throw new McpException("Unsupported scope. Use 'nodes', 'checked', or 'all'.");
+
+        var gameObjects = new List<GameObject>();
+        var seen = new HashSet<GameObject>(ReferenceEqualityComparer.Instance);
+        if (normalized == "nodes")
+        {
+            if (nodeIds == null || nodeIds.Length == 0)
+                throw new McpException("Provide at least one nodeId when scope='nodes'.");
+            foreach (var id in nodeIds)
+            {
+                var node = ResolveSceneNode(id);
+                if (node is GameObjectTreeNode goNode)
+                {
+                    if (seen.Add(goNode.gameObject)) gameObjects.Add(goNode.gameObject);
+                }
+                else
+                {
+                    CollectTopGameObjects(node.Nodes, gameObjects, seen, requireVfx: true);
+                }
+            }
+            if (gameObjects.Count == 0)
+                throw new McpException("The specified scene nodes contain no VFX GameObjects.");
+        }
+        else if (normalized == "checked")
+        {
+            Studio.GetSelectedParentNode(sceneRoots, gameObjects);
+            if (gameObjects.Count == 0)
+                throw new McpException("No scene GameObjects are checked.");
+        }
+        else
+        {
+            CollectTopGameObjects(sceneRoots, gameObjects, seen, requireVfx: true);
+            if (gameObjects.Count == 0)
+                throw new McpException("No scene GameObjects with VFX components were found.");
+        }
+
+        var folder = CreateMcpExportBatchDirectory("haruka-vfx");
+        var exporter = new VfxPackageExporter(folder, maxTextureDim);
+        var results = new List<VfxExportResult>();
+
+        await RunOperation(() => Task.Run(() =>
+        {
+            Progress.Reset();
+            for (int i = 0; i < gameObjects.Count; i++)
+            {
+                if (Studio.assetsManager.tokenSource.IsCancellationRequested) break;
+                var go = gameObjects[i];
+                try
+                {
+                    var res = Exporter.ExportGameObjectVfx(go, exporter, allowOverwrite: true);
+                    if (res != null) results.Add(res);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"MCP export VFX {go.m_Name} failed: {ex.Message}");
+                }
+                Progress.Report(i + 1, gameObjects.Count);
+            }
+        }));
+
+        var files = CollectExportedFiles(folder, 500, out int totalFiles);
+        if (results.Count == 0)
+        {
+            TryDeleteEmptyDirectory(folder);
+            throw new McpException("VFX export cancelled or produced no packages.");
+        }
+        return new DesktopVfxExport(folder, gameObjects.Count, results.Count,
+            exporter.ExportedTextures, exporter.ExportedMeshes,
+            exporter.MissingTextures, exporter.MissingMeshes,
+            totalFiles, files);
+    }, token).Unwrap();
+
     [McpServerTool(Name = "search_type_trees", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("Search loaded Unity TypeTree class definitions by class name, ClassID, or Unity version. Set includeStructure=true to return full TypeTree field text (default limit 10, max 10; otherwise default 25, max 100).")]
     private Task<DesktopTypeTreePage> SearchTypeTrees(CancellationToken token, string query = "",
@@ -388,20 +473,22 @@ internal sealed partial class Workspace
     }, token, allowDialog: true);
 
     private static void CollectTopGameObjects(IReadOnlyList<SceneNode> nodes, List<GameObject> output,
-        HashSet<GameObject> seen, bool requireModel = false)
+        HashSet<GameObject> seen, bool requireModel = false, bool requireVfx = false)
     {
         foreach (var node in nodes)
         {
             if (node is GameObjectTreeNode goNode)
             {
-                if (!requireModel || goNode.gameObject.HasModel())
+                bool matches = (!requireModel || goNode.gameObject.HasModel()) &&
+                               (!requireVfx || goNode.gameObject.HasVfx());
+                if (matches)
                 {
                     if (seen.Add(goNode.gameObject)) output.Add(goNode.gameObject);
                     continue;
                 }
             }
             if (node.Nodes.Count > 0)
-                CollectTopGameObjects(node.Nodes, output, seen, requireModel);
+                CollectTopGameObjects(node.Nodes, output, seen, requireModel, requireVfx);
         }
     }
 
@@ -418,8 +505,11 @@ internal sealed partial class Workspace
     }
 
     private record DesktopSceneNode(string NodeId, string ParentNodeId, string Name, int Depth, int ChildCount,
-        bool Checked, bool Expanded, bool IsGameObject, bool HasModel, string PathId, string[] Components, string AssetId);
+        bool Checked, bool Expanded, bool IsGameObject, bool HasModel, bool HasVfx, string PathId, string[] Components, string AssetId);
     private record DesktopScenePage(int RootCount, int Total, List<DesktopSceneNode> Items);
+    private record DesktopVfxExport(string ExportDirectory, int RequestedCount, int ExportedEffects,
+        int ExportedTextures, int ExportedMeshes, int MissingTextures, int MissingMeshes,
+        int TotalFiles, string[] Files);
     private record DesktopTypeTreeInfo(string ClassId, string Name, string UnityVersion, string Structure);
     private record DesktopTypeTreePage(int LoadedCount, int Total, List<DesktopTypeTreeInfo> Items);
 }

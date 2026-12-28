@@ -66,8 +66,45 @@ internal sealed partial class Workspace
                 break;
             case GameObject go:
                 details["hasModel"] = go.HasModel();
+                details["hasVfx"] = go.HasVfx();
                 details["componentCount"] = go.m_Components?.Count ?? 0;
                 details["components"] = DescribeComponents(go);
+                break;
+            case ParticleSystem ps:
+                details["duration"] = ps.lengthInSec;
+                details["simulationSpeed"] = ps.simulationSpeed;
+                details["looping"] = ps.looping;
+                details["prewarm"] = ps.prewarm;
+                details["maxParticles"] = ps.maxNumParticles;
+                details["worldSpace"] = ps.moveWithTransform == 1;
+                details["emissionEnabled"] = ps.emissionEnabled;
+                details["burstCount"] = ps.bursts?.Count ?? 0;
+                details["shapeEnabled"] = ps.shapeEnabled;
+                details["shapeType"] = ps.shapeType;
+                details["uvEnabled"] = ps.uvEnabled;
+                details["noiseEnabled"] = ps.noiseEnabled;
+                break;
+            case ParticleSystemRenderer psr:
+                details["renderMode"] = psr.renderMode;
+                details["sortMode"] = psr.sortMode;
+                details["renderAlignment"] = psr.renderAlignment;
+                details["materialCount"] = psr.m_Materials?.Count ?? 0;
+                details["meshCount"] = psr.meshes?.Count(m => m != null && !m.IsNull) ?? 0;
+                break;
+            case TrailRenderer tr:
+                details["time"] = tr.time;
+                details["widthMultiplier"] = tr.widthMultiplier;
+                details["minVertexDistance"] = tr.minVertexDistance;
+                details["autodestruct"] = tr.autodestruct;
+                details["useOffset"] = tr.useOffset;
+                details["materialCount"] = tr.m_Materials?.Count ?? 0;
+                break;
+            case LineRenderer lr:
+                details["positionCount"] = lr.positions?.Count ?? 0;
+                details["widthMultiplier"] = lr.widthMultiplier;
+                details["useWorldSpace"] = lr.useWorldSpace;
+                details["loop"] = lr.loop;
+                details["materialCount"] = lr.m_Materials?.Count ?? 0;
                 break;
             case Animator animator:
                 if (animator.m_GameObject.TryGet(out var animGo))

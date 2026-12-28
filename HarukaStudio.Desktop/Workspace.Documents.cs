@@ -216,6 +216,7 @@ internal sealed partial class Workspace
 
     private void ClearWorkspace()
     {
+        bool hadLoaded = Studio.assetsManager.assetsFileList.Count > 0 || Studio.exportableAssets.Count > 0 || rawBinReports.Count > 0;
         window.Title = $"HarukaStudio {Program.DisplayVersion}";
         currentAsset = null;
         sceneSelection = null;
@@ -239,6 +240,11 @@ internal sealed partial class Workspace
         RebuildScene();
         classRevision++;
         SendTreeState("classes");
+        if (hadLoaded)
+        {
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        }
     }
 
     private void RefreshAssets()

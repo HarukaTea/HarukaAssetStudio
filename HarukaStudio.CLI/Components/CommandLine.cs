@@ -76,6 +76,7 @@ namespace HarukaStudio.CLI
             rootCommand.Options.Add(optionsBinder.UnityVersion);
             rootCommand.Options.Add(optionsBinder.GroupAssetsType);
             rootCommand.Options.Add(optionsBinder.AssetExportType);
+            rootCommand.Options.Add(optionsBinder.ExportVfx);
             rootCommand.Options.Add(optionsBinder.Key);
             rootCommand.Options.Add(optionsBinder.AIFile);
             rootCommand.Options.Add(optionsBinder.DummyDllFolder);
@@ -101,6 +102,7 @@ namespace HarukaStudio.CLI
         public string UnityVersion { get; set; }
         public AssetGroupOption GroupAssetsType { get; set; }
         public ExportType AssetExportType { get; set; }
+        public bool ExportVfx { get; set; }
         public byte Key { get; set; }
         public FileInfo AIFile { get; set; }
         public DirectoryInfo DummyDllFolder { get; set; }
@@ -122,6 +124,7 @@ namespace HarukaStudio.CLI
         public readonly Option<string> UnityVersion;
         public readonly Option<AssetGroupOption> GroupAssetsType;
         public readonly Option<ExportType> AssetExportType;
+        public readonly Option<bool> ExportVfx;
         public readonly Option<byte> Key;
         public readonly Option<FileInfo> AIFile;
         public readonly Option<DirectoryInfo> DummyDllFolder;
@@ -210,6 +213,10 @@ namespace HarukaStudio.CLI
             {
                 Description = "XOR key to decrypt MiHoYoBinData.",
                 CustomParser = result => ParseKey(result.Tokens.Single().Value)
+            };
+            ExportVfx = new Option<bool>("--export_vfx")
+            {
+                Description = "Export root VFX GameObjects (ParticleSystem/TrailRenderer/LineRenderer + materials/textures/meshes) as genshin-vfx/1 packages."
             };
 
             LoggerFlags.Validators.Add(FilterValidator);
@@ -387,6 +394,7 @@ namespace HarukaStudio.CLI
             UnityVersion = parseResult.GetValue(UnityVersion),
             GroupAssetsType = parseResult.GetValue(GroupAssetsType),
             AssetExportType = parseResult.GetValue(AssetExportType),
+            ExportVfx = parseResult.GetValue(ExportVfx),
             Key = parseResult.GetValue(Key),
             AIFile = parseResult.GetValue(AIFile),
             DummyDllFolder = parseResult.GetValue(DummyDllFolder),

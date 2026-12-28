@@ -25,6 +25,11 @@ public static class TypeFlags
                     types[type] = entry.Value;
             }
         }
+        // Ensure newly added VFX component types are enabled for parsing even with older saved settings.
+        types.TryAdd(ClassIDType.ParticleSystem, (true, false));
+        types.TryAdd(ClassIDType.ParticleSystemRenderer, (true, false));
+        types.TryAdd(ClassIDType.TrailRenderer, (true, false));
+        types.TryAdd(ClassIDType.LineRenderer, (true, false));
         return types;
     }
 

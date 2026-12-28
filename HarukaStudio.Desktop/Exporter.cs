@@ -545,11 +545,18 @@ namespace HarukaStudio.Desktop
                 case ClassIDType.MiHoYoBinData:
                     return ExportMiHoYoBinData(item, exportPath);
                 case ClassIDType.Material:
+                case ClassIDType.ParticleSystem:
+                case ClassIDType.ParticleSystemRenderer:
+                case ClassIDType.TrailRenderer:
+                case ClassIDType.LineRenderer:
                     return ExportJSONFile(item, exportPath);
                 default:
                     return ExportRawFile(item, exportPath);
             }
         }
+
+        public static VfxExportResult ExportGameObjectVfx(GameObject gameObject, VfxPackageExporter exporter, bool allowOverwrite = false)
+            => exporter.ExportEffectPrefab(gameObject, (VfxExportMetadata)null, allowOverwrite);
 
         public static bool ExportJSONFile(AssetItem item, string exportPath)
         {

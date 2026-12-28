@@ -38,6 +38,40 @@ namespace HarukaStudio
         }
 
         public bool HasModel() => HasMesh(m_Transform, new List<bool>());
+
+        public bool HasVfx() => m_Transform != null && HasVfxComponent(m_Transform, new HashSet<Transform>());
+
+        private static bool HasVfxComponent(Transform transform, HashSet<Transform> visited)
+        {
+            if (transform == null || !visited.Add(transform))
+                return false;
+
+            if (transform.m_GameObject.TryGetKept<GameObject>(out var go) && go.m_Components != null)
+            {
+                foreach (var compPtr in go.m_Components)
+                {
+                    if (compPtr != null &&
+                        compPtr.TryResolveTarget(out var sf, out var pid) &&
+                        sf.TryGetObjectInfo(pid, out var oi))
+                    {
+                        var cid = SerializedFile.ResolveClassID(oi.classID);
+                        if (cid is ClassIDType.ParticleSystem or ClassIDType.ParticleSystemRenderer or ClassIDType.TrailRenderer or ClassIDType.LineRenderer)
+                            return true;
+                    }
+                }
+            }
+
+            if (transform.m_Children != null)
+            {
+                foreach (var childPtr in transform.m_Children)
+                {
+                    if (childPtr != null && childPtr.TryGetKept<Transform>(out var child) && HasVfxComponent(child, visited))
+                        return true;
+                }
+            }
+
+            return false;
+        }
         private static bool HasMesh(Transform m_Transform, List<bool> meshes)
         {
             try
@@ -64,7 +98,7 @@ namespace HarukaStudio
 
                 return meshes.Any(x => x == true);
             }
-            catch(Exception e)
+            catch (Exception)
             {
                 Logger.Warning($"Unable to verify if {m_Transform?.Name} has meshes, skipping...");
                 return false;

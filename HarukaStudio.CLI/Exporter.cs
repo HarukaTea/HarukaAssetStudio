@@ -591,6 +591,10 @@ namespace HarukaStudio.CLI
                 case ClassIDType.MiHoYoBinData:
                     return ExportMiHoYoBinData(item, exportPath);
                 case ClassIDType.Material:
+                case ClassIDType.ParticleSystem:
+                case ClassIDType.ParticleSystemRenderer:
+                case ClassIDType.TrailRenderer:
+                case ClassIDType.LineRenderer:
                     return ExportJSONFile(item, exportPath);
                 default:
                     return ExportRawFile(item, exportPath);

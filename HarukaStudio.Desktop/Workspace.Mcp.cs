@@ -89,6 +89,7 @@ internal sealed partial class Workspace
         McpServerTool.Create(GetSceneHierarchy),
         McpServerTool.Create(SelectSceneNode),
         McpServerTool.Create(ExportSceneModels),
+        McpServerTool.Create(ExportVfxMcp),
         McpServerTool.Create(SearchTypeTrees),
         McpServerTool.Create(InspectBinData),
         McpServerTool.Create(QueryGenshinData),

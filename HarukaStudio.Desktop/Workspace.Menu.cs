@@ -74,7 +74,11 @@ internal sealed partial class Workspace
                 Check("mergeModels", "合并导出（仅限所选对象）", mergeModels),
                 Action("exportAllModels", "导出全部场景对象", !busy && sceneRoots.Count > 0),
                 Action("exportChecked", "导出已勾选的对象", !busy && sceneRoots.Count > 0),
-                Action("exportNodes", "导出选中的节点", !busy && sceneSelection != null)),
+                Action("exportNodes", "导出选中的节点", !busy && sceneSelection != null),
+                Separator("vfxDivider"),
+                Action("exportAllVfx", "导出全部 VFX 特效", !busy && sceneRoots.Count > 0),
+                Action("exportCheckedVfx", "导出已勾选的 VFX 特效", !busy && sceneRoots.Count > 0),
+                Action("exportNodeVfx", "导出选中节点的 VFX 特效", !busy && sceneSelection != null)),
             Group("filter", "类型筛选", new[] { Check("typeAll", "全部", allTypes) }.Concat(types.Select(x =>
                 Check("type:" + x, UiText.AssetTypeLabel(x), !allTypes && filterTypes.Contains(x)))).ToArray()),
             Group("maps", "映射", Group("assetMap", "资源映射（AssetMap）", Action("buildAssetMap", "生成", !busy),
@@ -144,6 +148,9 @@ internal sealed partial class Workspace
             case "exportChecked":
             case "exportNodes":
             case "exportAnimatorClips": await ExportModels(id); return;
+            case "exportAllVfx":
+            case "exportCheckedVfx":
+            case "exportNodeVfx": await ExportVfx(id); return;
             case "sceneJson":
             case "exportTypes": await ExportStructure(id == "sceneJson"); return;
             case "copyCell": if (!string.IsNullOrEmpty(contextCell)) Clipboard.SetText(contextCell); return;
@@ -295,6 +302,34 @@ internal sealed partial class Workspace
             "exportNodes" when sceneSelection != null => RunOperation(() => Studio.ExportNodesWithAnimationClip(folder + Path.DirectorySeparatorChar, [sceneSelection], clips)),
             _ => RunOperation(() => Studio.ExportObjectsWithAnimationClip(folder, sceneRoots, clips))
         };
+    }
+
+    private Task ExportVfx(string action)
+    {
+        var gameObjects = new List<GameObject>();
+        var seen = new HashSet<GameObject>(ReferenceEqualityComparer.Instance);
+        if (action == "exportCheckedVfx")
+        {
+            Studio.GetSelectedParentNode(sceneRoots, gameObjects);
+            if (gameObjects.Count == 0) { SetStatus("请勾选要导出的场景对象。"); return Task.CompletedTask; }
+        }
+        else if (action == "exportNodeVfx")
+        {
+            if (sceneSelection == null) { SetStatus("请选择要导出的场景节点。"); return Task.CompletedTask; }
+            if (sceneSelection is GameObjectTreeNode goNode)
+                gameObjects.Add(goNode.gameObject);
+            else
+                CollectTopGameObjects(sceneSelection.Nodes, gameObjects, seen, requireVfx: true);
+            if (gameObjects.Count == 0) { SetStatus("选中的节点不包含 VFX 特效对象。"); return Task.CompletedTask; }
+        }
+        else
+        {
+            CollectTopGameObjects(sceneRoots, gameObjects, seen, requireVfx: true);
+            if (gameObjects.Count == 0) { SetStatus("当前场景中未找到包含 VFX 特效的对象。"); return Task.CompletedTask; }
+        }
+
+        if (PickFolder("选择 VFX 导出文件夹", true) is not { } folder) return Task.CompletedTask;
+        return RunOperation(() => Studio.ExportVfxObjects(folder, gameObjects));
     }
 
     private Task ExportStructure(bool scene)

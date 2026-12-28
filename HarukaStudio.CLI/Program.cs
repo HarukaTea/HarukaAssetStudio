@@ -142,6 +142,7 @@ namespace HarukaStudio.CLI
                     var toReadFile = ImportHelper.ProcessingSplitFiles(files.ToList());
 
                     var fileList = new List<string>(toReadFile);
+                    var vfxExporter = o.ExportVfx ? new VfxPackageExporter(o.Output.FullName) : null;
                     foreach (var file in fileList)
                     {
                         assetsManager.FilterData.Items = mapEntries == null ? [] :
@@ -150,11 +151,32 @@ namespace HarukaStudio.CLI
                         assetsManager.LoadFiles([file], mergeSplitAssets: false);
                         if (assetsManager.assetsFileList.Count > 0)
                         {
-                            BuildAssetData(classTypeFilter, o.NameFilter, o.ContainerFilter, ref i);
-                            ExportAssets(o.Output.FullName, exportableAssets, o.GroupAssetsType, o.AssetExportType);
+                            if (vfxExporter != null)
+                            {
+                                foreach (var sf in assetsManager.assetsFileList)
+                                {
+                                    foreach (var obj in sf.Objects)
+                                    {
+                                        if (obj is not GameObject go || string.IsNullOrEmpty(go.m_Name)) continue;
+                                        if (go.m_Transform != null && !go.m_Transform.m_Father.IsNull) continue;
+                                        if (!o.NameFilter.IsNullOrEmpty() && !o.NameFilter.Any(r => r.IsMatch(go.m_Name))) continue;
+                                        if (!go.HasVfx()) continue;
+                                        vfxExporter.ExportEffectPrefab(go, (VfxExportMetadata)null);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                BuildAssetData(classTypeFilter, o.NameFilter, o.ContainerFilter, ref i);
+                                ExportAssets(o.Output.FullName, exportableAssets, o.GroupAssetsType, o.AssetExportType);
+                            }
                         }
                         exportableAssets.Clear();
                         assetsManager.Clear();
+                    }
+                    if (vfxExporter != null)
+                    {
+                        Logger.Info($"Exported {vfxExporter.ExportedEffects} VFX packages (textures={vfxExporter.ExportedTextures}, meshes={vfxExporter.ExportedMeshes}, missingTex={vfxExporter.MissingTextures}, missingMesh={vfxExporter.MissingMeshes}).");
                     }
                 }
                 if (Properties.Settings.Default.scrapeMonos)

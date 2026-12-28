@@ -1,8 +1,7 @@
 # HarukaStudio
 
-HarukaStudio 是一个面向 Windows 的 Unity 资源浏览与导出工具，基于 Anime Studio 和 AssetStudio 魔改而来。
-
-![HarukaStudio 桌面工作台预览](docs/preview.jpg)
+HarukaStudio基于AnimeStudio和AssetStudio魔改而来
+> 目前仍在研究上游的v2.0.0-beta改动
 
 目前主要支持三种资源格式：
 

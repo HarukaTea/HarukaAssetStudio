@@ -140,10 +140,38 @@ internal sealed partial class Workspace
     private bool Confirm(string message) =>
         MessageBox.Show(window, message, "HarukaStudio", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
-    private Task Load(string[] paths, List<AssetFilterDataItem> filter = null, bool interactive = true) => paths.Length == 0 ? Task.CompletedTask :
+    private static string PickDefaultCabMap(GameType gameType)
+    {
+        var maps = AssetsHelper.GetMaps();
+        if (maps.Length == 0) return "";
+        string prefix = gameType switch
+        {
+            GameType.GI => "GI",
+            GameType.Planet => "Planet",
+            _ => ""
+        };
+        static DateTime WriteTime(string name)
+        {
+            try { return File.GetLastWriteTimeUtc(Path.Combine(AssetsHelper.MapName, name + ".bin")); }
+            catch { return DateTime.MinValue; }
+        }
+        if (!string.IsNullOrEmpty(prefix))
+        {
+            var preferred = maps
+                .Where(m => m.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(WriteTime)
+                .FirstOrDefault();
+            if (!string.IsNullOrEmpty(preferred)) return preferred;
+        }
+        return maps.OrderByDescending(WriteTime).First();
+    }
+
+    private Task Load(string[] paths, List<AssetFilterDataItem> filter = null, bool interactive = true,
+        bool? resolveDependencies = null, string cabMap = null) => paths.Length == 0 ? Task.CompletedTask :
         RunOperation(async () =>
         {
             bool previousShowErrors = showErrors;
+            bool previousResolve = Studio.assetsManager.ResolveDependencies;
             if (!interactive) showErrors = false;
             try
             {
@@ -166,8 +194,53 @@ internal sealed partial class Workspace
                 manager.SpecifyUnityVersion = unityVersion;
                 manager.Game = Studio.Game;
                 manager.FilterData = new AssetFilterData { Items = filter ?? [] };
-                if (!string.IsNullOrWhiteSpace(cabName) && !cabLoaded)
+                bool effectiveResolve = resolveDependencies ?? (!string.IsNullOrWhiteSpace(cabMap) || previousResolve);
+                manager.ResolveDependencies = effectiveResolve;
+
+                if (!string.IsNullOrWhiteSpace(cabMap))
+                {
+                    var requested = cabMap.Trim();
+                    bool loaded;
+                    string loadedName;
+                    if (File.Exists(requested))
+                    {
+                        var fullMapPath = Path.GetFullPath(requested);
+                        loadedName = Path.GetFileNameWithoutExtension(fullMapPath);
+                        loaded = (cabLoaded && AssetsHelper.CABMapCount > 0 &&
+                                  string.Equals(AssetsHelper.CurrentCABMapName, loadedName, StringComparison.OrdinalIgnoreCase))
+                            || await Task.Run(() => AssetsHelper.LoadCABMap(fullMapPath));
+                    }
+                    else
+                    {
+                        loadedName = requested.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)
+                            ? requested[..^4] : requested;
+                        loaded = (cabLoaded && AssetsHelper.CABMapCount > 0 &&
+                                  string.Equals(AssetsHelper.CurrentCABMapName, loadedName, StringComparison.OrdinalIgnoreCase))
+                            || await Task.Run(() => AssetsHelper.LoadCABMapInternal(loadedName));
+                    }
+                    if (!loaded)
+                    {
+                        var avail = AssetsHelper.GetMaps();
+                        throw new InvalidOperationException(avail.Length > 0
+                            ? $"Failed to load CABMap '{cabMap}'. Available maps: {string.Join(", ", avail)}."
+                            : $"Failed to load CABMap '{cabMap}'. No .bin CABMaps found under Maps/.");
+                    }
+                    cabLoaded = true;
+                    cabName = loadedName;
+                }
+                else if (effectiveResolve && (!cabLoaded || AssetsHelper.CABMapCount == 0))
+                {
+                    var candidate = !string.IsNullOrWhiteSpace(cabName) ? cabName : PickDefaultCabMap(Studio.Game.Type);
+                    if (!string.IsNullOrWhiteSpace(candidate))
+                    {
+                        cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(candidate));
+                        if (cabLoaded) cabName = candidate;
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(cabName) && !cabLoaded)
+                {
                     cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(cabName));
+                }
                 SetStatus("正在加载资源…");
                 var result = await Task.Run(() =>
                 {
@@ -211,6 +284,8 @@ internal sealed partial class Workspace
             finally
             {
                 showErrors = previousShowErrors;
+                if (resolveDependencies.HasValue || !string.IsNullOrWhiteSpace(cabMap))
+                    Studio.assetsManager.ResolveDependencies = previousResolve;
             }
         });
 

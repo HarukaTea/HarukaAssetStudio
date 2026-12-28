@@ -20,6 +20,8 @@ namespace HarukaStudio
         public const string MapName = "Maps";
 
         public static bool Minimal = true;
+        public static int CABMapCount => CABMap.Count;
+        public static string CurrentCABMapName { get; private set; } = string.Empty;
 
         private static string BaseFolder = "";
         private static Dictionary<string, Entry> CABMap = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
@@ -53,6 +55,7 @@ namespace HarukaStudio
         public static void Clear()
         {
             SetCABMap(string.Empty, new(StringComparer.OrdinalIgnoreCase));
+            CurrentCABMapName = string.Empty;
             assetsManager.SpecifyUnityVersion = string.Empty;
 
             Logger.Verbose("Cleared AssetsHelper successfully !!");
@@ -248,6 +251,7 @@ namespace HarukaStudio
                 using var fs = File.OpenRead(Path.Combine(MapName, $"{mapName}.bin"));
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
+                CurrentCABMapName = mapName;
                 Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
                 Logger.Info($"Loaded {mapName} !!");
             }
@@ -269,6 +273,7 @@ namespace HarukaStudio
                 using var fs = File.OpenRead(path);
                 using var reader = new BinaryReader(fs);
                 ParseCABMap(reader);
+                CurrentCABMapName = mapName;
                 Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
                 Logger.Info($"Loaded {mapName} !!");
             }

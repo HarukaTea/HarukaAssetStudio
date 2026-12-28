@@ -42,6 +42,7 @@ namespace HarukaStudio
         private readonly HashSet<string> _writtenMeshes = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _writtenEffects = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _writtenThumbs = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<(SerializedFile File, long PathID), string> _shaderNames = new();
 
         public int ExportedEffects { get; private set; }
         public int ExportedTextures { get; private set; }
@@ -357,9 +358,7 @@ namespace HarukaStudio
                     colors[kv.Key] = new[] { R(kv.Value.R), R(kv.Value.G), R(kv.Value.B), R(kv.Value.A) };
             }
 
-            string shaderName = "";
-            if (mat.m_Shader != null && !mat.m_Shader.IsNull && mat.m_Shader.TryGet(out var sh) && sh != null)
-                shaderName = sh.m_ParsedForm?.m_Name ?? sh.m_Name ?? "";
+            string shaderName = ResolveShaderName(mat.m_Shader);
 
             materialsOut[id] = new
             {
@@ -370,6 +369,27 @@ namespace HarukaStudio
                 colors,
             };
             return id;
+        }
+
+        private string ResolveShaderName(PPtr<Shader> pptr)
+        {
+            if (pptr == null || pptr.IsNull) return "";
+            if (!pptr.TryResolveTarget(out var targetFile, out var targetPathID)) return "";
+            var key = (targetFile, targetPathID);
+            if (_shaderNames.TryGetValue(key, out var cached)) return cached;
+
+            string name = "";
+            try
+            {
+                if (pptr.TryGet(out var sh) && sh != null)
+                    name = sh.m_ParsedForm?.m_Name ?? sh.m_Name ?? "";
+            }
+            catch
+            {
+                name = "";
+            }
+            _shaderNames[key] = name;
+            return name;
         }
 
         private Dictionary<string, object> BuildNode(

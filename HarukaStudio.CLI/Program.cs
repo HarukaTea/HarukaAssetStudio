@@ -111,7 +111,10 @@ namespace HarukaStudio.CLI
                 bool assetMap = o.MapOp.HasFlag(MapOpType.AssetMap);
                 if (loadMap && cabMap)
                 {
-                    if (!AssetsHelper.LoadCABMapInternal(o.MapName)) return 1;
+                    bool ok = File.Exists(o.MapName)
+                        ? AssetsHelper.LoadCABMap(o.MapName)
+                        : AssetsHelper.LoadCABMapInternal(o.MapName.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) ? o.MapName[..^4] : o.MapName);
+                    if (!ok) return 1;
                     assetsManager.ResolveDependencies = true;
                 }
                 if (loadMap && assetMap)

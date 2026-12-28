@@ -142,7 +142,7 @@ internal sealed partial class Workspace
     }).Task;
 
     [McpServerTool(Name = "get_workspace", ReadOnly = true, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read the connected HarukaGIStudio window, active game, list filter, export directory, scene/TypeTree/TextMap/AssetMap status, and selected asset rows (first 25).")]
+    [Description("Read the connected HarukaGIStudio window, active game, list filter, export directory, dependency resolution / CABMap status, scene/TypeTree/TextMap/AssetMap status, and selected asset rows (first 25).")]
     private Task<DesktopState> GetWorkspace(CancellationToken token) => OnDesktop(() =>
         new DesktopState(
             window.Title,
@@ -164,12 +164,17 @@ internal sealed partial class Workspace
             mainMap != null,
             otherMap != null,
             allTypes,
-            allTypes ? [] : filterTypes.Select(t => t.ToString()).Order().ToArray()),
+            allTypes ? [] : filterTypes.Select(t => t.ToString()).Order().ToArray(),
+            Studio.assetsManager.ResolveDependencies,
+            cabLoaded && AssetsHelper.CABMapCount > 0,
+            AssetsHelper.CurrentCABMapName,
+            AssetsHelper.GetMaps()),
         token, allowDialog: true);
 
     [McpServerTool(Name = "load_files", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Load local files or directories (e.g. .blk, UnityFS bundles, .assets, or raw BinData) into the desktop workspace, replacing currently loaded assets. Optionally pass filters (from search_asset_map: source, pathId, type, archiveEntry) to load only matching assets.")]
-    private Task<DesktopLoadResult> LoadFilesMcp(string[] paths, CancellationToken token, LoadAssetFilter[] filters = null) => OnDesktop(async () =>
+    [Description("Load local files or directories (e.g. .blk, UnityFS bundles, .assets, or raw BinData) into the desktop workspace, replacing currently loaded assets. Optionally pass filters (from search_asset_map: source, pathId, type, archiveEntry) to load only matching assets. Set resolveDependencies=true to resolve cross-.blk dependencies (materials/textures/meshes) via CABMap for this load; optionally specify cabMap (map name under Maps/, e.g. 'GI_7.3', or full .bin path; auto-selects the newest matching CABMap if omitted).")]
+    private Task<DesktopLoadResult> LoadFilesMcp(string[] paths, CancellationToken token,
+        LoadAssetFilter[] filters = null, bool? resolveDependencies = null, string cabMap = null) => OnDesktop(async () =>
     {
         if (activeDialog != "" && activeDialog != "map")
             throw new McpException("A desktop dialog is open. Close it before loading files.");
@@ -213,9 +218,10 @@ internal sealed partial class Workspace
 
         if (activeDialog == "map") CloseDialog();
 
+        bool effectiveResolve = resolveDependencies ?? (!string.IsNullOrWhiteSpace(cabMap) || Studio.assetsManager.ResolveDependencies);
         try
         {
-            await Load(resolvedPaths.ToArray(), filterItems, interactive: false);
+            await Load(resolvedPaths.ToArray(), filterItems, interactive: false, resolveDependencies: resolveDependencies, cabMap: cabMap);
         }
         catch (InvalidOperationException ex)
         {
@@ -231,7 +237,10 @@ internal sealed partial class Workspace
             rawBinReports.Count,
             sceneRoots.Count,
             classes.Count,
-            status);
+            status,
+            effectiveResolve,
+            cabLoaded && AssetsHelper.CABMapCount > 0,
+            AssetsHelper.CurrentCABMapName);
     }, token, allowDialog: true).Unwrap();
 
     [McpServerTool(Name = "clear_workspace", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
@@ -489,7 +498,8 @@ internal sealed partial class Workspace
     private record DesktopState(string Title, string Game, int Loaded, int Visible, string Search, int SelectedCount,
         DesktopAsset[] Selected, bool ExportEnabled, string ExportDirectory, string ActiveDialog, string ResourceTab,
         string PreviewTab, int SceneRoots, int TypeTrees, bool TextMapLoaded, int TextMapCount,
-        bool MainMapLoaded, bool OtherMapLoaded, bool AllTypes, string[] FilterTypes);
+        bool MainMapLoaded, bool OtherMapLoaded, bool AllTypes, string[] FilterTypes,
+        bool ResolveDependencies, bool CabMapLoaded, string CabMapName, string[] AvailableCabMaps);
     private record DesktopPage(int Total, List<DesktopAsset> Items);
     private record TypeCount(string Type, int Count, long TotalBytes);
     private record SourceCount(string Source, int Count, long TotalBytes);
@@ -500,7 +510,8 @@ internal sealed partial class Workspace
     private record DesktopSelection(int SelectedCount, DesktopAsset[] Selected);
     private record LoadAssetFilter(string Source, long PathId, string Type, string ArchiveEntry = null);
     private record DesktopLoadResult(string Title, string Game, int LoadedFiles, int LoadedAssets, int VisibleAssets,
-        int RawBinDataCount, int SceneRoots, int TypeTrees, string Status);
+        int RawBinDataCount, int SceneRoots, int TypeTrees, string Status,
+        bool ResolveDependencies, bool CabMapLoaded, string CabMapName);
     private record DesktopClearResult(bool Cleared, bool ClearedMaps, int Loaded, int Visible, int SceneRoots,
         bool MainMapLoaded, bool TextMapLoaded);
     private record DesktopExport(string Directory, string[] Files);

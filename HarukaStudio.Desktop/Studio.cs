@@ -34,13 +34,12 @@ namespace HarukaStudio.Desktop
         {
             int extractedCount = 0;
             Progress.Reset();
-            var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories);
+            var files = ImportHelper.ProcessingSplitFiles(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList());
             for (int i = 0; i < files.Length; i++)
             {
                 if (assetsManager.tokenSource.IsCancellationRequested) break;
                 var file = files[i];
-                var fileOriPath = Path.GetDirectoryName(file);
-                var fileSavePath = fileOriPath.Replace(path, savePath);
+                var fileSavePath = Path.Combine(savePath, Path.GetRelativePath(path, Path.GetDirectoryName(file)));
                 extractedCount += ExtractFile(file, fileSavePath);
                 Progress.Report(i + 1, files.Length);
             }
@@ -49,6 +48,7 @@ namespace HarukaStudio.Desktop
 
         public static int ExtractFile(string[] fileNames, string savePath)
         {
+            fileNames = ImportHelper.ProcessingSplitFiles(fileNames.ToList());
             int extractedCount = 0;
             Progress.Reset();
             for (var i = 0; i < fileNames.Length; i++)
@@ -682,6 +682,7 @@ namespace HarukaStudio.Desktop
                             writer.WriteStartElement("Assets");
                             writer.WriteAttributeString("filename", filename);
                             writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s"));
+                            writer.WriteAttributeString("gameType", Game.Type.ToString());
                             foreach (var asset in toExportAssets)
                             {
                                 writer.WriteStartElement("Asset");

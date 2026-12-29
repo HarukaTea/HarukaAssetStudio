@@ -47,21 +47,18 @@ namespace HarukaStudio
 
         public override long Seek(long offset, SeekOrigin origin)
         {
-            if (offset > _baseStream.Length)
+            long target = origin switch
             {
-                throw new IOException("Unable to seek beyond stream bound");
-            }
-
-            var target = origin switch
-            {
-                SeekOrigin.Begin => offset + _offset,
-                SeekOrigin.Current => offset + Position,
-                SeekOrigin.End => offset + _baseStream.Length,
-                _ => throw new NotSupportedException()
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => Position + offset,
+                SeekOrigin.End => Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin))
             };
+            if (target < 0 || target > Length)
+                throw new IOException("Unable to seek outside the offset stream range.");
 
-            _baseStream.Seek(target, SeekOrigin.Begin);
-            return Position;
+            _baseStream.Position = _offset + target;
+            return target;
         }
         public override int Read(byte[] buffer, int offset, int count) => _baseStream.Read(buffer, offset, count);
         public override void Write(byte[] buffer, int offset, int count) => throw new NotImplementedException();

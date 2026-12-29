@@ -117,16 +117,12 @@ namespace HarukaStudio
         public byte[] GetRawData()
         {
             Logger.Verbose($"Dumping raw data for object {m_PathID} in {assetsFile.fileName}...");
-            long pos = reader.Position;
-            try { return new ResourceReader(reader, reader.byteStart, byteSize).GetData(); }
-            finally { reader.Position = pos; }
+            return new ResourceReader(reader, reader.byteStart, byteSize).GetData();
         }
 
         public void WriteRawData(string path)
         {
-            long pos = reader.Position;
-            try { new ResourceReader(reader, reader.byteStart, byteSize).WriteData(path, overwrite: false); }
-            finally { reader.Position = pos; }
+            new ResourceReader(reader, reader.byteStart, byteSize).WriteData(path, overwrite: false);
         }
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 
 namespace HarukaStudio
@@ -10,7 +11,7 @@ namespace HarukaStudio
         private long size;
         private BinaryReader reader;
 
-        public int Size { get => (int)size; }
+        public int Size => checked((int)size);
 
         public ResourceReader(string path, SerializedFile assetsFile, long offset, long size)
         {
@@ -53,7 +54,7 @@ namespace HarukaStudio
                 return reader = external;
             if (Directory.Exists(diskDirectory))
             {
-                using var files = Directory.EnumerateFiles(diskDirectory, name, SearchOption.AllDirectories).GetEnumerator();
+                using var files = ImportHelper.FindAssetFiles(diskDirectory, name).GetEnumerator();
                 if (files.MoveNext())
                 {
                     var resolved = files.Current;
@@ -64,46 +65,58 @@ namespace HarukaStudio
             throw new FileNotFoundException($"Can't find the resource file {name}", path);
         }
 
+        // Inline resources share the serialized file's cursor. Keep the seek, read and
+        // restore together, including when an underlying read or write fails.
+        private void ReadRange(Action<Stream> read)
+        {
+            var stream = GetReader().BaseStream;
+            lock (stream)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(offset);
+                ArgumentOutOfRangeException.ThrowIfNegative(size);
+                if (size > stream.Length - offset)
+                    throw new EndOfStreamException("Resource range extends beyond the source stream.");
+
+                long previous = stream.Position;
+                try
+                {
+                    stream.Position = offset;
+                    read(stream);
+                }
+                finally { stream.Position = previous; }
+            }
+        }
+
         public byte[] GetData()
         {
-            var data = new byte[checked((int)size)];
-            GetData(data);
+            byte[] data = null;
+            ReadRange(stream =>
+            {
+                data = new byte[Size];
+                stream.ReadExactly(data);
+            });
             return data;
         }
 
-        public void GetData(byte[] buff)
-        {
-            var stream = GetReader().BaseStream;
-            stream.Position = offset;
-            stream.ReadExactly(buff, 0, checked((int)size));
-        }
+        public void GetData(byte[] buff) => ReadRange(stream => stream.ReadExactly(buff, 0, Size));
 
         internal ulong ComputeHash()
         {
-            var stream = GetReader().BaseStream;
-            long previous = stream.Position;
-            try
-            {
-                stream.Position = offset;
-                return stream.ComputeHash(size);
-            }
-            finally { stream.Position = previous; }
+            ulong hash = 0;
+            ReadRange(stream => hash = stream.ComputeHash(size));
+            return hash;
         }
 
         public void WriteData(string path) => WriteData(path, true);
 
         public void WriteData(string path, bool overwrite)
         {
-            var stream = GetReader().BaseStream;
             var temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetRandomFileName());
             var writer = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             try
             {
                 using (writer)
-                {
-                    stream.Position = offset;
-                    stream.CopyTo(writer, size);
-                }
+                    ReadRange(stream => stream.CopyTo(writer, size));
                 File.Move(temporary, path, overwrite);
             }
             catch

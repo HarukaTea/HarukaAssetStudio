@@ -27,87 +27,51 @@ namespace HarukaStudio
         public long Length => BaseStream.Length;
         public long Remaining => Length - Position;
 
-        public override short ReadInt16()
+        private ReadOnlySpan<byte> ReadNumber(int size)
         {
-            if (Endian == EndianType.BigEndian)
+            // Use the virtual Read so ObjectReader can enforce the object's byte range.
+            int filled = 0;
+            while (filled < size)
             {
-                Read(buffer, 0, 2);
-                return BinaryPrimitives.ReadInt16BigEndian(buffer);
+                int read = Read(buffer, filled, size - filled);
+                if (read == 0) throw new EndOfStreamException();
+                filled += read;
             }
-            return base.ReadInt16();
+            return buffer.AsSpan(0, size);
         }
 
-        public override int ReadInt32()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 4);
-                return BinaryPrimitives.ReadInt32BigEndian(buffer);
-            }
-            return base.ReadInt32();
-        }
+        public override short ReadInt16() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadInt16BigEndian(ReadNumber(sizeof(short)))
+            : BinaryPrimitives.ReadInt16LittleEndian(ReadNumber(sizeof(short)));
 
-        public override long ReadInt64()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 8);
-                return BinaryPrimitives.ReadInt64BigEndian(buffer);
-            }
-            return base.ReadInt64();
-        }
+        public override int ReadInt32() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadInt32BigEndian(ReadNumber(sizeof(int)))
+            : BinaryPrimitives.ReadInt32LittleEndian(ReadNumber(sizeof(int)));
 
-        public override ushort ReadUInt16()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 2);
-                return BinaryPrimitives.ReadUInt16BigEndian(buffer);
-            }
-            return base.ReadUInt16();
-        }
+        public override long ReadInt64() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadInt64BigEndian(ReadNumber(sizeof(long)))
+            : BinaryPrimitives.ReadInt64LittleEndian(ReadNumber(sizeof(long)));
 
-        public override uint ReadUInt32()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 4);
-                return BinaryPrimitives.ReadUInt32BigEndian(buffer);
-            }
-            return base.ReadUInt32();
-        }
+        public override ushort ReadUInt16() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadUInt16BigEndian(ReadNumber(sizeof(ushort)))
+            : BinaryPrimitives.ReadUInt16LittleEndian(ReadNumber(sizeof(ushort)));
 
-        public override ulong ReadUInt64()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 8);
-                return BinaryPrimitives.ReadUInt64BigEndian(buffer);
-            }
-            return base.ReadUInt64();
-        }
+        public override uint ReadUInt32() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadUInt32BigEndian(ReadNumber(sizeof(uint)))
+            : BinaryPrimitives.ReadUInt32LittleEndian(ReadNumber(sizeof(uint)));
 
-        public override float ReadSingle()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 4);
-                Array.Reverse(buffer, 0, 4);
-                return BitConverter.ToSingle(buffer, 0);
-            }
-            return base.ReadSingle();
-        }
+        public override ulong ReadUInt64() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadUInt64BigEndian(ReadNumber(sizeof(ulong)))
+            : BinaryPrimitives.ReadUInt64LittleEndian(ReadNumber(sizeof(ulong)));
 
-        public override double ReadDouble()
-        {
-            if (Endian == EndianType.BigEndian)
-            {
-                Read(buffer, 0, 8);
-                Array.Reverse(buffer);
-                return BitConverter.ToDouble(buffer, 0);
-            }
-            return base.ReadDouble();
-        }
+        public override float ReadSingle() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadSingleBigEndian(ReadNumber(sizeof(float)))
+            : BinaryPrimitives.ReadSingleLittleEndian(ReadNumber(sizeof(float)));
+
+        public override double ReadDouble() => Endian == EndianType.BigEndian
+            ? BinaryPrimitives.ReadDoubleBigEndian(ReadNumber(sizeof(double)))
+            : BinaryPrimitives.ReadDoubleLittleEndian(ReadNumber(sizeof(double)));
+
         public override byte[] ReadBytes(int count)
         {
             if (count == 0)

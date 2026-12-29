@@ -3,6 +3,7 @@ dist/
 artifacts/
 Maps/
 /HarukaStudio.Web/dist/
+/HarukaStudio.Tests/
 /reference/AnimeGameData/
 saved_transformation_options.xml
 

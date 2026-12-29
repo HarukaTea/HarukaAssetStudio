@@ -155,7 +155,7 @@ namespace HarukaStudio
 
             public static AssetFilterDataItem FromEntry(AssetEntry entry) => new()
             {
-                Source = entry.Source, Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset,
+                Source = ImportHelper.GetLogicalPath(entry.Source), Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset,
                 ArchiveEntry = entry.ArchiveEntry
             };
         }
@@ -174,7 +174,7 @@ namespace HarukaStudio
             {
                 if (Items.Count == 0) return (_, _, _) => true;
                 var bySource = Items.GroupBy(x => Path.GetFullPath(x.Source), StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.GroupBy(x => x.ArchiveEntry ?? "", StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.GroupBy(x => x.ArchiveEntry?.Replace('\\', '/') ?? "", StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(group => group.Key, group => group.Select(x => (x.Offset, x.Type, x.PathID)).ToHashSet(),
                             StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
                 return (file, type, pathID) =>
@@ -288,7 +288,7 @@ namespace HarukaStudio
             LoadFile(reader);
         }
 
-        private void LoadFile(FileReader reader, string archivePath = null, string resourceRoot = null)
+        private void LoadFile(FileReader reader, string archivePath = null, string resourceRoot = null, string originalPath = null)
         {
             OffsetData.Clear();
             if (FilterData.Items.Count > 0)
@@ -327,29 +327,29 @@ namespace HarukaStudio
             {
                 case FileType.AssetsFile:
                     if (archivePath == null) LoadAssetsFile(reader);
-                    else LoadAssetsFromMemory(reader, reader.FullPath, resourceRoot, archivePath: archivePath);
+                    else LoadAssetsFromMemory(reader, originalPath ?? reader.FullPath, resourceRoot, archivePath: archivePath);
                     break;
                 case FileType.BundleFile:
-                    LoadGameBlockFile(reader, archivePath: archivePath);
+                    LoadGameBlockFile(reader, originalPath, archivePath: archivePath);
                     break;
                 case FileType.WebFile:
                     LoadWebFile(reader, archivePath ?? reader.FullPath);
                     break;
                 case FileType.GZipFile:
-                    LoadFile(DecompressGZip(reader), archivePath, resourceRoot);
+                    LoadFile(DecompressGZip(reader), archivePath, resourceRoot, originalPath);
                     break;
                 case FileType.BrotliFile:
-                    LoadFile(DecompressBrotli(reader), archivePath, resourceRoot);
+                    LoadFile(DecompressBrotli(reader), archivePath, resourceRoot, originalPath);
                     break;
                 case FileType.ZipFile:
                     LoadZipFile(reader, archivePath ?? reader.FullPath);
                     break;
                 case FileType.BlkFile when Game is Blk:
                 case var type when MihoyoBlockFile.CanLoad(type, Game):
-                    LoadBlockFile(reader, archivePath: archivePath);
+                    LoadBlockFile(reader, originalPath, archivePath);
                     break;
                 case FileType.MhyFile when Game is Mhy:
-                    LoadGameBlockFile(reader, archivePath: archivePath);
+                    LoadGameBlockFile(reader, originalPath, archivePath: archivePath);
                     break;
                 case FileType.ResourceFile when archivePath != null:
                     CacheArchiveResource(reader);
@@ -402,12 +402,12 @@ namespace HarukaStudio
                 var name = external.fileName;
                 if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
                 var path = ExternalPath(owner, external);
-                if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+                if (path == null || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !AssetFileExists(path))
                     path = Path.Combine(directory, name);
                 if (importFilesHash.Contains(path) || noexistFiles.Contains(path)) continue;
-                if (!File.Exists(path))
+                if (!AssetFileExists(path))
                 {
-                    using var matches = Directory.EnumerateFiles(directory, name, SearchOption.AllDirectories).GetEnumerator();
+                    using var matches = FindAssetFiles(directory, name).GetEnumerator();
                     if (!matches.MoveNext()) { noexistFiles.Add(path); continue; }
                     var match = matches.Current;
                     if (matches.MoveNext()) { noexistFiles.Add(path); continue; }
@@ -475,29 +475,22 @@ namespace HarukaStudio
                 var webFile = new WebFile(reader);
                 foreach (var file in webFile.fileList)
                 {
-                    var dummyPath = StreamFile.EntryPath(reader.FullPath, file.path);
-                    var subReader = new FileReader(dummyPath, file.stream);
-                    switch (subReader.FileType)
+                    if (tokenSource.IsCancellationRequested)
                     {
-                        case FileType.AssetsFile:
-                            LoadAssetsFromMemory(subReader, reader.FullPath, reader.FullPath, archivePath: archivePath);
-                            break;
-                        case FileType.BundleFile:
-                            LoadGameBlockFile(subReader, reader.FullPath, archivePath: archivePath);
-                            break;
-                        case var type when MihoyoBlockFile.CanLoad(type, Game):
-                            LoadBlockFile(subReader, reader.FullPath, archivePath);
-                            break;
-                        case FileType.WebFile:
-                            LoadWebFile(subReader, archivePath);
-                            break;
-                        case FileType.ResourceFile:
-                            Logger.Verbose("Caching resource stream");
-                            CacheArchiveResource(subReader);
-                            break;
-                        default:
-                            subReader.Dispose();
-                            break;
+                        file.stream.Dispose();
+                        continue;
+                    }
+                    try
+                    {
+                        var path = StreamFile.EntryPath(reader.FullPath, file.path);
+                        // Use the same format detection as ZIP entries, retaining the WebData
+                        // parent for resource lookup and the outer archive for map identity.
+                        LoadFile(new FileReader(path, file.stream), archivePath, reader.FullPath, reader.FullPath);
+                    }
+                    catch (Exception e)
+                    {
+                        file.stream.Dispose();
+                        Logger.Error($"Error while reading WebData entry {file.path} from {reader.FileName}", e);
                     }
                 }
             }
@@ -576,8 +569,7 @@ namespace HarukaStudio
             Logger.Info("Loading " + reader.FullPath);
             try
             {
-                bool isDiskBacked = archivePath == null &&
-                    (File.Exists(reader.FullPath) || SplitFileStream.HasSplitParts(reader.FullPath));
+                bool isDiskBacked = archivePath == null && reader.CanReopenFromDisk;
                 OffsetStream stream;
                 IBlockSource blockSource = null;
                 if (MihoyoBlockFile.IsContainer(reader.FileType))
@@ -647,8 +639,7 @@ namespace HarukaStudio
             }
             try
             {
-                if (blockSource == null && archivePath == null &&
-                    (File.Exists(reader.FullPath) || SplitFileStream.HasSplitParts(reader.FullPath)))
+                if (blockSource == null && archivePath == null && reader.CanReopenFromDisk)
                 {
                     blockSource = new FileBlockSource(openFilePool, reader.FullPath);
                     ownedBlockSources.Add(blockSource);

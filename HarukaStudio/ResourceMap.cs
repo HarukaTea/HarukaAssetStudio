@@ -3,6 +3,8 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Xml;
 
 namespace HarukaStudio
 {
@@ -26,14 +28,16 @@ namespace HarukaStudio
         }
         public static int FromFile(string path) => FromFile(path, reportError: true);
 
-        public static int FromFile(string path, bool reportError)
+        public static int FromFile(string path, bool reportError) => FromFile(path, reportError, GameType.GI);
+
+        public static int FromFile(string path, bool reportError, GameType legacyGame)
         {
             if (!string.IsNullOrEmpty(path))
             {
-                Logger.Info(string.Format("Parsing...."));
+                Logger.Info("Loading AssetMap...");
                 try
                 {
-                    var extension = Path.GetExtension(path).ToLower();
+                    var extension = Path.GetExtension(path).ToLowerInvariant();
                     using var stream = File.OpenRead(path);
                     AssetMap parsed;
                     
@@ -44,17 +48,27 @@ namespace HarukaStudio
                     }
                     else if (extension == ".json")
                     {
-                        parsed = ReadJson(stream);
+                        parsed = ReadJson(stream, legacyGame);
+                    }
+                    else if (extension == ".xml")
+                    {
+                        using var reader = XmlReader.Create(stream);
+                        parsed = new AssetMap
+                        {
+                            GameType = AssetsHelper.ReadXmlGame(reader, legacyGame),
+                            AssetEntries = AssetsHelper.ReadXmlEntries(reader).ToList()
+                        };
                     }
                     else
                     {
-                        throw new InvalidDataException("Select a MessagePack (.map) or JSON (.json) AssetMap.");
+                        throw new InvalidDataException("Select a MessagePack (.map), JSON (.json) or XML (.xml) AssetMap.");
                     }
 
                     if (parsed?.AssetEntries == null || GameManager.GetGame(parsed.GameType) == null)
                     {
                         throw new InvalidDataException("Unsupported or invalid AssetMap.");
                     }
+                    foreach (var entry in parsed.AssetEntries) ValidateEntry(entry);
                     // Commit only valid maps so a rejected file cannot replace the active map.
                     Instance = parsed;
                 }
@@ -74,10 +88,19 @@ namespace HarukaStudio
             }
         }
 
+        internal static void ValidateEntry(AssetEntry entry)
+        {
+            if (entry == null) throw new InvalidDataException("Null entry in AssetMap.");
+            if (entry.Offset < -1)
+                throw new InvalidDataException($"Invalid AssetMap offset {entry.Offset} for PathID {entry.PathID}.");
+        }
+
         internal static AssetMap ReadMessagePack(Stream stream)
         {
             using var paths = StringCache.BeginScope();
-            return MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
+            var map = MessagePackSerializer.Deserialize<AssetMap>(stream, MessagePackSerializerOptions.Standard.WithCompression(MessagePackCompression.Lz4BlockArray));
+            if (stream.ReadByte() != -1) throw new InvalidDataException("Unexpected data after AssetMap.");
+            return map;
         }
 
         internal static AssetMap ReadJson(Stream stream, GameType? legacyArrayGame = null)

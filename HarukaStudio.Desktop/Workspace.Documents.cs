@@ -178,10 +178,10 @@ internal sealed partial class Workspace
                 if (paths is [var list] && Path.GetExtension(list).Equals(".txt", StringComparison.OrdinalIgnoreCase) && File.Exists(list))
                     paths = File.ReadAllLines(list).Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
                 var manager = Studio.assetsManager;
-                var files = await Task.Run(() => paths.SelectMany(path => Directory.Exists(path)
+                var files = await Task.Run(() => ImportHelper.ProcessingSplitFiles(paths.SelectMany(path => Directory.Exists(path)
                     ? Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                    : [path]).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-                var size = await Task.Run(() => files.Sum(path => File.Exists(path) ? new FileInfo(path).Length : 0));
+                    : [path]).Select(Path.GetFullPath).ToList()));
+                var size = await Task.Run(() => files.Sum(ImportHelper.GetAssetFileSize));
                 var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
                 if (GlobalMemoryStatusEx(ref memory) && size * 8.5 > memory.AvailablePhysical)
                 {
@@ -190,63 +190,37 @@ internal sealed partial class Workspace
                     if (!Confirm("加载这些文件可能超过可用内存。要继续吗？")) return;
                 }
 
-                ClearWorkspace();
-                manager.SpecifyUnityVersion = unityVersion;
-                manager.Game = Studio.Game;
-                manager.FilterData = new AssetFilterData { Items = filter ?? [] };
                 bool effectiveResolve = resolveDependencies ?? (!string.IsNullOrWhiteSpace(cabMap) || previousResolve);
-                manager.ResolveDependencies = effectiveResolve;
-
                 if (!string.IsNullOrWhiteSpace(cabMap))
                 {
-                    var requested = cabMap.Trim();
-                    bool loaded;
-                    string loadedName;
-                    if (File.Exists(requested))
-                    {
-                        var fullMapPath = Path.GetFullPath(requested);
-                        loadedName = Path.GetFileNameWithoutExtension(fullMapPath);
-                        loaded = (cabLoaded && AssetsHelper.CABMapCount > 0 &&
-                                  string.Equals(AssetsHelper.CurrentCABMapName, loadedName, StringComparison.OrdinalIgnoreCase))
-                            || await Task.Run(() => AssetsHelper.LoadCABMap(fullMapPath));
-                    }
-                    else
-                    {
-                        loadedName = requested.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)
-                            ? requested[..^4] : requested;
-                        loaded = (cabLoaded && AssetsHelper.CABMapCount > 0 &&
-                                  string.Equals(AssetsHelper.CurrentCABMapName, loadedName, StringComparison.OrdinalIgnoreCase))
-                            || await Task.Run(() => AssetsHelper.LoadCABMapInternal(loadedName));
-                    }
-                    if (!loaded)
+                    // Validate the requested map before discarding the user's current workspace.
+                    if (!await Task.Run(() => AssetsHelper.EnsureCABMap(cabMap)))
                     {
                         var avail = AssetsHelper.GetMaps();
                         throw new InvalidOperationException(avail.Length > 0
                             ? $"Failed to load CABMap '{cabMap}'. Available maps: {string.Join(", ", avail)}."
                             : $"Failed to load CABMap '{cabMap}'. No .bin CABMaps found under Maps/.");
                     }
-                    cabLoaded = true;
-                    cabName = loadedName;
+                    cabName = AssetsHelper.CurrentCABMapName;
                 }
-                else if (effectiveResolve && (!cabLoaded || AssetsHelper.CABMapCount == 0))
+                else if (effectiveResolve && AssetsHelper.CABMapCount == 0)
                 {
                     var candidate = !string.IsNullOrWhiteSpace(cabName) ? cabName : PickDefaultCabMap(Studio.Game.Type);
-                    if (!string.IsNullOrWhiteSpace(candidate))
-                    {
-                        cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(candidate));
-                        if (cabLoaded) cabName = candidate;
-                    }
+                    if (!string.IsNullOrWhiteSpace(candidate) && await Task.Run(() => AssetsHelper.LoadCABMapInternal(candidate)))
+                        cabName = candidate;
                 }
-                else if (!string.IsNullOrWhiteSpace(cabName) && !cabLoaded)
-                {
-                    cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(cabName));
-                }
+
+                ClearWorkspace();
+                manager.SpecifyUnityVersion = unityVersion;
+                manager.Game = Studio.Game;
+                manager.FilterData = new AssetFilterData { Items = filter ?? [] };
+                manager.ResolveDependencies = effectiveResolve;
                 SetStatus("正在加载资源…");
                 var result = await Task.Run(() =>
                 {
                     var inputs = files.ToLookup(path => Studio.Game.Type.IsGI() && filter == null && IsRawBinFile(path));
                     var unityFiles = inputs[false].ToArray();
-                    if (unityFiles.Length > 0) manager.LoadFiles(unityFiles);
+                    if (unityFiles.Length > 0) manager.LoadFiles(unityFiles, mergeSplitAssets: false);
                     var (name, roots) = manager.assetsFileList.Count > 0 && !manager.tokenSource.IsCancellationRequested
                         ? Studio.BuildAssetData() : ("", new List<SceneNode>());
                     var rawReports = ReadRawBinData(inputs[true].ToArray());

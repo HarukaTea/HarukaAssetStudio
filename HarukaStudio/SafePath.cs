@@ -1,3 +1,4 @@
+using K4os.Hash.xxHash;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,6 +17,20 @@ namespace HarukaStudio
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
 
+        // Reserve space within a 255-character Windows component for the extension and
+        // a duplicate suffix. Repeated exports and VFX references must agree on this name.
+        private const int MaxNameLength = 199;
+        private const int MaxExtensionLength = 40;
+
+        private static string LimitLength(string value, int limit)
+        {
+            if (value.Length <= limit) return value;
+            var suffix = $"_{XXH64.DigestOf(Encoding.UTF8.GetBytes(value)):x16}";
+            int keep = limit - suffix.Length;
+            if (char.IsHighSurrogate(value[keep - 1])) keep--;
+            return string.Concat(value.AsSpan(0, keep), suffix);
+        }
+
         /// <summary>
         /// Sanitizes a single file or directory name segment for safe use on Windows.
         /// Replaces invalid characters, strips trailing dots/spaces, neutralizes reserved
@@ -25,9 +40,6 @@ namespace HarukaStudio
         {
             if (string.IsNullOrWhiteSpace(name))
                 return fallback;
-
-            if (name.Length >= 200)
-                return Path.GetRandomFileName();
 
             var sb = new StringBuilder(name.Length);
             foreach (var ch in name)
@@ -53,7 +65,7 @@ namespace HarukaStudio
             if (WindowsReservedNames.Contains(stem))
                 sanitized = "_" + sanitized;
 
-            return sanitized;
+            return LimitLength(sanitized, MaxNameLength);
         }
 
         /// <summary>
@@ -80,7 +92,7 @@ namespace HarukaStudio
             while (sb.Length > 1 && (sb[sb.Length - 1] == ' ' || sb[sb.Length - 1] == '.'))
                 sb.Length--;
 
-            return sb.Length > 1 ? sb.ToString() : string.Empty;
+            return sb.Length > 1 ? LimitLength(sb.ToString(), MaxExtensionLength) : string.Empty;
         }
 
         /// <summary>

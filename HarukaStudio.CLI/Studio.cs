@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using static HarukaStudio.CLI.Exporter;
 using System.Globalization;
-using System.Xml;
 
 namespace HarukaStudio.CLI
 {
@@ -37,12 +36,11 @@ namespace HarukaStudio.CLI
         public static int ExtractFolder(string path, string savePath)
         {
             int extractedCount = 0;
-            var files = Directory.GetFiles(path, "*.*", SearchOption.AllDirectories);
+            var files = ImportHelper.ProcessingSplitFiles(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList());
             for (int i = 0; i < files.Length; i++)
             {
                 var file = files[i];
-                var fileOriPath = Path.GetDirectoryName(file);
-                var fileSavePath = fileOriPath.Replace(path, savePath);
+                var fileSavePath = Path.Combine(savePath, Path.GetRelativePath(path, Path.GetDirectoryName(file)));
                 extractedCount += ExtractFile(file, fileSavePath);
             }
             return extractedCount;
@@ -50,6 +48,7 @@ namespace HarukaStudio.CLI
 
         public static int ExtractFile(string[] fileNames, string savePath)
         {
+            fileNames = ImportHelper.ProcessingSplitFiles(fileNames.ToList());
             int extractedCount = 0;
             for (var i = 0; i < fileNames.Length; i++)
             {
@@ -253,25 +252,9 @@ namespace HarukaStudio.CLI
             var assetItem = new AssetItem(assetsFile, summary);
             assetItemByKey[(assetsFile, info.m_PathID)] = assetItem;
             assetItem.UniqueID = "#" + i++;
-            var exportable = false;
+            // Container and index data are needed even when their own types are parse-only.
             switch (summary.Type)
             {
-                case ClassIDType.GameObject:
-                    exportable = ClassIDType.GameObject.CanExport() &&
-                        assetsFile.TryGetKeptObject(info.m_PathID, out var goObj) && goObj is GameObject m_GameObject && m_GameObject.HasModel();
-                    break;
-                case ClassIDType.Texture2D:
-                    exportable = ClassIDType.Texture2D.CanExport();
-                    break;
-                case ClassIDType.AudioClip:
-                    exportable = ClassIDType.AudioClip.CanExport();
-                    break;
-                case ClassIDType.VideoClip:
-                    exportable = ClassIDType.VideoClip.CanExport();
-                    break;
-                case ClassIDType.MonoBehaviour:
-                    exportable = ClassIDType.MonoBehaviour.CanExport();
-                    break;
                 case ClassIDType.AssetBundle:
                     if (assetsFile.TryGetKeptObject(info.m_PathID, out var abObj) && abObj is AssetBundle m_AssetBundle)
                     {
@@ -288,8 +271,6 @@ namespace HarukaStudio.CLI
                             }
                         }
                     }
-
-                    exportable = ClassIDType.AssetBundle.CanExport();
                     break;
                 case ClassIDType.IndexObject:
                     if (assetsFile.TryGetKeptObject(info.m_PathID, out var idxObj) && idxObj is IndexObject m_IndexObject)
@@ -299,8 +280,6 @@ namespace HarukaStudio.CLI
                             mihoyoBinDataNames.Add((index.Value.Object, index.Key));
                         }
                     }
-
-                    exportable = ClassIDType.IndexObject.CanExport();
                     break;
                 case ClassIDType.ResourceManager:
                     if (assetsFile.TryGetKeptObject(info.m_PathID, out var rmObj) && rmObj is ResourceManager m_ResourceManager)
@@ -310,37 +289,14 @@ namespace HarukaStudio.CLI
                             containers.Add((m_Container.Value, m_Container.Key));
                         }
                     }
-
-                    exportable = ClassIDType.GameObject.CanExport();
                     break;
-                case ClassIDType.Mesh when ClassIDType.Mesh.CanExport():
-                case ClassIDType.TextAsset when ClassIDType.TextAsset.CanExport():
-                case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanExport():
-                case ClassIDType.Font when ClassIDType.GameObject.CanExport():
-                case ClassIDType.MovieTexture when ClassIDType.MovieTexture.CanExport():
-                case ClassIDType.Sprite when ClassIDType.Sprite.CanExport():
-                case ClassIDType.Material when ClassIDType.Material.CanExport():
-                case ClassIDType.MiHoYoBinData when ClassIDType.MiHoYoBinData.CanExport():
-                case ClassIDType.Shader when ClassIDType.Shader.CanExport():
-                case ClassIDType.Animator when ClassIDType.Animator.CanExport():
-                    exportable = true;
-                    break;
-            }
-            // In a scenario where a specific case doesn't exist, still allows export, without needing a class file for them.
-            // Best used when --export_type Raw or Dump.
-            if (!exportable && assetItem.Type.CanExport())
-            {
-                exportable = true;
             }
             if (assetItem.Text == "")
             {
                 assetItem.Text = assetItem.TypeString + assetItem.UniqueID;
             }
 
-            if (exportable)
-            {
-                exportableAssets.Add(assetItem);
-            }
+            if (assetItem.Type.CanExport()) exportableAssets.Add(assetItem);
         }
 
         public static void ExportAssets(string savePath, List<AssetItem> toExportAssets, AssetGroupOption assetGroupOption, ExportType exportType)
@@ -427,31 +383,8 @@ namespace HarukaStudio.CLI
             {
                 case ExportListType.XML:
                     filename = Path.Combine(savePath, $"{exportListName}.xml");
-                    var settings = new XmlWriterSettings() { Indent = true };
-                    using (XmlWriter writer = XmlWriter.Create(filename, settings))
-                    {
-                        writer.WriteStartDocument();
-                        writer.WriteStartElement("Assets");
-                        writer.WriteAttributeString("filename", filename);
-                        writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s"));
-                        foreach (var asset in toExportAssets)
-                        {
-                            writer.WriteStartElement("Asset");
-                            writer.WriteElementString("Name", asset.Name);
-                            writer.WriteElementString("Container", asset.Container);
-                            writer.WriteStartElement("Type");
-                            writer.WriteAttributeString("id", ((int)asset.Type).ToString());
-                            writer.WriteValue(asset.Type.ToString());
-                            writer.WriteEndElement();
-                            writer.WriteElementString("PathID", asset.PathID.ToString());
-                            writer.WriteElementString("Source", asset.Source);
-                            if (asset.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.ArchiveEntry);
-                            writer.WriteElementString("Offset", XmlConvert.ToString(asset.Offset));
-                            writer.WriteEndElement();
-                        }
-                        writer.WriteEndElement();
-                        writer.WriteEndDocument();
-                    }
+                    using (var stream = File.Create(filename))
+                        AssetsHelper.WriteXmlMap(stream, filename, new AssetMap { GameType = Game.Type, AssetEntries = toExportAssets });
                     break;
                 case ExportListType.JSON:
                     filename = Path.Combine(savePath, $"{exportListName}.json");

@@ -16,7 +16,7 @@ HarukaStudio基于AnimeStudio和AssetStudio魔改而来
 - 导出贴图、网格（OBJ）、带骨骼动画的 FBX、音频、着色器和原始/结构化数据。
 - 生成与加载 CAB 依赖映射和资源映射（AssetMap），配合 AssetIndex 还原原神文件路径，支持跨版本对比差异。
 - 提供基于 Vue 3 和 WebView2 的桌面工作台，以及适合批处理的命令行工具（CLI）。
-- 通过[桌面 MCP 服务](#接入-codex-等-mcp-客户端)让 Codex 等客户端查询当前工作台、定位预览和导出资源。
+- 通过[桌面 MCP 服务](#接入mcp)让 Codex 等客户端查询当前工作台、定位预览和导出资源。
 
 ## 快速上手
 
@@ -37,7 +37,9 @@ HarukaStudio基于AnimeStudio和AssetStudio魔改而来
 **其他说明**
 
 - 桌面界面使用随包的梦源黑体简体版 W17（字体许可见 `bin/web/fonts/DreamHanSans-OFL.txt`）。
-- 在选项中开启「调试终端」后，会弹出一个本地 `cmd.exe` 只读窗口显示英文彩色日志；手动关掉这个日志窗口会让主程序一并正常退出。
+- 在选项中开启「调试终端」后，会弹出一个本地 `cmd.exe` 只读窗口显示英文彩色日志。手动关掉这个日志窗口会让主程序一并正常退出。
+- 同一组 `.split0`、`.split1` 等分片按编号读取。可以选择任一分片，也可以在 CLI 和 MCP 中传入不带分片后缀的路径。无需在源目录生成合并文件。
+- 映射浏览器可打开 `.map`、`.json` 和 `.xml`。旧版 XML 和旧版 JSON 数组没有游戏标记，打开前请先选择对应的资源格式。
 
 ### 接入MCP
 
@@ -53,7 +55,7 @@ HarukaStudio基于AnimeStudio和AssetStudio魔改而来
 | 分类 | 工具 | 对桌面工作台的操作 |
 | --- | --- | --- |
 | **工作台与筛选** | `get_workspace` | 读取窗口标题、资源格式、加载与筛选数量、搜索词、导出授权目录、场景/TypeTree/TextMap/AssetMap 概况和前 25 条选中项。 |
-| | `load_files` | 将本机指定文件或文件夹（如 `.blk`、UnityFS、`.assets`、原始 BinData）加载到工作台，支持可选 `filters` 按 `search_asset_map` 条目过滤加载。 |
+| | `load_files` | 加载本机文件或目录。`filters` 可传入 `search_asset_map` 条目的 `source`、`pathId`、`type`、`archiveEntry` 和 `offset`，省略 `offset` 时匹配全部分块。可用 `resolveDependencies` 和 `cabMap` 指定本次加载的依赖解析方式。 |
 | | `clear_workspace` | 清空当前已加载资源、场景层级与预览释放内存（默认保留已加载的 AssetMap 与简中 TextMap，可设 `clearMaps=true` 一并清空）。 |
 | | `search_assets` | 检索当前筛选后的资源列表。`query` 匹配名称、容器或 PathID，`type` 筛选精确 Unity 类型，`selectedOnly` 限定选中项。 |
 | | `get_asset_stats` | 统计已加载与当前筛选结果的 Unity 类型分布、源文件与体积汇总。 |
@@ -100,10 +102,24 @@ dotnet run --project HarukaStudio.Desktop -c Release
 
 # 如果旧工作台正在运行导致目录被占用，可以指定一个独立子目录打包
 .\build.ps1 -ReleaseFolder dev-test
-
-# 制作免安装 CLI 便携包（输出到 dist/HarukaStudio.CLI-win-x64.zip）
-.\build-cli.ps1
 ```
+
+### 使用 CLI 生成和加载映射
+
+以下示例在打包目录执行，使用普通 Unity 资源。生成的 CAB 依赖映射位于当前目录的 `Maps` 中，资源映射位于命令指定的输出目录。
+
+```powershell
+# 同时生成 Maps/sample.bin 和 D:\Maps\sample.json
+.\HarukaStudio.CLI.exe "D:\Assets" "D:\Maps" --game Normal --map_op Both --map_name sample --map_type JSON
+
+# 从资源映射中筛选并导出文本资源
+.\HarukaStudio.CLI.exe "D:\Assets" "D:\Export" --game Normal --map_op Load --map_name "D:\Maps\sample.json" --types TextAsset
+
+# 按名称加载 CAB 依赖映射，静默导出指定文件
+.\HarukaStudio.CLI.exe "D:\Assets\sample.assets" "D:\Export" --game Normal --map_op "Load,CABMap" --map_name sample --silent
+```
+
+`Load` 根据 `.bin`、`.map`、`.json` 或 `.xml` 识别映射。加载资源映射时，显式指定的 `--map_type` 优先。无扩展名时请使用 `"Load,CABMap"` 或 `"Load,AssetMap"`。筛选文件每行写一个正则表达式，空白文件会报错。
 
 ### 开发桌面界面
 

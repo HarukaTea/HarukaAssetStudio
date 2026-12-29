@@ -21,7 +21,7 @@ internal sealed partial class Workspace
 
     private AssetIndexVersionItem[] indexVersions = [];
     private string indexVersion = "无";
-    private bool cabLoaded, fetchingVersions;
+    private bool fetchingVersions;
     private CancellationTokenSource mapCancellation;
 
     private Menu[] GetMenus()
@@ -139,7 +139,6 @@ internal sealed partial class Workspace
                 ClearWorkspace(); AssetsHelper.Clear(); ClearMapBrowser();
                 textMap = null;
                 textMapRevision++;
-                cabLoaded = false;
                 SetStatus("就绪"); await RunOperation(() => LoadTextMap()); return;
             case "exportAllAssetsMenuItem": await ExportSelection("all", ExportType.Convert); return;
             case "exportSelectedAssetsMenuItem": await ExportSelection("selected", ExportType.Convert); return;
@@ -157,6 +156,7 @@ internal sealed partial class Workspace
             case "copyImage": CopyPreviewImage(); return;
             case "openSource":
                 var sourcePath = contextAsset?.RawSourcePath ?? contextAsset?.SourceFile?.SourcePath;
+                if (!File.Exists(sourcePath) && SplitFileStream.HasSplitParts(sourcePath)) sourcePath += ".split0";
                 if (File.Exists(sourcePath))
                     Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{sourcePath}\"" });
                 return;
@@ -191,12 +191,20 @@ internal sealed partial class Workspace
             case "fileLogging": settings.enableFileLogging = !settings.enableFileLogging; Logger.FileLogging = settings.enableFileLogging; break;
             case "typeAll": allTypes = !allTypes; filterTypes.Clear(); FilterAssets(); return;
             case "cabName":
-                cabName = value.Trim();
-                cabLoaded = false;
-                if (AssetsHelper.GetMaps().Contains(cabName))
+                var requested = value.Trim();
+                if (AssetsHelper.GetMaps().Contains(requested, StringComparer.OrdinalIgnoreCase))
                 {
-                    await RunOperation(async () => cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMapInternal(cabName)));
-                    if (cabLoaded) settings.selectedCABMapName = cabName;
+                    await RunOperation(async () =>
+                    {
+                        if (await Task.Run(() => AssetsHelper.LoadCABMapInternal(requested)))
+                            settings.selectedCABMapName = cabName = requested;
+                        else SetStatus("加载 CAB 依赖映射失败，已保留原映射。");
+                    });
+                }
+                else
+                {
+                    cabName = requested;
+                    AssetsHelper.Clear();
                 }
                 break;
             case "bothName": bothName = value.Trim(); return;
@@ -205,7 +213,12 @@ internal sealed partial class Workspace
             case "buildAssetMap": await BuildMap(id); return;
             case "loadCab":
                 if (PickFiles("CAB 依赖映射|*.bin", false) is [var cab])
-                    await RunOperation(async () => cabLoaded = await Task.Run(() => AssetsHelper.LoadCABMap(cab)));
+                    await RunOperation(async () =>
+                    {
+                        if (await Task.Run(() => AssetsHelper.LoadCABMap(cab)))
+                            cabName = AssetsHelper.CurrentCABMapName;
+                        else SetStatus("加载 CAB 依赖映射失败，已保留原映射。");
+                    });
                 return;
             case "deleteCab":
                 if (ValidMapName(cabName) && Confirm($"要删除 CAB 依赖映射「{cabName}」吗？"))
@@ -213,7 +226,6 @@ internal sealed partial class Workspace
                     File.Delete(Path.Combine(AssetsHelper.MapName, cabName + ".bin"));
                     settings.selectedCABMapName = cabName = "";
                     AssetsHelper.Clear();
-                    cabLoaded = false;
                 }
                 break;
             case "loadIndex":
@@ -236,7 +248,6 @@ internal sealed partial class Workspace
                     Studio.Game = Studio.assetsManager.Game = game;
                     settings.selectedGame = (int)game.Type;
                     settings.selectedCABMapName = cabName = "";
-                    cabLoaded = false;
                     AssetsHelper.Clear();
                     ResourceIndex.Clear();
                     indexVersion = "无";
@@ -383,19 +394,31 @@ internal sealed partial class Workspace
         var name = command == "buildBoth" ? bothName : cabName;
         string output = null;
         var format = (ExportListType)Settings.Default.assetMapType;
-        if (command != "buildCab" && format == 0) { SetStatus("请至少选择一种映射文件格式。"); return; }
+        var formats = new (ExportListType Type, string Extension)[]
+        {
+            (ExportListType.MessagePack, ".map"), (ExportListType.JSON, ".json"), (ExportListType.XML, ".xml")
+        }.Where(item => format.HasFlag(item.Type)).ToArray();
+        if (command != "buildCab" && formats.Length == 0) { SetStatus("请至少选择一种映射文件格式。"); return; }
         if (command == "buildAssetMap")
         {
-            var save = new SaveFileDialog { FileName = "assets_map", Filter = "资源映射|*.map", InitialDirectory = saveDirectory, OverwritePrompt = true };
+            var save = new SaveFileDialog
+            {
+                FileName = "assets_map", InitialDirectory = saveDirectory, DefaultExt = formats[0].Extension,
+                Filter = "资源映射|" + string.Join(";", formats.Select(item => "*" + item.Extension)),
+                OverwritePrompt = false // Confirm all selected formats together below.
+            };
             if (save.ShowDialog(window) != true) return;
             name = Path.GetFileNameWithoutExtension(save.FileName);
             saveDirectory = output = Path.GetDirectoryName(save.FileName);
         }
         if (!ValidMapName(name)) { SetStatus("请输入有效的映射名称。"); return; }
-        if (command != "buildAssetMap" && File.Exists(Path.Combine(AssetsHelper.MapName, name + ".bin")) &&
-            !Confirm($"要替换现有的 CAB 依赖映射「{name}」吗？")) return;
         if (PickFolder("选择游戏文件夹") is not { } folder) return;
         if (command == "buildBoth" && (output = PickFolder("选择导出文件夹", true)) == null) return;
+        var targets = new List<string>();
+        if (command != "buildAssetMap") targets.Add(Path.GetFullPath(Path.Combine(AssetsHelper.MapName, name + ".bin")));
+        if (output != null) targets.AddRange(formats.Select(item => Path.Combine(output, name + item.Extension)));
+        var existing = targets.Where(File.Exists).ToArray();
+        if (existing.Length > 0 && !Confirm("要替换以下映射文件吗？\n" + string.Join("\n", existing))) return;
         await RunOperation(async () =>
         {
             using var source = new CancellationTokenSource();
@@ -410,6 +433,7 @@ internal sealed partial class Workspace
                     case "buildBoth": await AssetsHelper.BuildBoth(files, name, folder, Studio.Game, output, format, cancellationToken: source.Token); break;
                     default: await AssetsHelper.BuildAssetMap(files, name, Studio.Game, output, format, cancellationToken: source.Token); break;
                 }
+                if (command != "buildAssetMap") cabName = AssetsHelper.CurrentCABMapName;
             }
             catch (OperationCanceledException) when (source.IsCancellationRequested) { SetStatus("已取消生成映射。"); }
             finally { mapCancellation = null; }

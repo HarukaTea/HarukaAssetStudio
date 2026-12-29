@@ -169,15 +169,15 @@ namespace HarukaStudio.CLI
             };
             MapOp = new Option<MapOpType>("--map_op")
             {
-                Description = "Specify which map to build."
+                Description = "Build CABMap, AssetMap, Both, or build both and export (All). Load detects the map by extension. Use Load,CABMap for a saved CAB name."
             };
             MapType = new Option<ExportListType>("--map_type")
             {
-                Description = "AssetMap output type."
+                Description = "AssetMap format. Load infers the format by extension unless specified."
             };
             MapName = new Option<string>("--map_name")
             {
-                Description = "Specify AssetMap file name.",
+                Description = "Map name for building, or a map path for loading.",
                 DefaultValueFactory = _ => "assets_map"
             };
             UnityVersion = new Option<string>("--unity_version")
@@ -219,7 +219,6 @@ namespace HarukaStudio.CLI
                 Description = "Export root VFX GameObjects (ParticleSystem/TrailRenderer/LineRenderer + materials/textures/meshes) as genshin-vfx/1 packages."
             };
 
-            LoggerFlags.Validators.Add(FilterValidator);
             TypeFilter.Validators.Add(result =>
             {
                 foreach (var token in result.Tokens)
@@ -360,6 +359,8 @@ namespace HarukaStudio.CLI
                         return [];
                     }
                 }
+                if (items.Count == 0)
+                    result.AddError($"Filter file '{values[0]}' contains no patterns.");
             }
             else
             {
@@ -379,6 +380,22 @@ namespace HarukaStudio.CLI
             return items.ToArray();
         }
 
+        private ExportListType GetMapFormat(ParseResult result)
+        {
+            var operation = result.GetValue(MapOp);
+            if ((operation == MapOpType.Load || operation == (MapOpType.Load | MapOpType.AssetMap)) &&
+                result.GetResult(MapType) is not { Implicit: false })
+            {
+                switch (Path.GetExtension(result.GetValue(MapName)).ToLowerInvariant())
+                {
+                    case ".map": return ExportListType.MessagePack;
+                    case ".json": return ExportListType.JSON;
+                    case ".xml": return ExportListType.XML;
+                }
+            }
+            return result.GetValue(MapType);
+        }
+
         public Options GetOptions(ParseResult parseResult) =>
         new()
         {
@@ -389,7 +406,7 @@ namespace HarukaStudio.CLI
             ContainerFilter = parseResult.GetValue(ContainerFilter),
             GameName = parseResult.GetRequiredValue(GameName),
             MapOp = parseResult.GetValue(MapOp),
-            MapType = parseResult.GetValue(MapType),
+            MapType = GetMapFormat(parseResult),
             MapName = parseResult.GetValue(MapName),
             UnityVersion = parseResult.GetValue(UnityVersion),
             GroupAssetsType = parseResult.GetValue(GroupAssetsType),

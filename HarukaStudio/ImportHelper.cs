@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 
 namespace HarukaStudio
 {
@@ -19,22 +18,45 @@ namespace HarukaStudio
 
         internal static bool IsSplitPart(string path)
         {
+            if (string.IsNullOrEmpty(path)) return false;
             var extension = Path.GetExtension(path);
             return extension.StartsWith(".split", StringComparison.OrdinalIgnoreCase)
                 && extension.Length > 6 && extension.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0;
         }
 
-        public static string[] ProcessingSplitFiles(List<string> selectFile)
+        public static string GetLogicalPath(string path) =>
+            IsSplitPart(path) ? Path.ChangeExtension(path, null) : path;
+
+        public static bool AssetFileExists(string path) =>
+            File.Exists(path) || SplitFileStream.HasSplitParts(path);
+
+        public static long GetAssetFileSize(string path)
         {
-            var parts = selectFile.Where(IsSplitPart)
-                .Select(path => Path.ChangeExtension(path, null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var files = selectFile.Where(path => !IsSplitPart(path) && !path.EndsWith(".split.sha256", StringComparison.OrdinalIgnoreCase)).ToList();
-            foreach (var destination in parts)
-            {
-                files.Add(destination);
-            }
-            return files.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (File.Exists(path)) return new FileInfo(path).Length;
+            if (!SplitFileStream.HasSplitParts(path)) return 0;
+            using var parts = SplitFileStream.Open(path);
+            return parts.Length;
         }
+
+        internal static IEnumerable<string> FindAssetFiles(string directory, string name)
+        {
+            var firstPart = name + ".split0";
+            foreach (var path in Directory.EnumerateFiles(directory, name + "*", SearchOption.AllDirectories))
+            {
+                var file = Path.GetFileName(path);
+                if (file.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    yield return path;
+                else if (file.Equals(firstPart, StringComparison.OrdinalIgnoreCase))
+                {
+                    var logical = Path.ChangeExtension(path, null);
+                    if (!File.Exists(logical)) yield return logical;
+                }
+            }
+        }
+
+        public static string[] ProcessingSplitFiles(List<string> selectFile) => selectFile
+            .Where(path => !path.EndsWith(".split.sha256", StringComparison.OrdinalIgnoreCase))
+            .Select(GetLogicalPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
         public static FileReader DecompressGZip(FileReader reader)
         {

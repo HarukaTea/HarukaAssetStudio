@@ -73,7 +73,7 @@ internal sealed partial class Workspace
         {
             foreach (var raw in types)
             {
-                if (string.IsNullOrWhiteSpace(raw) || !Enum.TryParse<ClassIDType>(raw.Trim(), true, out var parsed))
+                if (string.IsNullOrWhiteSpace(raw) || !Enum.TryParse<ClassIDType>(raw.Trim(), true, out var parsed) || !Enum.IsDefined(parsed))
                     throw new McpException($"Unknown Unity asset type: '{raw}'.");
                 parsedTypes.Add(parsed);
             }
@@ -89,7 +89,7 @@ internal sealed partial class Workspace
         var snapshot = await OnDesktop(() =>
         {
             if (mainMap == null)
-                throw new McpException("No AssetMap is loaded in the desktop Map Browser. Open a .map or .json map first.");
+                throw new McpException("No AssetMap is loaded in the desktop Map Browser. Open a .map, .json or .xml map first.");
             if (normalizedView != "all" && mapComparison == null)
                 throw new McpException($"View '{normalizedView}' requires a comparison AssetMap to be loaded.");
 
@@ -121,10 +121,11 @@ internal sealed partial class Workspace
                         entry.Name ?? "",
                         entry.Container ?? "",
                         entry.Source ?? "",
-                        entry.PathID.ToString(),
+                        entry.PathID.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         entry.Type.ToString(),
                         entry.Hash ?? "",
                         entry.ArchiveEntry,
+                        entry.Offset,
                         other?.Hash,
                         other?.Source));
                 }
@@ -146,6 +147,6 @@ internal sealed partial class Workspace
         bool HasComparison, string CompareMode, int MainCount, int MainOnlyCount, int OtherOnlyCount, int ChangedCount,
         int UnverifiedCount, int VisibleCount, int SelectedCount);
     private record DesktopAssetMapItem(string Name, string Container, string Source, string PathId, string Type,
-        string Hash, string ArchiveEntry, string OtherHash, string OtherSource);
+        string Hash, string ArchiveEntry, long Offset, string OtherHash, string OtherSource);
     private record DesktopAssetMapPage(string View, int Total, int Offset, List<DesktopAssetMapItem> Items);
 }

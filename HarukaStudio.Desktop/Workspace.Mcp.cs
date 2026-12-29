@@ -166,13 +166,13 @@ internal sealed partial class Workspace
             allTypes,
             allTypes ? [] : filterTypes.Select(t => t.ToString()).Order().ToArray(),
             Studio.assetsManager.ResolveDependencies,
-            cabLoaded && AssetsHelper.CABMapCount > 0,
+            AssetsHelper.CABMapCount > 0,
             AssetsHelper.CurrentCABMapName,
             AssetsHelper.GetMaps()),
         token, allowDialog: true);
 
     [McpServerTool(Name = "load_files", Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Load local files or directories (e.g. .blk, UnityFS bundles, .assets, or raw BinData) into the desktop workspace, replacing currently loaded assets. Optionally pass filters (from search_asset_map: source, pathId, type, archiveEntry) to load only matching assets. Set resolveDependencies=true to resolve cross-.blk dependencies (materials/textures/meshes) via CABMap for this load; optionally specify cabMap (map name under Maps/, e.g. 'GI_7.3', or full .bin path; auto-selects the newest matching CABMap if omitted).")]
+    [Description("Load local files or directories into the desktop workspace, replacing currently loaded assets. Pass source, pathId, type, archiveEntry and offset from search_asset_map as filters to load matching assets. Omitting offset matches all blocks in the source. Set resolveDependencies=true to resolve cross-file dependencies via CABMap for this load. Optionally specify cabMap by name under Maps/ or by full .bin path.")]
     private Task<DesktopLoadResult> LoadFilesMcp(string[] paths, CancellationToken token,
         LoadAssetFilter[] filters = null, bool? resolveDependencies = null, string cabMap = null) => OnDesktop(async () =>
     {
@@ -191,7 +191,7 @@ internal sealed partial class Workspace
             string full;
             try { full = Path.GetFullPath(raw.Trim()); }
             catch (Exception ex) { throw new McpException($"Invalid path '{raw}': {ex.Message}"); }
-            if (!File.Exists(full) && !Directory.Exists(full))
+            if (!ImportHelper.AssetFileExists(full) && !Directory.Exists(full))
                 throw new McpException($"Path does not exist: {full}");
             resolvedPaths.Add(full);
         }
@@ -202,14 +202,17 @@ internal sealed partial class Workspace
             filterItems = new List<AssetFilterDataItem>(filters.Length);
             foreach (var f in filters)
             {
-                if (string.IsNullOrWhiteSpace(f.Source))
+                if (f == null || string.IsNullOrWhiteSpace(f.Source))
                     throw new McpException("Each filter entry must specify a source path.");
-                if (string.IsNullOrWhiteSpace(f.Type) || !Enum.TryParse<ClassIDType>(f.Type.Trim(), true, out var parsedType))
+                if (f.Offset < -1) throw new McpException("Use a nonnegative block offset or omit it to match any block.");
+                if (string.IsNullOrWhiteSpace(f.Type) || !Enum.TryParse<ClassIDType>(f.Type.Trim(), true, out var parsedType) ||
+                    !Enum.IsDefined(parsedType))
                     throw new McpException($"Invalid or missing Unity asset type in filter: '{f.Type}'.");
                 filterItems.Add(new AssetFilterDataItem
                 {
-                    Source = Path.GetFullPath(f.Source.Trim()),
+                    Source = ImportHelper.GetLogicalPath(Path.GetFullPath(f.Source.Trim())),
                     PathID = f.PathId,
+                    Offset = f.Offset,
                     Type = parsedType,
                     ArchiveEntry = string.IsNullOrWhiteSpace(f.ArchiveEntry) ? null : f.ArchiveEntry
                 });
@@ -239,7 +242,7 @@ internal sealed partial class Workspace
             classes.Count,
             status,
             effectiveResolve,
-            cabLoaded && AssetsHelper.CABMapCount > 0,
+            AssetsHelper.CABMapCount > 0,
             AssetsHelper.CurrentCABMapName);
     }, token, allowDialog: true).Unwrap();
 
@@ -254,7 +257,6 @@ internal sealed partial class Workspace
         {
             ClearMapBrowser();
             AssetsHelper.Clear();
-            cabLoaded = false;
         }
         SetStatus(clearMaps ? "已清空工作台与映射。" : "已清空工作台。");
         return new DesktopClearResult(true, clearMaps, Studio.exportableAssets.Count, visibleAssets.Count,
@@ -508,7 +510,7 @@ internal sealed partial class Workspace
     private record DesktopFilterState(int Loaded, int Visible, string Search, bool AllTypes, string[] FilterTypes,
         string SortBy, bool Descending, DesktopAsset[] FirstItems);
     private record DesktopSelection(int SelectedCount, DesktopAsset[] Selected);
-    private record LoadAssetFilter(string Source, long PathId, string Type, string ArchiveEntry = null);
+    private record LoadAssetFilter(string Source, long PathId, string Type, string ArchiveEntry = null, long Offset = -1);
     private record DesktopLoadResult(string Title, string Game, int LoadedFiles, int LoadedAssets, int VisibleAssets,
         int RawBinDataCount, int SceneRoots, int TypeTrees, string Status,
         bool ResolveDependencies, bool CabMapLoaded, string CabMapName);

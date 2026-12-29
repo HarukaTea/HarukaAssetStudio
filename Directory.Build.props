@@ -2,6 +2,11 @@
   <PropertyGroup>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'HarukaStudio' Or '$(MSBuildProjectName)' == 'HarukaStudio.CLI' Or '$(MSBuildProjectName)' == 'HarukaStudio.Desktop'">
     <BuildDatePrefix Condition="'$(BuildDatePrefix)' == ''">$([System.DateTime]::Now.ToString('yyyy.MM.dd'))</BuildDatePrefix>
     <Version>$(BuildDatePrefix)</Version>

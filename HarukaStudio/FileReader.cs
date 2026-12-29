@@ -18,7 +18,14 @@ namespace HarukaStudio
         private static readonly byte[] mhy1Magic = { 0x6D, 0x68, 0x79, 0x31 };
 
 
-        public FileReader(string path) : this(path, OpenStream(path)) { }
+        // A decompressed stream keeps its source path for display and maps, but its
+        // byte offsets no longer refer to the contents at that path.
+        internal bool CanReopenFromDisk { get; }
+
+        public FileReader(string path) : this(path, OpenStream(path))
+        {
+            CanReopenFromDisk = true;
+        }
 
         private static Stream OpenStream(string path)
         {
@@ -65,15 +72,16 @@ namespace HarukaStudio
                             return FileType.GZipFile;
                         }
                         Logger.Verbose($"Parsed signature does not match with expected signature {Convert.ToHexString(gzipMagic)}");
-                        Position = 0x20;
-                        magic = ReadBytes(6);
-                        Position = 0;
-                        Logger.Verbose($"Parsed signature is {Convert.ToHexString(magic)}");
-                        if (brotliMagic.SequenceEqual(magic))
+                        if (Length >= 0x20 + brotliMagic.Length)
                         {
-                            return FileType.BrotliFile;
+                            Position = 0x20;
+                            magic = ReadBytes(brotliMagic.Length);
+                            Position = 0;
+                            if (brotliMagic.SequenceEqual(magic))
+                            {
+                                return FileType.BrotliFile;
+                            }
                         }
-                        Logger.Verbose($"Parsed signature does not match with expected signature {Convert.ToHexString(brotliMagic)}");
                         if (IsSerializedFile())
                         {
                             return FileType.AssetsFile;

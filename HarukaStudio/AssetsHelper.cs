@@ -21,12 +21,13 @@ namespace HarukaStudio
 
         public static bool Minimal = true;
         public static int CABMapCount => CABMap.Count;
-        public static string CurrentCABMapName { get; private set; } = string.Empty;
+        private static FileInfo cabMapSource;
+        public static string CurrentCABMapName => Path.GetFileNameWithoutExtension(cabMapSource?.Name) ?? string.Empty;
 
         private static string BaseFolder = "";
         private static Dictionary<string, Entry> CABMap = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private static Lazy<ILookup<string, string>> cabNamesByPath = IndexCABPaths(CABMap);
-        private static Dictionary<string, HashSet<long>> Offsets = new Dictionary<string, HashSet<long>>();
+        private static readonly Dictionary<string, HashSet<long>> Offsets = new(StringComparer.OrdinalIgnoreCase);
         private static AssetsManager assetsManager = new AssetsManager() { Silent = true, SkipProcess = true, ResolveDependencies = false };
         private static readonly Lock mapBuildLock = new();
 
@@ -54,8 +55,7 @@ namespace HarukaStudio
 
         public static void Clear()
         {
-            SetCABMap(string.Empty, new(StringComparer.OrdinalIgnoreCase));
-            CurrentCABMapName = string.Empty;
+            SetCABMap(null, string.Empty, new(StringComparer.OrdinalIgnoreCase));
             assetsManager.SpecifyUnityVersion = string.Empty;
 
             Logger.Verbose("Cleared AssetsHelper successfully !!");
@@ -69,7 +69,7 @@ namespace HarukaStudio
 
         public static bool TryGet(string path, out long[] offsets)
         {
-            if (Offsets.TryGetValue(path, out var list) && list.Count > 0)
+            if (Offsets.Count > 0 && Offsets.TryGetValue(Path.GetFullPath(path), out var list) && list.Count > 0)
             {
                 Logger.Verbose($"Found {list.Count} offsets for {path}.");
                 offsets = list.ToArray();
@@ -87,21 +87,18 @@ namespace HarukaStudio
                 var cab = work.Dequeue();
                 if (CABMap.TryGetValue(cab, out var entry))
                 {
-                    var fullPath = Path.Combine(BaseFolder, entry.Path);
+                    var fullPath = Path.GetFullPath(entry.Path, BaseFolder);
                     Logger.Verbose($"Found {cab} in {fullPath}.");
                     if (!paths.Contains(fullPath))
                     {
-                        Offsets.TryAdd(fullPath, new HashSet<long>());
-                        Offsets[fullPath].Add(entry.Offset);
+                        if (!Offsets.TryGetValue(fullPath, out var offsets))
+                            Offsets.Add(fullPath, offsets = new());
+                        offsets.Add(entry.Offset);
                         Logger.Verbose($"Added {fullPath} to Offsets, at offset {entry.Offset}");
                     }
                     foreach (var dep in entry.Dependencies)
                     {
-                        if (!cabs.Contains(dep))
-                        {
-                            cabs.Add(dep);
-                            work.Enqueue(dep);
-                        }
+                        if (cabs.Add(dep)) work.Enqueue(dep);
                     }
                 }
             }
@@ -109,6 +106,11 @@ namespace HarukaStudio
 
         public static bool FindCAB(string path, out HashSet<string> cabs)
         {
+            if (CABMap.Count == 0)
+            {
+                cabs = new(StringComparer.OrdinalIgnoreCase);
+                return false;
+            }
             var relativePath = Path.GetRelativePath(BaseFolder, path);
             cabs = cabNamesByPath.Value[relativePath].ToHashSet(StringComparer.OrdinalIgnoreCase);
             Logger.Verbose($"Found {cabs.Count} CAB entries for {relativePath}.");
@@ -117,17 +119,17 @@ namespace HarukaStudio
 
         public static string[] ProcessFiles(string[] files_list)
         {
-            HashSet<string> files = new HashSet<string>(files_list, StringComparer.OrdinalIgnoreCase);
+            // Explicit inputs must always load in full, even if they were dependencies in a prior batch.
+            Offsets.Clear();
+            var files = files_list.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var cabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
             {
-                Offsets.TryAdd(file, new HashSet<long>());
-                Logger.Verbose($"Added {file} to Offsets dictionary");
-                if (FindCAB(file, out var cabs))
-                {
-                    AddCABOffsetsFast(files, cabs);
-                }
+                Offsets.Add(file, new());
+                if (FindCAB(file, out var roots)) cabs.UnionWith(roots);
             }
-            Logger.Verbose($"Finished resolving dependncies, the original {files.Count} files will be loaded entirely, and the {Offsets.Count - files.Count} dependicnes will be loaded from cached offsets only");
+            AddCABOffsetsFast(files, cabs);
+            Logger.Verbose($"Loading {files.Count} original files in full and {Offsets.Count - files.Count} dependencies from cached offsets.");
             return Offsets.Keys.ToArray();
         }
 
@@ -243,71 +245,76 @@ namespace HarukaStudio
             }
         }
 
-        public static bool LoadCABMapInternal(string mapName)
-        {
-            Logger.Info($"Loading {mapName}...");
-            try
-            {
-                using var fs = File.OpenRead(Path.Combine(MapName, $"{mapName}.bin"));
-                using var reader = new BinaryReader(fs);
-                ParseCABMap(reader);
-                CurrentCABMapName = mapName;
-                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
-                Logger.Info($"Loaded {mapName} !!");
-            }
-            catch (Exception e)
-            {
-                Logger.Warning($"{mapName} was not loaded, {e}");
-                return false;
-            }
+        public static bool LoadCABMapInternal(string mapName) =>
+            LoadCABMap(Path.Combine(MapName, $"{mapName}.bin"));
 
-            return true;
+        public static bool EnsureCABMap(string nameOrPath)
+        {
+            if (string.IsNullOrWhiteSpace(nameOrPath)) return false;
+            var path = nameOrPath.Trim();
+            if (Path.GetFileName(path) == path && !File.Exists(path))
+            {
+                if (!path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) path += ".bin";
+                path = Path.Combine(MapName, path);
+            }
+            return LoadCABMap(path, reuse: true);
         }
 
-        public static bool LoadCABMap(string path)
+        public static bool LoadCABMap(string path) => LoadCABMap(path, reuse: false);
+
+        private static bool LoadCABMap(string path, bool reuse)
         {
-            var mapName = Path.GetFileNameWithoutExtension(path);
-            Logger.Info($"Loading {mapName}...");
             try
             {
-                using var fs = File.OpenRead(path);
+                var source = new FileInfo(path);
+                using var fs = source.OpenRead();
+                if (reuse && cabMapSource != null &&
+                    string.Equals(source.FullName, cabMapSource.FullName, StringComparison.OrdinalIgnoreCase) &&
+                    source.Length == cabMapSource.Length && source.LastWriteTimeUtc == cabMapSource.LastWriteTimeUtc)
+                    return true;
+
+                Logger.Info($"Loading {source.Name}...");
                 using var reader = new BinaryReader(fs);
-                ParseCABMap(reader);
-                CurrentCABMapName = mapName;
-                Logger.Verbose($"Initialized CABMap with {CABMap.Count} entries");
-                Logger.Info($"Loaded {mapName} !!");
+                ParseCABMap(reader, source);
+                Logger.Info($"Loaded {source.Name} with {CABMap.Count} entries.");
+                return true;
             }
             catch (Exception e)
             {
-                Logger.Warning($"{mapName} was not loaded, {e}");
+                Logger.Warning($"{path} was not loaded, {e}");
                 return false;
             }
-
-            return true;
         }
 
         private static Lazy<ILookup<string, string>> IndexCABPaths(Dictionary<string, Entry> entries)
-            => new(() => entries.ToLookup(pair => pair.Value.Path, pair => pair.Key, StringComparer.OrdinalIgnoreCase));
+            => new(() => entries.ToLookup(pair => pair.Value.Path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar),
+                pair => pair.Key, StringComparer.OrdinalIgnoreCase));
 
-        private static void SetCABMap(string baseFolder, Dictionary<string, Entry> entries)
+        private static void SetCABMap(FileInfo source, string baseFolder, Dictionary<string, Entry> entries)
         {
-            BaseFolder = baseFolder;
+            // Capture the file metadata now, before a later load can replace the same path.
+            source?.Refresh();
+            BaseFolder = source == null ? string.Empty : Path.GetFullPath(baseFolder);
+            cabMapSource = source;
             CABMap = entries;
             cabNamesByPath = IndexCABPaths(entries);
             Offsets.Clear();
         }
 
-        private static void ParseCABMap(BinaryReader reader)
+        private static void ParseCABMap(BinaryReader reader, FileInfo source)
         {
             var baseFolder = reader.ReadString();
             var entries = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             var count = reader.ReadInt32();
+            if (count < 0) throw new InvalidDataException("Invalid CAB entry count.");
             for (int i = 0; i < count; i++)
             {
                 var cab = reader.ReadString();
                 var path = reader.ReadString();
                 var offset = reader.ReadInt64();
                 var depCount = reader.ReadInt32();
+                if (offset < 0 || depCount < 0)
+                    throw new InvalidDataException($"Invalid offset or dependency count for {cab}.");
                 var dependencies = new List<string>();
                 for (int j = 0; j < depCount; j++)
                 {
@@ -321,7 +328,7 @@ namespace HarukaStudio
                 };
                 entries.Add(cab, entry);
             }
-            SetCABMap(baseFolder, entries);
+            SetCABMap(source, baseFolder, entries);
         } 
 
         public static Task BuildAssetMap(string[] files, string mapName, Game game, string savePath, ExportListType exportListType, ClassIDType[] typeFilters = null, Regex[] nameFilters = null, Regex[] containerFilters = null, CancellationToken cancellationToken = default)
@@ -335,6 +342,9 @@ namespace HarukaStudio
         {
             using var build = mapBuildLock.EnterScope();
             cancellationToken.ThrowIfCancellationRequested();
+            const ExportListType supported = ExportListType.XML | ExportListType.JSON | ExportListType.MessagePack;
+            if (savePath != null && (formats == ExportListType.None || (formats & ~supported) != 0))
+                throw new ArgumentException("Select at least one supported AssetMap format.", nameof(formats));
             var cabs = baseFolder == null ? null : new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             var assets = savePath == null ? null : new List<AssetEntry>();
             int collisions = 0;
@@ -381,13 +391,14 @@ namespace HarukaStudio
 
             try
             {
+                var cabPath = Path.Combine(MapName, mapName + ".bin");
                 if (cabs != null)
-                    Stage(Path.Combine(MapName, mapName + ".bin"), stream => WriteCABMap(stream, baseFolder, cabs));
+                    Stage(cabPath, stream => WriteCABMap(stream, baseFolder, cabs));
                 var map = new AssetMap { GameType = game.Type, AssetEntries = assets };
                 if (formats.HasFlag(ExportListType.XML))
                 {
                     var path = Path.Combine(savePath, mapName + ".xml");
-                    Stage(path, stream => WriteXmlMap(stream, path, assets, cancellationToken));
+                    Stage(path, stream => WriteXmlMap(stream, path, map, cancellationToken));
                 }
                 if (formats.HasFlag(ExportListType.JSON))
                 {
@@ -407,7 +418,7 @@ namespace HarukaStudio
                 PublishMaps(pending, cancellationToken);
                 if (cabs != null)
                 {
-                    SetCABMap(baseFolder, cabs);
+                    SetCABMap(new FileInfo(cabPath), baseFolder, cabs);
                     Logger.Info($"Built the CABMap with {cabs.Count} entries and {collisions} collisions.");
                 }
                 if (assets != null) Logger.Info($"Built the AssetMap with {assets.Count} assets.");
@@ -581,7 +592,7 @@ namespace HarukaStudio
                             case ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse():
                                 var monoBehaviour = new MonoBehaviour(objectReader);
                                 asset.Name = String.IsNullOrWhiteSpace(monoBehaviour.Name) ? objectReader.type.ToString() : monoBehaviour.Name;
-                                exportable = true;
+                                exportable = ClassIDType.MonoBehaviour.CanExport();
                                 break;
                             default:
                                 asset.Name = objectReader.type.ToString();
@@ -666,10 +677,13 @@ namespace HarukaStudio
         public static IEnumerable<AssetEntry> ReadAssetMapEntries(string mapName, ExportListType mapType, ClassIDType[] typeFilter, Regex[] nameFilter, Regex[] containerFilter, GameType? expectedGame = null)
         {
             using var stream = File.OpenRead(mapName);
+            using var xml = mapType == ExportListType.XML ? XmlReader.Create(stream) : null;
             IEnumerable<AssetEntry> entries;
-            if (mapType == ExportListType.XML)
+            GameType game;
+            if (xml != null)
             {
-                entries = ReadXmlEntries(stream);
+                game = ReadXmlGame(xml, expectedGame ?? GameType.GI);
+                entries = ReadXmlEntries(xml);
             }
             else
             {
@@ -681,24 +695,35 @@ namespace HarukaStudio
                 };
                 if (map?.AssetEntries == null || GameManager.GetGame(map.GameType) == null)
                     throw new InvalidDataException("Unsupported or invalid AssetMap.");
-                if (expectedGame.HasValue && map.GameType != expectedGame)
-                    throw new InvalidDataException($"This AssetMap requires --game {map.GameType}.");
+                game = map.GameType;
                 entries = map.AssetEntries;
             }
+            if (expectedGame.HasValue && game != expectedGame)
+                throw new InvalidDataException($"This AssetMap requires --game {game}.");
             foreach (var entry in entries)
+            {
+                ResourceMap.ValidateEntry(entry);
                 if (MatchesFilters(entry, typeFilter, nameFilter, containerFilter)) yield return entry;
+            }
         }
 
-        private static IEnumerable<AssetEntry> ReadXmlEntries(Stream stream)
+        internal static GameType ReadXmlGame(XmlReader reader, GameType legacyGame)
         {
-            using var reader = XmlReader.Create(stream);
+            reader.MoveToContent();
+            var value = reader.GetAttribute("gameType");
+            if (value == null) return legacyGame;
+            if (!Enum.TryParse<GameType>(value, true, out var game) || GameManager.GetGame(game) == null)
+                throw new InvalidDataException($"Unsupported AssetMap game: {value}.");
+            return game;
+        }
+
+        internal static IEnumerable<AssetEntry> ReadXmlEntries(XmlReader reader)
+        {
             // This iterator can be paused between entries. Keep its strings with the reader.
             string SharedPath(XElement element) => element == null ? null : reader.NameTable.Add(element.Value);
-            reader.MoveToContent();
             bool empty = reader.IsEmptyElement;
             reader.ReadStartElement("Assets");
-            if (empty) yield break;
-            while (reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "Asset")
+            while (!empty && reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "Asset")
             {
                 var element = (XElement)XNode.ReadFrom(reader);
                 yield return new AssetEntry
@@ -706,10 +731,13 @@ namespace HarukaStudio
                     Name = (string)element.Element("Name"), Container = SharedPath(element.Element("Container")),
                     Type = Enum.Parse<ClassIDType>((string)element.Element("Type"), true),
                     PathID = (long)element.Element("PathID"), Source = SharedPath(element.Element("Source")),
-                    Offset = (long?)element.Element("Offset") ?? -1, ArchiveEntry = SharedPath(element.Element("ArchiveEntry"))
+                    Hash = (string)element.Element("Hash"), Offset = (long?)element.Element("Offset") ?? -1,
+                    ArchiveEntry = SharedPath(element.Element("ArchiveEntry"))
                 };
             }
-            reader.ReadEndElement();
+            if (!empty) reader.ReadEndElement();
+            if (reader.MoveToContent() != XmlNodeType.None)
+                throw new InvalidDataException("Unexpected data after AssetMap.");
         }
 
         private static void UpdateContainers(IEnumerable<(AssetEntry Entry, Object Source)> assets, Game game)
@@ -741,25 +769,27 @@ namespace HarukaStudio
             }
         }
 
-        private static void WriteXmlMap(Stream stream, string filename, List<AssetEntry> assets, CancellationToken cancellationToken)
+        public static void WriteXmlMap(Stream stream, string filename, AssetMap map, CancellationToken cancellationToken = default)
         {
             using var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true });
             writer.WriteStartDocument();
             writer.WriteStartElement("Assets");
             writer.WriteAttributeString("filename", filename);
-            writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s"));
-            foreach (var asset in assets)
+            writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s", CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("gameType", map.GameType.ToString());
+            foreach (var asset in map.AssetEntries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 writer.WriteStartElement("Asset");
                 writer.WriteElementString("Name", asset.Name);
                 writer.WriteElementString("Container", asset.Container);
                 writer.WriteStartElement("Type");
-                writer.WriteAttributeString("id", ((int)asset.Type).ToString());
+                writer.WriteAttributeString("id", XmlConvert.ToString((int)asset.Type));
                 writer.WriteValue(asset.Type.ToString());
                 writer.WriteEndElement();
-                writer.WriteElementString("PathID", asset.PathID.ToString());
+                writer.WriteElementString("PathID", XmlConvert.ToString(asset.PathID));
                 writer.WriteElementString("Source", asset.Source);
+                if (asset.Hash != null) writer.WriteElementString("Hash", asset.Hash);
                 if (asset.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.ArchiveEntry);
                 writer.WriteElementString("Offset", XmlConvert.ToString(asset.Offset));
                 writer.WriteEndElement();

@@ -36,18 +36,25 @@ try {
     $lock = [IO.File]::Open((Join-Path $packaging 'desktop.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     New-Item -ItemType Directory -Path $packageBin -Force | Out-Null
 
-    dotnet build HarukaStudio.Patcher -c Release
+    dotnet build HarukaStudio.Patcher -c Release -p:DebugType=None -p:DebugSymbols=false
     if ($LASTEXITCODE -ne 0) { throw 'Patcher build failed' }
     $patcher = Join-Path $PSScriptRoot 'HarukaStudio.Patcher/bin/Release/net11.0/HarukaStudio.Patcher.exe'
 
     foreach ($project in $projects) {
         $published = Join-Path $work $project
-        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -o $published
+        dotnet publish $project -c Release --self-contained false -p:DebugType=None -p:DebugSymbols=false -p:AllowedReferenceRelatedFileExtensions=none -o $published
         if ($LASTEXITCODE -ne 0) { throw "$project publish failed" }
         Get-ChildItem -LiteralPath $published -Force |
-            Where-Object { $_.Extension -ne '.pdb' -and $_.Name -notmatch '^Microsoft\.Web\.WebView2\..*\.xml$' } |
             Copy-Item -Destination $packageBin -Recurse -Force
     }
+
+    # Strip debug symbols, XML docs, source maps, and unused Mono.Cecil debug symbol readers recursively.
+    Get-ChildItem -LiteralPath $packageBin -Recurse -File -Force |
+        Where-Object {
+            $_.Extension -in '.pdb', '.xml', '.map', '.iobj', '.ipdb', '.lib', '.exp' -or
+            $_.Name -in 'Mono.Cecil.Pdb.dll', 'Mono.Cecil.Mdb.dll'
+        } |
+        Remove-Item -Force
 
     $loader = Join-Path $packageBin 'WebView2Loader.dll'
     $runtimeLoader = Join-Path $packageBin 'runtimes/win-x64/native/WebView2Loader.dll'
@@ -99,12 +106,19 @@ try {
                     continue
                 }
                 $entry = if ($oldZip) { $oldZip.GetEntry("$framework/$relative") }
+                # Local AssetMaps and exported lists also use .map and .xml. Only discard
+                # known web source maps and assembly documentation when carrying files over.
                 if ($relative -like 'bin/TextMap/CHS/*.json') {
                     if ($stockTextMaps.ContainsKey($relative) -and (Get-FileHash -LiteralPath $item.FullName).Hash -eq $stockTextMaps[$relative]) { continue }
                 } elseif ($entry -or (Test-Path -LiteralPath $target) -or
                     $relative -match '^(bin/)?HarukaStudio\.GUI(-Web)?\.(exe|dll|dll\.config|deps\.json|runtimeconfig\.json)$' -or
                     $relative -match '^bin/Microsoft\.Web\.WebView2\.WinForms\.' -or
                     $relative -match '^bin/(OpenTK\.|glfw3\.dll$)' -or
+                    $relative -match '^bin/Mono\.Cecil\.(Pdb|Mdb)\.dll$' -or
+                    $relative -match '^bin/.*\.(pdb|iobj|ipdb|lib|exp)$' -or
+                    $relative -match '^bin/web/.*\.(js|css)\.map$' -or
+                    ($relative -match '^bin/[^/]+\.xml$' -and
+                        (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($target, '.dll')) -PathType Leaf)) -or
                     (!$oldZip -and $relative -match '^bin/web/assets/[^/]+-[\w-]{8}\.(js|css)$')) {
                     continue
                 }

@@ -201,7 +201,7 @@ onUnmounted(() => {
       <button ref="welcomeButton" class="primary" type="button" :disabled="busy" @click="command('openMain')">
         <StudioIcon name="folder" /> 选择映射文件
       </button>
-      <small>可拖入一份或两份 .map 或 .json 文件</small>
+      <small>可拖入一份或两份 .map、.json 或 .xml 文件</small>
       <p v-if="notice" class="notice" :class="{ error: controls?.noticeError }" role="status">{{ notice }}</p>
     </div>
 

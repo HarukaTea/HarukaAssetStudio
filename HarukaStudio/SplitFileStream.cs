@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace HarukaStudio
@@ -46,22 +47,32 @@ namespace HarukaStudio
 
         public static SplitFileStream Open(string basePath)
         {
-            var parts = new List<Part>();
-            long offset = 0;
-            for (int i = 0; ; i++)
+            // Discover later parts too: stopping at the first gap silently truncates the input.
+            var file = new FileInfo(basePath);
+            var prefix = file.Name + ".split";
+            var files = new Dictionary<int, FileInfo>();
+            foreach (var part in file.Directory.EnumerateFiles(prefix + "*"))
             {
-                var partPath = basePath + ".split" + i;
-                if (!File.Exists(partPath))
-                    break;
-                var info = new FileInfo(partPath);
-                parts.Add(new Part(partPath, offset, info.Length));
-                offset += info.Length;
+                if (!part.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                var suffix = part.Name.AsSpan(prefix.Length);
+                if (suffix.IsEmpty || suffix.IndexOfAnyExceptInRange('0', '9') >= 0) continue;
+                if (!int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out int index) ||
+                    !files.TryAdd(index, part))
+                    throw new InvalidDataException($"Invalid or duplicate split part: {part.FullName}");
             }
 
-            if (parts.Count == 0)
-                throw new FileNotFoundException("Missing split parts.", basePath + ".split0");
-
-            return new SplitFileStream(parts.ToArray(), offset);
+            if (!files.ContainsKey(0))
+                throw new FileNotFoundException("Missing first split part.", basePath + ".split0");
+            var parts = new Part[files.Count];
+            long offset = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!files.TryGetValue(i, out var part))
+                    throw new InvalidDataException($"Missing split part: {basePath}.split{i}");
+                parts[i] = new Part(part.FullName, offset, part.Length);
+                offset = checked(offset + part.Length);
+            }
+            return new SplitFileStream(parts, offset);
         }
 
         public override bool CanRead => !_disposed;
@@ -112,7 +123,7 @@ namespace HarukaStudio
                 int toRead = (int)Math.Min(buffer.Length, available);
                 int read = stream.Read(buffer.Slice(0, toRead));
                 if (read == 0)
-                    break;
+                    throw new EndOfStreamException($"Split part was truncated: {part.Path}");
 
                 _position += read;
                 totalRead += read;
@@ -164,8 +175,9 @@ namespace HarukaStudio
             if (_openPartIndex == index && _openStream != null)
                 return _openStream;
 
+            var next = File.Open(_parts[index].Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             _openStream?.Dispose();
-            _openStream = File.Open(_parts[index].Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            _openStream = next;
             _openPartIndex = index;
             return _openStream;
         }

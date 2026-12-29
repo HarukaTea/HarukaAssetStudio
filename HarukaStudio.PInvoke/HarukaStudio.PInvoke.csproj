@@ -6,7 +6,7 @@
     <AssemblyVersion>1.0.0</AssemblyVersion>
     <FileVersion>1.0.0</FileVersion>
     <Copyright>Copyright © Perfare 2020-2022; Copyright © hozuki 2020</Copyright>
-    <DebugType>embedded</DebugType>
+    <DebugType Condition="'$(Configuration)' != 'Release'">embedded</DebugType>
   </PropertyGroup>
 
 </Project>

@@ -45,7 +45,7 @@ internal sealed partial class Workspace
                 return id;
             }
 
-            var heads = new Dictionary<(string Name, string Container, long PathID, int Member, string Hash), int>(other.Count);
+            var heads = new Dictionary<(string Name, string Container, long PathID, ClassIDType Type, int Member, string Hash), int>(other.Count);
             var next = new int[other.Count];
             var used = new bool[other.Count];
             var paired = new int[main.Count];
@@ -54,8 +54,8 @@ internal sealed partial class Workspace
             void Pair(bool byHash, bool byMember = false, Predicate<AssetEntry> mainFilter = null, Predicate<AssetEntry> otherFilter = null)
             {
                 if (pairCount == main.Count || pairCount == other.Count) return;
-                (string, string, long, int, string) Key(AssetEntry entry) =>
-                    (entry.Name, entry.Container, entry.PathID, byMember ? MemberId(entry) : 0, byHash ? entry.Hash : null);
+                (string, string, long, ClassIDType, int, string) Key(AssetEntry entry) =>
+                    (entry.Name, entry.Container, entry.PathID, entry.Type, byMember ? MemberId(entry) : 0, byHash ? entry.Hash : null);
                 heads.Clear();
                 // Prepend in reverse so ties always consume the earliest unused entry.
                 for (int i = other.Count - 1; i >= 0; i--)
@@ -412,9 +412,9 @@ internal sealed partial class Workspace
     {
         if (comparison && mainMap == null) return;
         int limit = mainMap == null && !comparison ? 2 : 1;
-        if (paths.Length > limit || paths.Any(path => Path.GetExtension(path).ToLowerInvariant() is not (".map" or ".json")))
+        if (paths.Length > limit || paths.Any(path => Path.GetExtension(path).ToLowerInvariant() is not (".map" or ".json" or ".xml")))
         {
-            ReportMap(limit == 2 ? "请选择一份或两份 .map 或 .json 文件。" : "请将一份 .map 或 .json 文件拖到对应的映射位置。", true);
+            ReportMap(limit == 2 ? "请选择一份或两份 .map、.json 或 .xml 文件。" : "请将一份 .map、.json 或 .xml 文件拖到对应的映射位置。", true);
             return;
         }
 
@@ -427,9 +427,8 @@ internal sealed partial class Workspace
                 ReportMap("正在读取 " + Path.GetFileName(path) + "…");
                 var document = await Task.Run(() =>
                 {
-                    if (ResourceMap.FromFile(path, reportError: false) == -1) return null;
+                    if (ResourceMap.FromFile(path, reportError: false, legacyGame: Studio.Game.Type) == -1) return null;
                     var entries = ResourceMap.GetEntries();
-                    if (entries.Any(entry => entry == null)) return null;
                     return new MapDocument(path, entries, entries.Select(entry => entry.Type).Distinct().ToArray());
                 });
                 if (disposed) return;
@@ -469,7 +468,7 @@ internal sealed partial class Workspace
         {
             case "openMain":
             case "openOther":
-                var paths = PickFiles("资源映射文件|*.map;*.json|MessagePack 资源映射|*.map|JSON 资源映射|*.json",
+                var paths = PickFiles("资源映射文件|*.map;*.json;*.xml|MessagePack 资源映射|*.map|JSON 资源映射|*.json|XML 资源映射|*.xml",
                     mainMap == null && id == "openMain");
                 if (paths.Length > 0) await OpenMapFiles(paths, id == "openOther");
                 break;
@@ -561,7 +560,8 @@ internal sealed partial class Workspace
         var sources = entries.Select(entry => entry.Source).Where(path => !string.IsNullOrEmpty(path)).Distinct(comparer).ToArray();
         var names = sources.Select(Path.GetFileName).ToHashSet(comparer);
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .Where(path => names.Contains(Path.GetFileName(path))).ToLookup(Path.GetFileName, comparer);
+            .Select(ImportHelper.GetLogicalPath).Where(path => names.Contains(Path.GetFileName(path)))
+            .Distinct(comparer).Where(ImportHelper.AssetFileExists).ToLookup(Path.GetFileName, comparer);
         var result = new Dictionary<string, string>(comparer);
         foreach (var source in sources)
         {
@@ -596,7 +596,7 @@ internal sealed partial class Workspace
             entries = await Task.Run(() =>
             {
                 var available = selected.Select(entry => entry.Source).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Where(File.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    .Where(ImportHelper.AssetFileExists).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 return selected.Where(entry => entry.Source != null && available.Contains(entry.Source))
                     .Select(AssetFilterDataItem.FromEntry).ToList();
             });
@@ -616,7 +616,7 @@ internal sealed partial class Workspace
     {
         ClearWorkspace();
         var manager = Studio.assetsManager;
-        var groups = entries.GroupBy(x => x.Source).ToArray();
+        var groups = entries.GroupBy(x => x.Source, StringComparer.OrdinalIgnoreCase).ToArray();
         int exported = 0;
         foreach (var group in groups)
         {

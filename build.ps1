@@ -131,16 +131,33 @@ try {
     }
 
     # Rename on the same volume; keep both old outputs available for rollback.
+    # If a directory handle (e.g. IDE watcher / Explorer / shell CWD) blocks Directory.Move on $output,
+    # fall back to mirroring $package into $output in place (already merged with preserved local files).
     $installed = $false
+    $movedOutput = $false
     try {
-        if ([IO.Directory]::Exists($output)) { [IO.Directory]::Move($output, $previous) }
+        if ([IO.Directory]::Exists($output)) {
+            try {
+                [IO.Directory]::Move($output, $previous)
+                $movedOutput = $true
+            } catch [IO.IOException], [UnauthorizedAccessException] {
+                Write-Warning "Directory rename blocked on '$output' ($($_.Exception.Message)); falling back to in-place sync."
+                & robocopy $package $output /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:1 | Out-Null
+                if ($LASTEXITCODE -ge 8) {
+                    throw "Failed to sync '$output' in place (files may be in use; robocopy exit code $LASTEXITCODE)."
+                }
+                $installed = $true
+            }
+        }
         if ([IO.File]::Exists($outputZip)) { [IO.File]::Move($outputZip, $previousZip) }
-        [IO.Directory]::Move($package, $output)
-        $installed = $true
+        if (!$installed) {
+            [IO.Directory]::Move($package, $output)
+            $installed = $true
+        }
         [IO.File]::Move($zip, $outputZip)
         $releaseInstalled = $true
     } catch {
-        if ($installed) { [IO.Directory]::Move($output, $package) }
+        if ($installed -and $movedOutput) { [IO.Directory]::Move($output, $package) }
         if ([IO.Directory]::Exists($previous)) { [IO.Directory]::Move($previous, $output) }
         if ([IO.File]::Exists($previousZip)) { [IO.File]::Move($previousZip, $outputZip) }
         throw

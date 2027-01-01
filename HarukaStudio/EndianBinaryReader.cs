@@ -25,7 +25,7 @@ namespace HarukaStudio
         }
 
         public long Length => BaseStream.Length;
-        public long Remaining => Length - Position;
+        public virtual long Remaining => Length - Position;
 
         private ReadOnlySpan<byte> ReadNumber(int size)
         {
@@ -122,15 +122,20 @@ namespace HarukaStudio
 
         public string ReadAlignedString()
         {
-            var result = "";
             var length = ReadInt32();
-            if (length > 0 && length <= Remaining)
-            {
-                var stringData = ReadBytes(length);
-                result = Encoding.UTF8.GetString(stringData);
-            }
-            AlignStream();
-            return result;
+            if (length < 0)
+                throw new InvalidDataException($"Invalid string length {length}.");
+
+            // Alignment is relative to the stream, even if the length field was unaligned.
+            long padding = (-(Position + length)) & 3;
+            if (length + padding > Remaining)
+                throw new EndOfStreamException($"Not enough bytes for an aligned string of length {length}.");
+
+            var data = ReadBytes(length);
+            if (data.Length != length)
+                throw new EndOfStreamException($"Expected {length} string bytes, got {data.Length}.");
+            if (padding != 0) Position += padding;
+            return Encoding.UTF8.GetString(data);
         }
 
         public string ReadStringToNull(int maxLength = 32767)
@@ -200,8 +205,21 @@ namespace HarukaStudio
             return str;
         }
 
-        internal T[] ReadArray<T>(Func<T> del, int length)
+        private int ReadArrayLength(int length, int minElementBytes)
         {
+            if (length == -1)
+                length = ReadInt32();
+            if (length < 0)
+                throw new InvalidDataException($"Invalid array length {length}.");
+            // Even empty strings and nested arrays require a length prefix per element.
+            if (length > 0 && BaseStream.CanSeek && (long)length * minElementBytes > Remaining)
+                throw new EndOfStreamException($"Not enough bytes for {length} array elements.");
+            return length;
+        }
+
+        internal T[] ReadArray<T>(Func<T> del, int length, int minElementBytes)
+        {
+            length = ReadArrayLength(length, minElementBytes);
             if (length < 0x1000)
             {
                 var array = new T[length];
@@ -222,121 +240,37 @@ namespace HarukaStudio
             }
         }
 
-        public bool[] ReadBooleanArray(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadBoolean, length);
-        }
+        public bool[] ReadBooleanArray(int length = -1) => ReadArray(ReadBoolean, length, 1);
 
         public byte[] ReadUInt8Array(int length = -1)
         {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadBytes(length);
+            length = ReadArrayLength(length, 1);
+            var data = ReadBytes(length);
+            if (data.Length != length)
+                throw new EndOfStreamException($"Expected {length} array bytes, got {data.Length}.");
+            return data;
         }
 
-        public short[] ReadInt16Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadInt16, length);
-        }
+        public short[] ReadInt16Array(int length = -1) => ReadArray(ReadInt16, length, sizeof(short));
 
-        public ushort[] ReadUInt16Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadUInt16, length);
-        }
+        public ushort[] ReadUInt16Array(int length = -1) => ReadArray(ReadUInt16, length, sizeof(ushort));
 
-        public int[] ReadInt32Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadInt32, length);
-        }
+        public int[] ReadInt32Array(int length = -1) => ReadArray(ReadInt32, length, sizeof(int));
 
-        public uint[] ReadUInt32Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadUInt32, length);
-        }
+        public uint[] ReadUInt32Array(int length = -1) => ReadArray(ReadUInt32, length, sizeof(uint));
 
-        public ulong[] ReadUInt64Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadUInt64, length);
-        }
+        public ulong[] ReadUInt64Array(int length = -1) => ReadArray(ReadUInt64, length, sizeof(ulong));
 
-        public uint[][] ReadUInt32ArrayArray(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(() => ReadUInt32Array(), length);
-        }
+        public uint[][] ReadUInt32ArrayArray(int length = -1) => ReadArray(() => ReadUInt32Array(), length, sizeof(int));
 
-        public float[] ReadSingleArray(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadSingle, length);
-        }
+        public float[] ReadSingleArray(int length = -1) => ReadArray(ReadSingle, length, sizeof(float));
 
-        public string[] ReadStringArray(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadAlignedString, length);
-        }
+        public string[] ReadStringArray(int length = -1) => ReadArray(ReadAlignedString, length, sizeof(int));
 
-        public Vector2[] ReadVector2Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadVector2, length);
-        }
+        public Vector2[] ReadVector2Array(int length = -1) => ReadArray(ReadVector2, length, 2 * sizeof(float));
 
-        public Vector4[] ReadVector4Array(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadVector4, length);
-        }
+        public Vector4[] ReadVector4Array(int length = -1) => ReadArray(ReadVector4, length, 4 * sizeof(float));
 
-        public Matrix4x4[] ReadMatrixArray(int length = -1)
-        {
-            if (length == -1)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadMatrix, length);
-        }
+        public Matrix4x4[] ReadMatrixArray(int length = -1) => ReadArray(ReadMatrix, length, 16 * sizeof(float));
     }
 }

@@ -14,6 +14,23 @@ namespace HarukaStudio
         //custom
         public string fileName;
 
+        internal string GetUnityGuid(EndianType endian)
+        {
+            // SerializedFile stores the original 16 bytes in a Guid. Unity prints
+            // each of its four words from the least significant hex digit first.
+            Span<byte> bytes = stackalloc byte[16];
+            guid.TryWriteBytes(bytes);
+            const string hex = "0123456789abcdef";
+            Span<char> text = stackalloc char[32];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                byte value = bytes[endian == EndianType.BigEndian ? i ^ 3 : i];
+                text[2 * i] = hex[value & 15];
+                text[2 * i + 1] = hex[value >> 4];
+            }
+            return new string(text);
+        }
+
         public override string ToString()
         {
             var sb = new StringBuilder();

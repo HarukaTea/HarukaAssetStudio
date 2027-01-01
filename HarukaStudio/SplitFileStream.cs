@@ -38,11 +38,35 @@ namespace HarukaStudio
             _length = length;
         }
 
-        public static bool HasSplitParts(string basePath)
+        public static bool HasSplitParts(string basePath) => FindFirstPart(basePath) != null;
+
+        internal static bool IsFirstPartName(string fileName, string firstPart) =>
+            fileName.StartsWith(firstPart, StringComparison.OrdinalIgnoreCase) &&
+            fileName.AsSpan(firstPart.Length).IndexOfAnyExcept('0') < 0;
+
+        public static string FindFirstPart(string basePath)
         {
-            if (string.IsNullOrEmpty(basePath))
-                return false;
-            return File.Exists(basePath + ".split0");
+            if (string.IsNullOrEmpty(basePath) || basePath.Contains('\0'))
+                return null;
+            var first = basePath + ".split0";
+            if (File.Exists(first)) return first;
+
+            // Open parses part numbers numerically, including zero-padded names.
+            // Probe only the parent directory when the standard first part is absent.
+            var directory = Path.GetDirectoryName(first);
+            if (string.IsNullOrEmpty(directory)) directory = ".";
+            if (!Directory.Exists(directory)) return null;
+            var firstPart = Path.GetFileName(first);
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(directory, firstPart + "0*", SearchOption.TopDirectoryOnly))
+                    if (IsFirstPartName(Path.GetFileName(path), firstPart)) return path;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Match File.Exists when the source disappears or cannot be listed.
+            }
+            return null;
         }
 
         public static SplitFileStream Open(string basePath)

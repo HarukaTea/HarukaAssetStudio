@@ -29,6 +29,7 @@ namespace HarukaStudio
         private readonly Dictionary<string, LinkedListNode<HandleEntry>> _map = new(StringComparer.OrdinalIgnoreCase);
         private readonly LinkedList<HandleEntry> _lru = new();
         private int _capacity;
+        private bool _disposed;
 
         public OpenFilePool(int capacity = 128)
         {
@@ -56,7 +57,10 @@ namespace HarukaStudio
         public void ReadAt(string filePath, long offset, Span<byte> destination)
         {
             if (destination.Length == 0)
+            {
+                lock (_gate) ObjectDisposedException.ThrowIf(_disposed, this);
                 return;
+            }
 
             var entry = Acquire(filePath);
             try
@@ -80,6 +84,7 @@ namespace HarukaStudio
             string fullPath = Path.GetFullPath(filePath);
             lock (_gate)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_map.TryGetValue(fullPath, out var existing))
                 {
                     if (!ReferenceEquals(_lru.First, existing))
@@ -95,6 +100,12 @@ namespace HarukaStudio
             Stream opened = OpenReadOnly(fullPath);
             lock (_gate)
             {
+                // Dispose may have completed while opening the file outside the lock.
+                if (_disposed)
+                {
+                    opened.Dispose();
+                    throw new ObjectDisposedException(nameof(OpenFilePool));
+                }
                 if (_map.TryGetValue(fullPath, out var winner))
                 {
                     opened.Dispose();
@@ -122,8 +133,15 @@ namespace HarukaStudio
             lock (_gate)
             {
                 entry.ActiveReaders--;
-                if (entry.ActiveReaders == 0 && entry.PendingDispose)
+                if (entry.ActiveReaders == 0 && (entry.PendingDispose || _map.Count > _capacity))
                 {
+                    // Capacity can be exceeded only when all remaining entries were busy.
+                    // A pending entry was already detached by CloseAll and its path may be reused.
+                    if (!entry.PendingDispose)
+                    {
+                        _lru.Remove(_map[entry.Path]);
+                        _map.Remove(entry.Path);
+                    }
                     toDispose = entry.Stream;
                     entry.Stream = null;
                 }
@@ -158,11 +176,14 @@ namespace HarukaStudio
             }
         }
 
-        public void CloseAll()
+        public void CloseAll() => CloseAll(disposing: false);
+
+        private void CloseAll(bool disposing)
         {
             List<Stream> toDispose = new();
             lock (_gate)
             {
+                if (disposing) _disposed = true;
                 foreach (var entry in _lru)
                 {
                     if (entry.ActiveReaders == 0)
@@ -188,6 +209,6 @@ namespace HarukaStudio
             }
         }
 
-        public void Dispose() => CloseAll();
+        public void Dispose() => CloseAll(disposing: true);
     }
 }

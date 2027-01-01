@@ -29,42 +29,43 @@ namespace HarukaStudio
         {
             var node = new YAMLMappingNode();
             node.Style = MappingStyle.Flow;
-            node.Add("fileID", m_FileID);
+            // The binary file index selects an external file, while the YAML
+            // fileID identifies the target object within that file.
+            node.Add("fileID", IsNull ? 0L : m_PathID);
+            if (!IsNull && m_FileID > 0 && assetsFile?.m_Externals is { } files &&
+                m_FileID <= files.Count && files[m_FileID - 1] is { } file && file.guid != Guid.Empty)
+            {
+                node.Add("guid", file.GetUnityGuid(assetsFile.reader.Endian));
+                node.Add("type", file.type);
+            }
             return node;
-        }
-
-        private bool TryGetAssetsFile(out SerializedFile result)
-        {
-            result = null;
-            if (m_FileID == 0)
-            {
-                result = assetsFile;
-                return true;
-            }
-
-            if (m_FileID > 0 && m_FileID - 1 < assetsFile.m_Externals.Count)
-            {
-                result = assetsFile.assetsManager.ResolveExternal(assetsFile, assetsFile.m_Externals[m_FileID - 1]);
-                return result != null;
-            }
-
-            return false;
         }
 
         public bool TryResolveTarget(out SerializedFile sourceFile, out long pathID)
         {
             pathID = m_PathID;
+            sourceFile = null;
             if (IsNull || assetsFile == null)
-            {
-                sourceFile = null;
                 return false;
+
+            if (m_FileID == 0)
+            {
+                sourceFile = assetsFile;
+                return true;
             }
-            return TryGetAssetsFile(out sourceFile);
+
+            if (assetsFile.m_Externals is not { } files || m_FileID > files.Count ||
+                files[m_FileID - 1] is not { } external)
+                return false;
+
+            sourceFile = assetsFile.assetsManager?.ResolveExternal(assetsFile, external);
+            return sourceFile != null;
         }
 
         public bool TryGetKept<T2>(out T2 result) where T2 : Object
         {
-            if (TryGetAssetsFile(out var sourceFile) && sourceFile.TryGetKeptObject(m_PathID, out var obj) && obj is T2 variable)
+            if (TryResolveTarget(out var sourceFile, out var pathID) &&
+                sourceFile.TryGetKeptObject(pathID, out var obj) && obj is T2 variable)
             {
                 result = variable;
                 return true;
@@ -73,36 +74,15 @@ namespace HarukaStudio
             return false;
         }
 
-        public bool TryGet(out T result)
-        {
-            if (TryGetAssetsFile(out var sourceFile))
-            {
-                if (sourceFile.TryGetObject(m_PathID, out var obj))
-                {
-                    if (obj is T variable)
-                    {
-                        result = variable;
-                        return true;
-                    }
-                }
-            }
-
-            result = null;
-            return false;
-        }
+        public bool TryGet(out T result) => TryGet<T>(out result);
 
         public bool TryGet<T2>(out T2 result) where T2 : Object
         {
-            if (TryGetAssetsFile(out var sourceFile))
+            if (TryResolveTarget(out var sourceFile, out var pathID) &&
+                sourceFile.TryGetObject(pathID, out var obj) && obj is T2 variable)
             {
-                if (sourceFile.TryGetObject(m_PathID, out var obj))
-                {
-                    if (obj is T2 variable)
-                    {
-                        result = variable;
-                        return true;
-                    }
-                }
+                result = variable;
+                return true;
             }
 
             result = null;
@@ -111,14 +91,28 @@ namespace HarukaStudio
 
         public void Set(T m_Object)
         {
-            var target = m_Object.assetsFile;
+            if (m_Object == null)
+            {
+                // The external table is shared by every pointer in the owning file.
+                m_FileID = 0;
+                m_PathID = 0;
+                return;
+            }
+            if (assetsFile == null)
+                throw new InvalidOperationException("Cannot assign a target without an owning serialized file.");
+            var target = m_Object.assetsFile ??
+                throw new ArgumentException("The target has no serialized file.", nameof(m_Object));
             if (ReferenceEquals(assetsFile, target))
             {
                 m_FileID = 0;
             }
             else
             {
-                var index = assetsFile.m_Externals.FindIndex(x => assetsFile.assetsManager.ResolveExternal(assetsFile, x) == target);
+                if (assetsFile.assetsManager is not { } manager || assetsFile.m_Externals == null)
+                    throw new InvalidOperationException("The owning file cannot resolve external references.");
+                if (target.assetsManager != manager)
+                    throw new ArgumentException("The target belongs to a different assets manager.", nameof(m_Object));
+                var index = assetsFile.m_Externals.FindIndex(x => x != null && manager.ResolveExternal(assetsFile, x) == target);
                 if (index == -1)
                 {
                     assetsFile.m_Externals.Add(new FileIdentifier

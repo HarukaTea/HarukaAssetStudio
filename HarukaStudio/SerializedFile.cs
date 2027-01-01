@@ -71,10 +71,11 @@ namespace HarukaStudio
 
         public string GetSourceExportDirectory(string output)
         {
+            var directory = Path.Combine(output, SafePath.SanitizeFileName(Path.GetFileName(SourcePath)) + "_export");
             if (ArchiveEntry != null)
-                return StreamFile.EntryPath(Path.Combine(output, Path.GetFileName(SourcePath) + "_export"), ArchiveEntry);
-            return string.IsNullOrEmpty(originalPath) ? Path.Combine(output, fileName + "_export") :
-                Path.Combine(output, Path.GetFileName(originalPath) + "_export", fileName);
+                return SafePath.CombineUnder(directory, ArchiveEntry);
+            return string.IsNullOrEmpty(originalPath) ? directory :
+                Path.Combine(directory, SafePath.SanitizeFileName(fileName));
         }
 
         public string fileName;
@@ -486,6 +487,17 @@ namespace HarukaStudio
         public bool TryGetObjectInfo(long pathID, out ObjectInfo info)
             => objectInfoByPathID.TryGetValue(pathID, out info);
 
+        // Raw export only needs the serialized range, even for an unsupported object layout.
+        public bool TryWriteRawData(long pathID, string path)
+        {
+            if (!TryGetObjectInfo(pathID, out var info)) return false;
+            lock (objectGate)
+            {
+                new ResourceReader(reader, info.byteStart, info.byteSize).WriteData(path, overwrite: false);
+            }
+            return true;
+        }
+
         public bool TryGetKeptObject(long pathID, out Object obj)
         {
             lock (objectGate)
@@ -578,19 +590,32 @@ namespace HarukaStudio
             }
         }
 
-        public ObjectSummary ReadObjectSummary(ObjectInfo info)
+        public ObjectSummary ReadObjectSummary(ObjectInfo info) => ReadObjectSummary(info, rawExport: false);
+
+        public ObjectSummary ReadObjectSummary(ObjectInfo info, bool rawExport)
         {
+            ObjectSummary Summarize(Object obj) =>
+                new(obj.Name, rawExport ? info.byteSize : ComputeFullSize(obj), obj.type, obj.m_PathID);
+
             var type = ResolveClassID(info.classID);
             lock (objectGate)
             {
+                // Export-only objects can be cached as plain Object instances. Their
+                // name header is still useful for filtering, even without a body parser.
+                if (!type.CanParse() && type.CanExport() && HasNamedObjectHeader(type))
+                {
+                    var header = new ObjectReader(reader, this, info, game);
+                    return new ObjectSummary(ReadExportOnlyName(header), info.byteSize, type, info.m_PathID);
+                }
+
                 if (ObjectsDic.TryGetValue(info.m_PathID, out var kept))
                 {
-                    return new ObjectSummary(kept.Name, ComputeFullSize(kept), kept.type, kept.m_PathID);
+                    return Summarize(kept);
                 }
 
                 if (onDemandWeakCache.TryGetValue(info.m_PathID, out var weak) && weak.TryGetTarget(out var cached))
                 {
-                    return new ObjectSummary(cached.Name, ComputeFullSize(cached), cached.type, cached.m_PathID);
+                    return Summarize(cached);
                 }
 
                 if (type == ClassIDType.MiHoYoBinData)
@@ -604,6 +629,8 @@ namespace HarukaStudio
                     var objectReader = new ObjectReader(reader, this, info, game);
                     switch (type)
                     {
+                        // External resource lengths aren't part of a raw serialized object.
+                        case ClassIDType.Texture2D or ClassIDType.AudioClip or ClassIDType.VideoClip when rawExport && type.CanParse():
                         case ClassIDType.Mesh when ClassIDType.Mesh.CanParse():
                         case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanParse():
                         case ClassIDType.Material when ClassIDType.Material.CanParse():
@@ -617,31 +644,13 @@ namespace HarukaStudio
                             return new ObjectSummary(ReadNamedObjectName(objectReader), info.byteSize, type, info.m_PathID);
 
                         case ClassIDType.Texture2D when ClassIDType.Texture2D.CanParse():
-                            {
-                                var tex = new Texture2D(objectReader);
-                                long fullSize = !string.IsNullOrEmpty(tex.m_StreamData?.path)
-                                    ? info.byteSize + tex.m_StreamData.size
-                                    : info.byteSize;
-                                return new ObjectSummary(tex.Name, fullSize, type, info.m_PathID);
-                            }
+                            return Summarize(new Texture2D(objectReader));
 
                         case ClassIDType.AudioClip when ClassIDType.AudioClip.CanParse():
-                            {
-                                var clip = new AudioClip(objectReader);
-                                long fullSize = !string.IsNullOrEmpty(clip.m_Source)
-                                    ? info.byteSize + clip.m_Size
-                                    : info.byteSize;
-                                return new ObjectSummary(clip.Name, fullSize, type, info.m_PathID);
-                            }
+                            return Summarize(new AudioClip(objectReader));
 
                         case ClassIDType.VideoClip when ClassIDType.VideoClip.CanParse():
-                            {
-                                var video = new VideoClip(objectReader);
-                                long fullSize = !string.IsNullOrEmpty(video.m_OriginalPath)
-                                    ? info.byteSize + video.m_ExternalResources.m_Size
-                                    : info.byteSize;
-                                return new ObjectSummary(video.Name, fullSize, type, info.m_PathID);
-                            }
+                            return Summarize(new VideoClip(objectReader));
 
                         case ClassIDType.Shader when ClassIDType.Shader.CanParse():
                             {
@@ -659,7 +668,7 @@ namespace HarukaStudio
                                 {
                                     name = ReferenceEquals(scriptFile, this)
                                         ? ReadNamedObjectName(new ObjectReader(reader, this, scriptInfo, game))
-                                        : scriptFile.ReadObjectSummary(scriptInfo).Name;
+                                        : scriptFile.ReadObjectSummary(scriptInfo, rawExport).Name;
                                 }
                                 return new ObjectSummary(name, info.byteSize, type, info.m_PathID);
                             }
@@ -670,7 +679,9 @@ namespace HarukaStudio
                 }
                 catch (Exception e)
                 {
-                    Logger.Error($"Unable to summarize {type} PathID {info.m_PathID} in {fileName}", e);
+                    var message = $"Unable to summarize {type} PathID {info.m_PathID} in {fileName}";
+                    if (rawExport) Logger.Warning($"{message}. Using a generated name for raw export. {e.Message}");
+                    else Logger.Error(message, e);
                     return new ObjectSummary(string.Empty, info.byteSize, type, info.m_PathID);
                 }
             }
@@ -678,11 +689,28 @@ namespace HarukaStudio
 
         private static long ComputeFullSize(Object obj) => obj switch
         {
-            Texture2D tex when !string.IsNullOrEmpty(tex.m_StreamData?.path) => obj.byteSize + tex.m_StreamData.size,
+            Texture2D tex when !string.IsNullOrEmpty(tex.m_StreamData?.path) => (long)obj.byteSize + tex.m_StreamData.size,
             AudioClip clip when !string.IsNullOrEmpty(clip.m_Source) => obj.byteSize + clip.m_Size,
-            VideoClip video when !string.IsNullOrEmpty(video.m_OriginalPath) => obj.byteSize + video.m_ExternalResources.m_Size,
+            VideoClip video => obj.byteSize + video.GetExternalSize(),
             _ => obj.byteSize
         };
+
+        internal static bool HasNamedObjectHeader(ClassIDType type) => type is
+            ClassIDType.MonoScript or ClassIDType.AnimatorController or ClassIDType.AnimatorOverrideController or
+            ClassIDType.Avatar or ClassIDType.SpriteAtlas or ClassIDType.AudioClip or ClassIDType.Font or
+            ClassIDType.Material or ClassIDType.MovieTexture or ClassIDType.Texture or ClassIDType.Mesh or
+            ClassIDType.Sprite or ClassIDType.TextAsset or ClassIDType.Texture2D or ClassIDType.VideoClip or
+            ClassIDType.AnimationClip or ClassIDType.Shader or ClassIDType.AssetBundle or ClassIDType.IndexObject;
+
+        internal static string ReadExportOnlyName(ObjectReader reader)
+        {
+            try { return ReadNamedObjectName(reader); }
+            catch (Exception e) when (e is InvalidDataException or EndOfStreamException)
+            {
+                Logger.Warning($"Cannot read the name of {reader.type} PathID {reader.m_PathID} in {reader.assetsFile.fileName}. Using raw data. {e.Message}");
+                return string.Empty;
+            }
+        }
 
         private static string ReadNamedObjectName(ObjectReader reader)
         {

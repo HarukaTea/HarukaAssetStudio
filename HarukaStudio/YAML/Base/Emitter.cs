@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -49,66 +50,15 @@ namespace HarukaStudio
 			return this;
 		}
 
-		public Emitter Write(byte value)
+		public Emitter Write<T>(T value) where T : struct, ISpanFormattable
 		{
 			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(ushort value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(short value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(uint value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(int value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(ulong value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(long value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(float value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
-			return this;
-		}
-
-		public Emitter Write(double value)
-		{
-			WriteDelayed();
-			m_stream.Write(value);
+			// A localized decimal comma would split a number into two flow entries.
+			Span<char> buffer = stackalloc char[32];
+			if (value.TryFormat(buffer, out int written, default, CultureInfo.InvariantCulture))
+				m_stream.Write(buffer[..written]);
+			else
+				m_stream.Write(value.ToString(null, CultureInfo.InvariantCulture));
 			return this;
 		}
 

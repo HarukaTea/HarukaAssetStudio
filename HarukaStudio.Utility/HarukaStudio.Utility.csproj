@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.FMOD.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>HarukaStudio.FMOD.dll</TargetPath>
+    </ContentWithTargetPath>
     <ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.HLSLDecompiler.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>HarukaStudio.HLSLDecompiler.dll</TargetPath>

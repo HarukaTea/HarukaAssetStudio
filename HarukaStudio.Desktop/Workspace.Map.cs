@@ -530,7 +530,7 @@ internal sealed partial class Workspace
             ReportMap("正在查找源文件…");
             try
             {
-                var locations = await Task.Run(() => FindMapSources(folder, entries));
+                var locations = await Task.Run(() => ResourceMap.FindSources(folder, entries));
                 if (disposed) return;
                 int changed = 0;
                 int ambiguous = 0;
@@ -554,38 +554,6 @@ internal sealed partial class Workspace
         });
     }
 
-    private static Dictionary<string, string> FindMapSources(string folder, IReadOnlyList<AssetEntry> entries)
-    {
-        var comparer = StringComparer.OrdinalIgnoreCase;
-        var sources = entries.Select(entry => entry.Source).Where(path => !string.IsNullOrEmpty(path)).Distinct(comparer).ToArray();
-        var names = sources.Select(Path.GetFileName).ToHashSet(comparer);
-        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .Select(ImportHelper.GetLogicalPath).Where(path => names.Contains(Path.GetFileName(path)))
-            .Distinct(comparer).Where(ImportHelper.AssetFileExists).ToLookup(Path.GetFileName, comparer);
-        var result = new Dictionary<string, string>(comparer);
-        foreach (var source in sources)
-        {
-            var normalized = source.Replace('/', '\\');
-            var segments = normalized.Split('\\');
-            var name = Path.GetFileName(normalized);
-            if (!files.Contains(name)) continue;
-            string best = null;
-            int bestLength = 0;
-            foreach (var path in files[name])
-            {
-                if (comparer.Equals(path, normalized)) { best = path; break; }
-                var relative = Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar);
-                int length = 0;
-                while (length < segments.Length && length < relative.Length &&
-                    comparer.Equals(segments[^(length + 1)], relative[^(length + 1)])) length++;
-                if (length == bestLength) best = null;
-                else if (length > bestLength) { bestLength = length; best = path; }
-            }
-            result.Add(source, best);
-        }
-        return result;
-    }
-
     private async Task UseMapSelection(bool export)
     {
         var selected = mapSelection.Order().Select(i => visibleMap[i]).ToArray();
@@ -593,13 +561,7 @@ internal sealed partial class Workspace
         await RunOperation(async () =>
         {
             ReportMap("正在检查选中项的源文件…");
-            entries = await Task.Run(() =>
-            {
-                var available = selected.Select(entry => entry.Source).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Where(ImportHelper.AssetFileExists).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                return selected.Where(entry => entry.Source != null && available.Contains(entry.Source))
-                    .Select(AssetFilterDataItem.FromEntry).ToList();
-            });
+            entries = await Task.Run(() => AssetFilterDataItem.FromAvailableEntries(selected));
             ReportMap(entries.Count == 0 ? "选中项的源文件无法访问。可通过「管理映射」重新定位源文件。" : "", entries.Count == 0);
         });
         if (disposed || activeDialog != "map" || entries is not { Count: > 0 }) return;

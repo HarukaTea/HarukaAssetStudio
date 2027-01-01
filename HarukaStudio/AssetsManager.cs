@@ -23,7 +23,7 @@ namespace HarukaStudio
         /// so peak RAM stays proportional to one bundle instead of the whole .block.
         /// </summary>
         public Action AfterBundleLoaded;
-        internal bool WaitForArchiveMedia;
+        internal bool WaitForArchiveSiblings;
 
         /// <summary>Number of cached resource streams (for map-builder flush decisions).</summary>
         public int ResourceFileCount => resourceFileReaders.Count;
@@ -63,6 +63,8 @@ namespace HarukaStudio
             if (!uniqueArchiveResources.TryAdd(resource.FileName, resource))
                 uniqueArchiveResources[resource.FileName] = null;
         }
+
+        internal BinaryReader GetCachedResource(string fullPath) => resourceFileReaders.GetValueOrDefault(fullPath);
 
         internal BinaryReader OpenResource(string fullPath)
         {
@@ -158,6 +160,14 @@ namespace HarukaStudio
                 Source = ImportHelper.GetLogicalPath(entry.Source), Type = entry.Type, Name = entry.Name, PathID = entry.PathID, Offset = entry.Offset,
                 ArchiveEntry = entry.ArchiveEntry
             };
+
+            public static List<AssetFilterDataItem> FromAvailableEntries(IReadOnlyList<AssetEntry> selected)
+            {
+                var available = selected.Select(entry => entry.Source).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Where(source => ImportHelper.AssetFileExists(ImportHelper.GetLogicalPath(source)))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return selected.Where(entry => entry.Source != null && available.Contains(entry.Source)).Select(FromEntry).ToList();
+            }
         }
 
         public class AssetFilterData
@@ -196,16 +206,13 @@ namespace HarukaStudio
             LoadFiles(files, mergeSplitAssets: true);
         }
 
+        public void LoadFolder(string path)
+            => LoadFiles(Directory.GetFiles(path, "*.*", SearchOption.AllDirectories));
+
         /// <param name="mergeSplitAssets">
         /// Map builders pass false after preparing the selected split inputs once for the batch.
         /// </param>
         public void LoadFiles(string[] files, bool mergeSplitAssets)
-            => LoadFiles(files, mergeSplitAssets, ResolveDependencies);
-
-        public void LoadFolder(string path)
-            => LoadFiles(Directory.GetFiles(path, "*.*", SearchOption.AllDirectories), true, false);
-
-        private void LoadFiles(string[] files, bool mergeSplitAssets, bool resolveDependencies)
         {
             var previousLogSilence = Logger.Silent;
             var previousProgressSilence = Progress.Silent;
@@ -218,7 +225,7 @@ namespace HarukaStudio
             try
             {
                 var inputs = mergeSplitAssets ? ProcessingSplitFiles(files.ToList()) : files;
-                Load(resolveDependencies ? AssetsHelper.ProcessDependencies(inputs) : inputs);
+                Load(ResolveDependencies ? AssetsHelper.ProcessDependencies(inputs) : inputs);
             }
             catch
             {
@@ -330,7 +337,8 @@ namespace HarukaStudio
                     else LoadAssetsFromMemory(reader, originalPath ?? reader.FullPath, resourceRoot, archivePath: archivePath);
                     break;
                 case FileType.BundleFile:
-                    LoadGameBlockFile(reader, originalPath, archivePath: archivePath);
+                    LoadGameBlockFile(reader, originalPath, archivePath: archivePath,
+                        cacheMember: archivePath != null && WaitForArchiveSiblings);
                     break;
                 case FileType.WebFile:
                     LoadWebFile(reader, archivePath ?? reader.FullPath);
@@ -362,12 +370,12 @@ namespace HarukaStudio
 
         private void LoadAssetsFile(FileReader reader)
         {
-            if (!assetsByPath.ContainsKey(reader.FullPath))
+            if (!assetsByPath.TryGetValue(reader.FullPath, out var assetsFile))
             {
                 Logger.Info($"Loading {reader.FullPath}");
                 try
                 {
-                    var assetsFile = new SerializedFile(reader, this);
+                    assetsFile = new SerializedFile(reader, this);
                     CheckStrippedVersion(assetsFile);
                     RegisterAssetFile(assetsFile);
                 }
@@ -377,19 +385,21 @@ namespace HarukaStudio
                     reader.Dispose();
                     return;
                 }
-                if (ResolveDependencies)
-                {
-                    try { QueueDependencies(assetsByPath[reader.FullPath]); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    {
-                        Logger.Error($"Error locating dependencies of {reader.FullPath}", e);
-                    }
-                }
             }
             else
             {
                 Logger.Info($"Skipping {reader.FullPath}");
                 reader.Dispose();
+            }
+
+            // The previous load may have skipped dependency resolution or had missing files.
+            if (ResolveDependencies)
+            {
+                try { QueueDependencies(assetsFile); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Logger.Error($"Error locating dependencies of {assetsFile.fullName}", e);
+                }
             }
         }
 
@@ -472,27 +482,13 @@ namespace HarukaStudio
             Logger.Info("Loading " + reader.FullPath);
             try
             {
-                var webFile = new WebFile(reader);
-                foreach (var file in webFile.fileList)
-                {
-                    if (tokenSource.IsCancellationRequested)
+                // Read directly into the logical member's buffer, without retaining copies of each part.
+                LoadArchiveEntries(reader, archivePath, WebFile.ReadDirectory(reader),
+                    entry => entry.path, entry => entry.size, (entry, buffer) =>
                     {
-                        file.stream.Dispose();
-                        continue;
-                    }
-                    try
-                    {
-                        var path = StreamFile.EntryPath(reader.FullPath, file.path);
-                        // Use the same format detection as ZIP entries, retaining the WebData
-                        // parent for resource lookup and the outer archive for map identity.
-                        LoadFile(new FileReader(path, file.stream), archivePath, reader.FullPath, reader.FullPath);
-                    }
-                    catch (Exception e)
-                    {
-                        file.stream.Dispose();
-                        Logger.Error($"Error while reading WebData entry {file.path} from {reader.FileName}", e);
-                    }
-                }
+                        reader.Position = entry.offset;
+                        reader.BaseStream.CopyTo(buffer, entry.size);
+                    }, originalPath: reader.FullPath);
             }
             catch (Exception e)
             {
@@ -510,50 +506,12 @@ namespace HarukaStudio
             try
             {
                 using var archive = new ZipArchive(reader.BaseStream, ZipArchiveMode.Read);
-                var groups = archive.Entries.Where(entry => entry.Name.Length > 0)
-                    .ToLookup(entry =>
+                LoadArchiveEntries(reader, archivePath, archive.Entries.Where(entry => entry.Name.Length > 0),
+                    entry => entry.FullName, entry => entry.Length, (entry, buffer) =>
                     {
-                        var name = entry.FullName.Replace('\\', '/');
-                        return IsSplitPart(name) ? name[..name.LastIndexOf('.')] : name;
-                    }, StringComparer.OrdinalIgnoreCase);
-
-                foreach (var group in groups)
-                {
-                    try
-                    {
-                        static int PartIndex(ZipArchiveEntry part) =>
-                            int.Parse(Path.GetExtension(part.Name).AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
-                        var parts = group.Where(entry => IsSplitPart(entry.Name)).OrderBy(PartIndex).ToArray();
-                        for (int i = 0; i < parts.Length; i++)
-                        {
-                            if (PartIndex(parts[i]) != i)
-                                throw new InvalidDataException($"Missing or duplicate ZIP split part {i} for {group.Key}.");
-                        }
-                        if (parts.Length == 0) parts = [group.Single()];
-                        var fullName = StreamFile.EntryPath(reader.FullPath, group.Key);
-                        var buffer = StreamFile.CreateBuffer(parts.Sum(part => part.Length));
-                        try
-                        {
-                            foreach (var part in parts)
-                            {
-                                using var input = part.Open();
-                                input.CopyTo(buffer, part.Length);
-                            }
-                            buffer.Position = 0;
-                            var entryReader = new FileReader(fullName, buffer);
-                            LoadFile(entryReader, archivePath, reader.FullPath);
-                        }
-                        catch
-                        {
-                            buffer.Dispose();
-                            throw;
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        Logger.Error($"Error while reading ZIP entry {group.Key} from {reader.FileName}", e);
-                    }
-                }
+                        using var input = entry.Open();
+                        input.CopyTo(buffer, entry.Length);
+                    });
             }
             catch (Exception e)
             {
@@ -564,6 +522,57 @@ namespace HarukaStudio
                 reader.Dispose();
             }
         }
+
+        private void LoadArchiveEntries<T>(FileReader reader, string archivePath, IEnumerable<T> entries,
+            Func<T, string> path, Func<T, long> length, Action<T, Stream> copy, string originalPath = null) where T : class
+        {
+            int PartIndex(T part) =>
+                int.Parse(Path.GetExtension(path(part)).AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
+
+            // AssetMap generation retains sibling streams until the enclosing archive is complete.
+            long memoryBudget = BlockCache.Shared.Capacity;
+            var groups = entries.GroupBy(entry => GetLogicalPath(path(entry).Replace('\\', '/')), StringComparer.OrdinalIgnoreCase);
+            foreach (var group in groups)
+            {
+                if (tokenSource.IsCancellationRequested) break;
+                try
+                {
+                    // As on disk, prefer a complete file over any leftover split parts.
+                    var whole = group.SingleOrDefault(entry => !IsSplitPart(path(entry)));
+                    T[] parts = whole != null ? [whole] : group.OrderBy(PartIndex).ToArray();
+                    if (whole == null)
+                    {
+                        for (int i = 0; i < parts.Length; i++)
+                        {
+                            if (PartIndex(parts[i]) != i)
+                                throw new InvalidDataException($"Missing or duplicate split part {i} for {group.Key}.");
+                        }
+                    }
+
+                    var fullName = StreamFile.EntryPath(reader.FullPath, group.Key);
+                    long size = parts.Sum(length);
+                    var buffer = WaitForArchiveSiblings && size > memoryBudget
+                        ? StreamFile.OpenTemporary() : StreamFile.CreateBuffer(size);
+                    if (WaitForArchiveSiblings && buffer is MemoryStream) memoryBudget -= size;
+                    try
+                    {
+                        foreach (var part in parts) copy(part, buffer);
+                        buffer.Position = 0;
+                        LoadFile(new FileReader(fullName, buffer), archivePath, reader.FullPath, originalPath);
+                    }
+                    catch
+                    {
+                        buffer.Dispose();
+                        throw;
+                    }
+                }
+                catch (Exception e)
+                {
+                    Logger.Error($"Error while reading archive entry {group.Key} from {reader.FileName}", e);
+                }
+            }
+        }
+
         private void LoadBlockFile(FileReader reader, string originalPath = null, string archivePath = null)
         {
             Logger.Info("Loading " + reader.FullPath);
@@ -631,7 +640,7 @@ namespace HarukaStudio
                 reader.Dispose();
             }
         }
-        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, string archivePath = null, IBlockSource blockSource = null, long blockSourceBaseOffset = 0)
+        private void LoadGameBlockFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true, string archivePath = null, IBlockSource blockSource = null, long blockSourceBaseOffset = 0, bool cacheMember = false)
         {
             if (log)
             {
@@ -639,7 +648,13 @@ namespace HarukaStudio
             }
             try
             {
-                if (blockSource == null && archivePath == null && reader.CanReopenFromDisk)
+                if (cacheMember)
+                {
+                    // Keep the member stream, not a decompressed copy of every CAB in the archive.
+                    blockSource = new StreamBlockSource(reader.BaseStream, ownsStream: false);
+                    ownedBlockSources.Add(blockSource);
+                }
+                else if (blockSource == null && archivePath == null && reader.CanReopenFromDisk)
                 {
                     blockSource = new FileBlockSource(openFilePool, reader.FullPath);
                     ownedBlockSources.Add(blockSource);
@@ -686,6 +701,7 @@ namespace HarukaStudio
                 }
 
                 Logger.Verbose($"file total size: {header.size:X8}");
+                int firstAsset = assetsFileList.Count;
                 foreach (var innerFile in fileList)
                 {
                     var dummyPath = StreamFile.EntryPath(reader.FullPath, innerFile.path);
@@ -700,6 +716,17 @@ namespace HarukaStudio
                         CacheArchiveResource(cabReader);
                     }
                 }
+
+                // PathIDs are unique within a serialized file, not across CABs in a bundle.
+                // Keep the existing single-CAB identity even when the bundle has sidecar resources.
+                if (archivePath == null && assetsFileList.Count - firstAsset > 1)
+                {
+                    for (int i = firstAsset; i < assetsFileList.Count; i++)
+                    {
+                        var file = assetsFileList[i];
+                        file.ArchiveEntry = Path.GetRelativePath(file.SourcePath, file.fullName).Replace('\\', '/');
+                    }
+                }
             }
             catch (Exception e)
             {
@@ -712,15 +739,10 @@ namespace HarukaStudio
             }
             finally
             {
-                reader.Dispose();
-                if (AfterBundleLoaded != null)
-                {
-                    // A sibling in the enclosing archive may provide the clip or its external bytes later.
-                    bool waiting = archivePath != null && WaitForArchiveMedia && (ResourceFileCount > 0 ||
-                        assetsFileList.Exists(file => file.m_Objects.Exists(obj =>
-                            obj.classID is (int)ClassIDType.AudioClip or (int)ClassIDType.VideoClip)));
-                    if (!waiting) AfterBundleLoaded();
-                }
+                if (cacheMember) ownedBlockSources.Add(reader);
+                else reader.Dispose();
+                // A later sibling may supply a container, a referenced object or external media.
+                if (archivePath == null || !WaitForArchiveSiblings) AfterBundleLoaded?.Invoke();
             }
         }
 

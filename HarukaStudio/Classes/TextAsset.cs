@@ -1,7 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Linq.Expressions;
+using System.IO;
 using System.Text;
 
 namespace HarukaStudio
@@ -13,6 +11,13 @@ namespace HarukaStudio
         public TextAsset(ObjectReader reader) : base(reader)
         {
             m_Script = reader.ReadUInt8Array();
+        }
+
+        public string GetPreviewText()
+        {
+            using var bytes = new MemoryStream(m_Script ?? [], writable: false);
+            using var reader = new StreamReader(bytes, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd().Replace("\0", "");
         }
     }
 }

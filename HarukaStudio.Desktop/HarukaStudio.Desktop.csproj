@@ -28,13 +28,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<ContentWithTargetPath Include="..\HarukaStudio.Libraries\HarukaStudio.FMOD.dll">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-			<TargetPath>HarukaStudio.FMOD.dll</TargetPath>
-		</ContentWithTargetPath>
-	</ItemGroup>
-
-	<ItemGroup>
 		<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
 		<PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

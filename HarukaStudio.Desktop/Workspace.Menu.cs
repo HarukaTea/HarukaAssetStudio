@@ -156,7 +156,7 @@ internal sealed partial class Workspace
             case "copyImage": CopyPreviewImage(); return;
             case "openSource":
                 var sourcePath = contextAsset?.RawSourcePath ?? contextAsset?.SourceFile?.SourcePath;
-                if (!File.Exists(sourcePath) && SplitFileStream.HasSplitParts(sourcePath)) sourcePath += ".split0";
+                if (!File.Exists(sourcePath)) sourcePath = SplitFileStream.FindFirstPart(sourcePath);
                 if (File.Exists(sourcePath))
                     Process.Start(new ProcessStartInfo("explorer.exe") { Arguments = $"/select,\"{sourcePath}\"" });
                 return;

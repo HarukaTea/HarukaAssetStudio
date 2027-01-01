@@ -118,7 +118,7 @@ namespace HarukaStudio
 
 		public void Add(string key, YAMLNode value)
 		{
-			YAMLScalarNode keyNode = new YAMLScalarNode(key, true);
+			YAMLScalarNode keyNode = new YAMLScalarNode(key);
 			InsertEnd(keyNode, value);
 		}
 
@@ -208,7 +208,7 @@ namespace HarukaStudio
 
 		public void InsertBegin(string key, YAMLNode value)
 		{
-			YAMLScalarNode keyNode = new YAMLScalarNode(key, true);
+			YAMLScalarNode keyNode = new YAMLScalarNode(key);
 			InsertBegin(keyNode, value);
 		}
 

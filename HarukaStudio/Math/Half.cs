@@ -7,21 +7,6 @@ namespace HarukaStudio
     /// <summary>
     /// Represents a half-precision floating point number. 
     /// </summary>
-    /// <remarks>
-    /// Note:
-    ///     Half is not fast enought and precision is also very bad, 
-    ///     so is should not be used for matemathical computation (use Single instead).
-    ///     The main advantage of Half type is lower memory cost: two bytes per number. 
-    ///     Half is typically used in graphical applications.
-    ///     
-    /// Note: 
-    ///     All functions, where is used conversion half->float/float->half, 
-    ///     are approx. ten times slower than float->double/double->float, i.e. ~3ns on 2GHz CPU.
-    ///
-    /// References:
-    ///     - Fast Half Float Conversions, Jeroen van der Zijp, link: http://www.fox-toolkit.org/ftp/fasthalffloatconversion.pdf
-    ///     - IEEE 754 revision, link: http://grouper.ieee.org/groups/754/
-    /// </remarks>
     [Serializable]
     public struct Half : IComparable, IFormattable, IConvertible, IComparable<Half>, IEquatable<Half>
     {
@@ -30,6 +15,7 @@ namespace HarukaStudio
         /// </summary>
         [DebuggerBrowsable(DebuggerBrowsableState.Never)]
         internal ushort value;
+        private System.Half Number => HalfHelper.ToSystemHalf(this);
 
         #region Constants
         /// <summary>
@@ -63,7 +49,7 @@ namespace HarukaStudio
         /// Initializes a new instance of System.Half to the value of the specified single-precision floating-point number.
         /// </summary>
         /// <param name="value">The value to represent as a System.Half.</param>
-        public Half(float value) { this = HalfHelper.SingleToHalf(value); }
+        public Half(float value) { this = HalfHelper.FromSystemHalf((System.Half)value); }
         /// <summary>
         /// Initializes a new instance of System.Half to the value of the specified 32-bit signed integer.
         /// </summary>
@@ -78,12 +64,12 @@ namespace HarukaStudio
         /// Initializes a new instance of System.Half to the value of the specified double-precision floating-point number.
         /// </summary>
         /// <param name="value">The value to represent as a System.Half.</param>
-        public Half(double value) : this((float)value) { }
+        public Half(double value) { this = HalfHelper.FromSystemHalf((System.Half)value); }
         /// <summary>
         /// Initializes a new instance of System.Half to the value of the specified decimal number.
         /// </summary>
         /// <param name="value">The value to represent as a System.Half.</param>
-        public Half(decimal value) : this((float)value) { }
+        public Half(decimal value) { this = HalfHelper.FromSystemHalf((System.Half)value); }
         /// <summary>
         /// Initializes a new instance of System.Half to the value of the specified 32-bit unsigned integer.
         /// </summary>
@@ -192,14 +178,14 @@ namespace HarukaStudio
         /// <param name="half1">A System.Half.</param>
         /// <param name="half2">A System.Half.</param>
         /// <returns>true if half1 and half2 are equal; otherwise, false.</returns>
-        public static bool operator ==(Half half1, Half half2) { return (!IsNaN(half1) && (half1.value == half2.value)); }
+        public static bool operator ==(Half half1, Half half2) { return half1.Number == half2.Number; }
         /// <summary>
         /// Returns a value indicating whether two instances of System.Half are not equal.
         /// </summary>
         /// <param name="half1">A System.Half.</param>
         /// <param name="half2">A System.Half.</param>
         /// <returns>true if half1 and half2 are not equal; otherwise, false.</returns>
-        public static bool operator !=(Half half1, Half half2) { return !(half1.value == half2.value); }
+        public static bool operator !=(Half half1, Half half2) { return !(half1 == half2); }
         /// <summary>
         /// Returns a value indicating whether a specified System.Half is less than another specified System.Half.
         /// </summary>
@@ -272,13 +258,13 @@ namespace HarukaStudio
         /// </summary>
         /// <param name="value">A double-precision floating-point number.</param>
         /// <returns>A System.Half that represents the converted double-precision floating point number.</returns>
-        public static explicit operator Half(double value) { return new Half((float)value); }
+        public static explicit operator Half(double value) { return new Half(value); }
         /// <summary>
         /// Converts a decimal number to a System.Half.
         /// </summary>
         /// <param name="value">decimal number</param>
         /// <returns>A System.Half that represents the converted decimal number.</returns>
-        public static explicit operator Half(decimal value) { return new Half((float)value); }
+        public static explicit operator Half(decimal value) { return new Half(value); }
         /// <summary>
         /// Converts a System.Half to an 8-bit unsigned integer.
         /// </summary>
@@ -314,13 +300,13 @@ namespace HarukaStudio
         /// </summary>
         /// <param name="value">A System.Half to convert.</param>
         /// <returns>A single-precision floating-point number that represents the converted System.Half.</returns>
-        public static implicit operator float(Half value) { return (float)HalfHelper.HalfToSingle(value); }
+        public static implicit operator float(Half value) { return (float)value.Number; }
         /// <summary>
         /// Converts a System.Half to a double-precision floating-point number.
         /// </summary>
         /// <param name="value">A System.Half to convert.</param>
         /// <returns>A double-precision floating-point number that represents the converted System.Half.</returns>
-        public static implicit operator double(Half value) { return (double)(float)value; }
+        public static implicit operator double(Half value) { return (double)value.Number; }
         /// <summary>
         /// Converts a System.Half to a decimal number.
         /// </summary>
@@ -388,28 +374,7 @@ namespace HarukaStudio
         /// </returns>
         public int CompareTo(Half other)
         {
-            int result = 0;
-            if (this < other)
-            {
-                result = -1;
-            }
-            else if (this > other)
-            {
-                result = 1;
-            }
-            else if (this != other)
-            {
-                if (!IsNaN(this))
-                {
-                    result = 1;
-                }
-                else if (!IsNaN(other))
-                {
-                    result = -1;
-                }
-            }
-
-            return result;
+            return Number.CompareTo(other.Number);
         }
         /// <summary>
         /// Compares this instance to a specified System.Object.
@@ -450,7 +415,7 @@ namespace HarukaStudio
         /// <returns>true if value is equal to this instance; otherwise, false.</returns>
         public bool Equals(Half other)
         {
-            return ((other == this) || (IsNaN(other) && IsNaN(this)));
+            return Number.Equals(other.Number);
         }
         /// <summary>
         /// Returns a value indicating whether this instance and a specified System.Object
@@ -460,17 +425,7 @@ namespace HarukaStudio
         /// <returns>true if value is a System.Half and equal to this instance; otherwise, false.</returns>
         public override bool Equals(object obj)
         {
-            bool result = false;
-            if (obj is Half)
-            {
-                Half half = (Half)obj;
-                if ((half == this) || (IsNaN(half) && IsNaN(this)))
-                {
-                    result = true;
-                }
-            }
-
-            return result;
+            return obj is Half other && Equals(other);
         }
         /// <summary>
         /// Returns the hash code for this instance.
@@ -478,7 +433,7 @@ namespace HarukaStudio
         /// <returns>A 32-bit signed integer hash code.</returns>
         public override int GetHashCode()
         {
-            return value.GetHashCode();
+            return Number.GetHashCode();
         }
         /// <summary>
         /// Returns the System.TypeCode for value type System.Half.
@@ -523,7 +478,7 @@ namespace HarukaStudio
         /// <exception cref="System.ArgumentOutOfRangeException">startIndex is less than zero or greater than the length of value minus 1.</exception>
         public static Half ToHalf(byte[] value, int startIndex)
         {
-            return Half.ToHalf((ushort)BitConverter.ToInt16(value, startIndex));
+            return Half.ToHalf(BitConverter.ToUInt16(value, startIndex));
         }
         /// <summary>
         /// Returns a half-precision floating point number converted from its binary representation.
@@ -584,7 +539,7 @@ namespace HarukaStudio
         /// </returns>
         public static Half Max(Half value1, Half value2)
         {
-            return (value1 < value2) ? value2 : value1;
+            return HalfHelper.FromSystemHalf(System.Half.Max(value1.Number, value2.Number));
         }
         /// <summary>
         /// Returns the smaller of two half-precision floating-point numbers.
@@ -597,7 +552,7 @@ namespace HarukaStudio
         /// </returns>
         public static Half Min(Half value1, Half value2)
         {
-            return (value1 < value2) ? value1 : value2;
+            return HalfHelper.FromSystemHalf(System.Half.Min(value1.Number, value2.Number));
         }
         #endregion
 
@@ -649,7 +604,7 @@ namespace HarukaStudio
         /// <exception cref="System.OverflowException">value represents a number less than System.Half.MinValue or greater than System.Half.MaxValue.</exception>
         public static Half Parse(string value)
         {
-            return (Half)float.Parse(value, CultureInfo.InvariantCulture);
+            return Parse(value, CultureInfo.InvariantCulture);
         }
         /// <summary>
         /// Converts the string representation of a number to its System.Half equivalent 
@@ -663,7 +618,7 @@ namespace HarukaStudio
         /// <exception cref="System.OverflowException">value represents a number less than System.Half.MinValue or greater than System.Half.MaxValue.</exception>
         public static Half Parse(string value, IFormatProvider provider)
         {
-            return (Half)float.Parse(value, provider);
+            return HalfHelper.FromSystemHalf(System.Half.Parse(value, provider));
         }
         /// <summary>
         /// Converts the string representation of a number in a specified style to its System.Half equivalent.
@@ -684,7 +639,7 @@ namespace HarukaStudio
         /// <exception cref="System.OverflowException">value represents a number less than System.Half.MinValue or greater than System.Half.MaxValue.</exception>
         public static Half Parse(string value, NumberStyles style)
         {
-            return (Half)float.Parse(value, style, CultureInfo.InvariantCulture);
+            return Parse(value, style, CultureInfo.InvariantCulture);
         }
         /// <summary>
         /// Converts the string representation of a number to its System.Half equivalent 
@@ -707,7 +662,7 @@ namespace HarukaStudio
         /// <exception cref="System.OverflowException">value represents a number less than System.Half.MinValue or greater than System.Half.MaxValue.</exception>
         public static Half Parse(string value, NumberStyles style, IFormatProvider provider)
         {
-            return (Half)float.Parse(value, style, provider);
+            return HalfHelper.FromSystemHalf(System.Half.Parse(value, style, provider));
         }
         /// <summary>
         /// Converts the string representation of a number to its System.Half equivalent.
@@ -724,15 +679,7 @@ namespace HarukaStudio
         /// <returns>true if s was converted successfully; otherwise, false.</returns>
         public static bool TryParse(string value, out Half result)
         {
-            float f;
-            if (float.TryParse(value, out f))
-            {
-                result = (Half)f;
-                return true;
-            }
-
-            result = new Half();
-            return false;
+            return TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result);
         }
         /// <summary>
         /// Converts the string representation of a number to its System.Half equivalent
@@ -759,19 +706,9 @@ namespace HarukaStudio
         /// </exception>
         public static bool TryParse(string value, NumberStyles style, IFormatProvider provider, out Half result)
         {
-            bool parseResult = false;
-            float f;
-            if (float.TryParse(value, style, provider, out f))
-            {
-                result = (Half)f;
-                parseResult = true;
-            }
-            else
-            {
-                result = new Half();
-            }
-
-            return parseResult;
+            var parsed = System.Half.TryParse(value, style, provider, out var number);
+            result = HalfHelper.FromSystemHalf(number);
+            return parsed;
         }
         /// <summary>
         /// Converts the numeric value of this instance to its equivalent string representation.

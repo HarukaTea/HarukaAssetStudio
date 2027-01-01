@@ -46,6 +46,14 @@ namespace HarukaStudio
             if (reader != null) return reader;
             if (assetsFile.resourceRoot != null && (reader = manager.OpenResource(Path.Combine(root, name))) != null)
                 return reader;
+            if (assetsFile.archivePath != null)
+            {
+                // A bundle can share media with siblings in its enclosing ZIP or WebData.
+                // Try both archive URIs and ordinary paths before falling back to disk or global names.
+                reader = FindArchiveSibling(archive ? root : directory, relative);
+                if (reader == null && relative != name) reader = FindArchiveSibling(root, name);
+                if (reader != null) return reader;
+            }
             var diskDirectory = Path.GetDirectoryName(assetsFile.SourcePath);
             reader = manager.OpenResource(Path.GetFullPath(StreamFile.EntryPath(diskDirectory, relative))) ??
                 manager.OpenResource(Path.Combine(diskDirectory, name));
@@ -65,6 +73,19 @@ namespace HarukaStudio
             throw new FileNotFoundException($"Can't find the resource file {name}", path);
         }
 
+        private BinaryReader FindArchiveSibling(string root, string relative)
+        {
+            for (var parent = Path.GetDirectoryName(root);
+                 parent != null && parent.StartsWith(assetsFile.archivePath, StringComparison.OrdinalIgnoreCase);
+                 parent = Path.GetDirectoryName(parent))
+            {
+                var candidate = Path.GetFullPath(StreamFile.EntryPath(parent, relative));
+                var resource = assetsFile.assetsManager.GetCachedResource(candidate);
+                if (resource != null) return resource;
+            }
+            return null;
+        }
+
         // Inline resources share the serialized file's cursor. Keep the seek, read and
         // restore together, including when an underlying read or write fails.
         private void ReadRange(Action<Stream> read)
@@ -74,6 +95,8 @@ namespace HarukaStudio
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(offset);
                 ArgumentOutOfRangeException.ThrowIfNegative(size);
+                if (reader is ObjectReader owner)
+                    owner.EnsureRange(offset, size);
                 if (size > stream.Length - offset)
                     throw new EndOfStreamException("Resource range extends beyond the source stream.");
 
@@ -110,20 +133,6 @@ namespace HarukaStudio
         public void WriteData(string path) => WriteData(path, true);
 
         public void WriteData(string path, bool overwrite)
-        {
-            var temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetRandomFileName());
-            var writer = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            try
-            {
-                using (writer)
-                    ReadRange(stream => stream.CopyTo(writer, size));
-                File.Move(temporary, path, overwrite);
-            }
-            catch
-            {
-                File.Delete(temporary);
-                throw;
-            }
-        }
+            => AtomicFile.Write(path, writer => ReadRange(stream => stream.CopyTo(writer, size)), overwrite);
     }
 }

@@ -3,7 +3,6 @@ using Newtonsoft.Json.Converters;
 using System.Buffers.Binary;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -26,17 +25,11 @@ namespace HarukaStudio.CLI
                 {
                     return HdrTexture.TryWriteHdr(m_Texture2D, exportFullPath);
                 }
-                var image = m_Texture2D.ConvertToImage(true);
+                using var image = m_Texture2D.ConvertToImage(true);
                 if (image == null)
                     return false;
-                using (image)
-                {
-                    using (var file = File.OpenWrite(exportFullPath))
-                    {
-                        image.WriteToStream(file, type);
-                    }
-                    return true;
-                }
+                image.WriteToFile(exportFullPath, type);
+                return true;
             }
             else
             {
@@ -230,109 +223,21 @@ namespace HarukaStudio.CLI
 
         public static bool ExportFont(AssetItem item, string exportPath)
         {
-            var m_Font = (Font)item.Asset;
-            if (m_Font.m_FontData != null)
-            {
-                var extension = ".ttf";
-                if (m_Font.m_FontData[0] == 79 && m_Font.m_FontData[1] == 84 && m_Font.m_FontData[2] == 84 && m_Font.m_FontData[3] == 79)
-                {
-                    extension = ".otf";
-                }
-                if (!TryExportFile(exportPath, item, extension, out var exportFullPath))
-                    return false;
-                File.WriteAllBytes(exportFullPath, m_Font.m_FontData);
-                return true;
-            }
-            return false;
+            var font = (Font)item.Asset;
+            var extension = font.GetExportExtension();
+            if (extension == null || !TryExportFile(exportPath, item, extension, out var exportFullPath))
+                return false;
+            File.WriteAllBytes(exportFullPath, font.m_FontData);
+            return true;
         }
 
         public static bool ExportMesh(AssetItem item, string exportPath)
         {
-            var m_Mesh = (Mesh)item.Asset;
-            if (m_Mesh.m_VertexCount <= 0)
+            if (item.Asset is not Mesh mesh || mesh.m_VertexCount <= 0 || mesh.m_Vertices is not { Length: > 0 })
                 return false;
             if (!TryExportFile(exportPath, item, ".obj", out var exportFullPath))
                 return false;
-            var sb = new StringBuilder();
-            sb.AppendLine("g " + m_Mesh.m_Name);
-            #region Vertices
-            if (m_Mesh.m_Vertices == null || m_Mesh.m_Vertices.Length == 0)
-            {
-                return false;
-            }
-            int c = 3;
-            if (m_Mesh.m_Vertices.Length == m_Mesh.m_VertexCount * 4)
-            {
-                c = 4;
-            }
-            for (int v = 0; v < m_Mesh.m_VertexCount; v++)
-            {
-                sb.AppendFormat(CultureInfo.InvariantCulture, "v {0} {1} {2}\r\n", -m_Mesh.m_Vertices[v * c], m_Mesh.m_Vertices[v * c + 1], m_Mesh.m_Vertices[v * c + 2]);
-            }
-            #endregion
-
-            #region UV
-            if (m_Mesh.m_UV0?.Length > 0)
-            {
-                c = 4;
-                if (m_Mesh.m_UV0.Length == m_Mesh.m_VertexCount * 2)
-                {
-                    c = 2;
-                }
-                else if (m_Mesh.m_UV0.Length == m_Mesh.m_VertexCount * 3)
-                {
-                    c = 3;
-                }
-                for (int v = 0; v < m_Mesh.m_VertexCount; v++)
-                {
-                    sb.AppendFormat(CultureInfo.InvariantCulture, "vt {0} {1}\r\n", m_Mesh.m_UV0[v * c], m_Mesh.m_UV0[v * c + 1]);
-                }
-            }
-            #endregion
-
-            #region Normals
-            if (m_Mesh.m_Normals?.Length > 0)
-            {
-                if (m_Mesh.m_Normals.Length == m_Mesh.m_VertexCount * 3)
-                {
-                    c = 3;
-                }
-                else if (m_Mesh.m_Normals.Length == m_Mesh.m_VertexCount * 4)
-                {
-                    c = 4;
-                }
-                for (int v = 0; v < m_Mesh.m_VertexCount; v++)
-                {
-                    sb.AppendFormat(CultureInfo.InvariantCulture, "vn {0} {1} {2}\r\n", -m_Mesh.m_Normals[v * c], m_Mesh.m_Normals[v * c + 1], m_Mesh.m_Normals[v * c + 2]);
-                }
-            }
-            #endregion
-
-            #region Face
-            string faceFormat = (m_Mesh.m_UV0?.Length > 0, m_Mesh.m_Normals?.Length > 0) switch
-            {
-                (true, true) => "f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}\r\n",
-                (true, false) => "f {0}/{0} {1}/{1} {2}/{2}\r\n",
-                (false, true) => "f {0}//{0} {1}//{1} {2}//{2}\r\n",
-                _ => "f {0} {1} {2}\r\n"
-            };
-            int sum = 0;
-            for (var i = 0; i < m_Mesh.m_SubMeshes.Count; i++)
-            {
-                sb.AppendLine($"g {m_Mesh.m_Name}_{i}");
-                int indexCount = (int)m_Mesh.m_SubMeshes[i].indexCount;
-                var end = sum + indexCount / 3;
-                for (int f = sum; f < end; f++)
-                {
-                    sb.AppendFormat(CultureInfo.InvariantCulture, faceFormat, m_Mesh.m_Indices[f * 3 + 2] + 1, m_Mesh.m_Indices[f * 3 + 1] + 1, m_Mesh.m_Indices[f * 3] + 1);
-                }
-                sum = end;
-            }
-            #endregion
-
-            sb.Replace("NaN", "0");
-            using var writer = File.CreateText(exportFullPath);
-            writer.Write(sb);
+            mesh.WriteObj(exportFullPath);
             return true;
         }
 
@@ -363,26 +268,19 @@ namespace HarukaStudio.CLI
             var type = Properties.Settings.Default.convertType;
             if (!TryExportFile(exportPath, item, "." + type.ToString().ToLower(), out var exportFullPath))
                 return false;
-            var image = ((Sprite)item.Asset).GetImage();
-            if (image != null)
-            {
-                using (image)
-                {
-                    using (var file = File.OpenWrite(exportFullPath))
-                    {
-                        image.WriteToStream(file, type);
-                    }
-                    return true;
-                }
-            }
-            return false;
+            using var image = ((Sprite)item.Asset).GetImage();
+            if (image == null)
+                return false;
+            image.WriteToFile(exportFullPath, type);
+            return true;
         }
 
         public static bool ExportRawFile(AssetItem item, string exportPath)
         {
             if (!TryExportFile(exportPath, item, ".dat", out var exportFullPath))
                 return false;
-            item.Asset.WriteRawData(exportFullPath);
+            if (item.SourceFile?.TryWriteRawData(item.m_PathID, exportFullPath) != true)
+                item.Asset.WriteRawData(exportFullPath);
             return true;
         }
 
@@ -450,7 +348,7 @@ namespace HarukaStudio.CLI
 
         public static bool ExportAnimator(AssetItem item, string exportPath, List<AssetItem> animationList = null)
         {
-            if (!TryExportFolder(exportPath, item, out var exportFullPath))
+            if (!TryExportFolder(exportPath, item, out var modelDirectory))
                 return false;
 
             var m_Animator = (Animator)item.Asset;
@@ -469,7 +367,7 @@ namespace HarukaStudio.CLI
                 : new ModelConverter(m_Animator, options);
             if (options.exportMaterials)
             {
-                var materialExportPath = Path.Combine(Path.GetDirectoryName(exportFullPath), "Materials");
+                var materialExportPath = Path.Combine(modelDirectory, "Materials");
                 Directory.CreateDirectory(materialExportPath);
                 foreach (var material in options.materials)
                 {
@@ -477,7 +375,7 @@ namespace HarukaStudio.CLI
                     ExportJSONFile(matItem, materialExportPath);
                 }
             }
-            ExportFbx(convert, exportFullPath);
+            ExportFbx(convert, Path.Combine(modelDirectory, FixFileName(item.Text) + ".fbx"));
             return true;
         }
 
@@ -549,7 +447,10 @@ namespace HarukaStudio.CLI
         {
             if (!TryExportFile(exportPath, item, ".txt", out var exportFullPath))
                 return false;
-            var str = item.Asset.Dump();
+            var asset = item.Asset;
+            var str = asset.Dump();
+            if (str == null && asset is MonoBehaviour behaviour)
+                str = behaviour.Dump(Studio.MonoBehaviourToTypeTree(behaviour));
             if (str != null)
             {
                 File.WriteAllText(exportFullPath, str);
@@ -560,6 +461,10 @@ namespace HarukaStudio.CLI
 
         public static bool ExportConvertFile(AssetItem item, string exportPath)
         {
+            // A dependency may have a parsed object even when its own export is raw.
+            if (item.ExportRawOnly || item.Asset?.GetType() == typeof(Object))
+                return ExportRawFile(item, exportPath);
+
             switch (item.Type)
             {
                 case ClassIDType.GameObject:

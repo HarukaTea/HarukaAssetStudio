@@ -432,17 +432,8 @@ namespace HarukaStudio
                 {
                     if (iMesh.hasUV[uv])
                     {
-                        c = 4;
-                        var m_UV = mesh.GetUV(uv);
-                        if (m_UV.Length == mesh.m_VertexCount * 2)
-                        {
-                            c = 2;
-                        }
-                        else if (m_UV.Length == mesh.m_VertexCount * 3)
-                        {
-                            c = 3;
-                        }
-                        iVertex.UV[uv] = new[] { m_UV[j * c], m_UV[j * c + 1] };
+                        var coordinates = mesh.GetUV(uv, j);
+                        iVertex.UV[uv] = new[] { coordinates.X, coordinates.Y };
                     }
                 }
                 //Tangent

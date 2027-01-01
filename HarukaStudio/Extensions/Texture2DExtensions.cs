@@ -38,7 +38,8 @@ namespace HarukaStudio
         public static SKBitmap ConvertToImage(this Texture2D m_Texture2D, bool flip)
         {
             var converter = new Texture2DConverter(m_Texture2D);
-            byte[] buff = ArrayPool<byte>.Shared.Rent(m_Texture2D.m_Width * m_Texture2D.m_Height * 4);
+            if (converter.OutputSize == 0) return null;
+            byte[] buff = ArrayPool<byte>.Shared.Rent(converter.OutputSize);
             try
             {
                 if (converter.DecodeTexture2D(buff))

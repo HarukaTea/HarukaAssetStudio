@@ -1,8 +1,6 @@
 ﻿using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace HarukaStudio
 {
@@ -17,6 +15,46 @@ namespace HarukaStudio
             preloadIndex = reader.ReadInt32();
             preloadSize = reader.ReadInt32();
             asset = new PPtr<Object>(reader);
+        }
+    }
+
+    public sealed class ContainerReferences
+    {
+        private readonly List<(PPtr<Object> Target, string Path)> preloads = new();
+        private readonly List<(PPtr<Object> Target, string Path)> direct = new();
+
+        public void Add(AssetBundle bundle, bool useBundleName = false)
+        {
+            foreach (var (key, info) in bundle.m_Container)
+            {
+                string path = useBundleName && !string.IsNullOrEmpty(bundle.Name) && int.TryParse(key, out _)
+                    ? bundle.Name : key;
+                if (!info.asset.IsNull) direct.Add((info.asset, path));
+                if (info.preloadSize == 0) continue;
+                if (info.preloadIndex < 0 || info.preloadSize < 0 ||
+                    info.preloadIndex > bundle.m_PreloadTable.Count - info.preloadSize)
+                {
+                    Logger.Warning($"Skipping invalid preload range for container {key} in {bundle.assetsFile.fileName}.");
+                    continue;
+                }
+                int end = info.preloadIndex + info.preloadSize;
+                for (int i = info.preloadIndex; i < end; i++)
+                    preloads.Add((bundle.m_PreloadTable[i], path));
+            }
+        }
+
+        public void Add(ResourceManager manager)
+        {
+            foreach (var (path, target) in manager.m_Container)
+                direct.Add((target, path));
+        }
+
+        // Apply shared dependencies first so an asset's own path always wins, across bundles too.
+        public IEnumerable<((SerializedFile File, long PathID) Key, string Path)> Resolve()
+        {
+            foreach (var (target, path) in preloads.Concat(direct))
+                if (target.TryResolveTarget(out var file, out var pathID))
+                    yield return ((file, pathID), path);
         }
     }
 

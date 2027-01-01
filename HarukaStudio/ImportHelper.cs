@@ -46,7 +46,7 @@ namespace HarukaStudio
                 var file = Path.GetFileName(path);
                 if (file.Equals(name, StringComparison.OrdinalIgnoreCase))
                     yield return path;
-                else if (file.Equals(firstPart, StringComparison.OrdinalIgnoreCase))
+                else if (SplitFileStream.IsFirstPartName(file, firstPart))
                 {
                     var logical = Path.ChangeExtension(path, null);
                     if (!File.Exists(logical)) yield return logical;

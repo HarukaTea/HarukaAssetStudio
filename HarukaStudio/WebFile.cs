@@ -10,6 +10,11 @@ namespace HarukaStudio
 
         public WebFile(EndianBinaryReader reader)
         {
+            fileList = StreamFile.ReadEntries(reader.BaseStream, ReadDirectory(reader));
+        }
+
+        internal static List<BundleFile.Node> ReadDirectory(EndianBinaryReader reader)
+        {
             reader.Endian = EndianType.LittleEndian;
             if (reader.ReadStringToNull() != "UnityWebData1.0")
                 throw new InvalidDataException("Invalid UnityWebData signature.");
@@ -25,14 +30,15 @@ namespace HarukaStudio
                 int offset = reader.ReadInt32();
                 int size = reader.ReadInt32();
                 int pathLength = reader.ReadInt32();
-                if (offset < headerEnd || pathLength <= 0 || pathLength > headerEnd - reader.Position)
+                if (offset < headerEnd || size < 0 || offset > reader.Length - size ||
+                    pathLength <= 0 || pathLength > headerEnd - reader.Position)
                     throw new InvalidDataException("Invalid UnityWebData entry.");
                 var pathBytes = new byte[pathLength];
                 reader.BaseStream.ReadExactly(pathBytes);
                 entries.Add(new BundleFile.Node { offset = offset, size = size, path = Encoding.UTF8.GetString(pathBytes) });
             }
 
-            fileList = StreamFile.ReadEntries(reader.BaseStream, entries);
+            return entries;
         }
     }
 }

@@ -170,7 +170,7 @@ internal sealed partial class Workspace
             case Font { m_FontData.Length: > 0 } font:
                 return new("font", font.m_FontData, "application/octet-stream");
             case TextAsset textAsset:
-                return TextPreview(Encoding.UTF8.GetString(textAsset.m_Script).Replace("\0", ""));
+                return TextPreview(textAsset.GetPreviewText());
             case Shader shader:
                 return TextPreview(shader.byteSize > 0xFFFFFFF ? "着色器过大，无法解析。" :
                     shader.ConvertForPreview() ?? "无法读取序列化的着色器。");
@@ -293,10 +293,7 @@ internal sealed partial class Workspace
         }
         var parameters = new FMOD.CREATESOUNDEXINFO { cbsize = Marshal.SizeOf<FMOD.CREATESOUNDEXINFO>(), length = (uint)bytes.Length };
         AudioResult(fmod.createSound(bytes, FMOD.MODE.OPENMEMORY | AudioLoopMode(), ref parameters, out audioFile));
-        playableSound = audioFile;
-        if (audioFile.getNumSubSounds(out int count) == FMOD.RESULT.OK && count > 0 &&
-            audioFile.getSubSound(0, out var child) == FMOD.RESULT.OK)
-            playableSound = child;
+        AudioResult(AudioClipConverter.SelectPlayableSound(audioFile, clip.m_SubsoundIndex, out playableSound));
         AudioResult(playableSound.getLength(out audioLength, FMOD.TIMEUNIT.MS));
         AudioResult(fmod.playSound(playableSound, null, true, out channel));
         channel.getFrequency(out audioFrequency);

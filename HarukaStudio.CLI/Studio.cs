@@ -4,7 +4,6 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using static HarukaStudio.CLI.Exporter;
 using System.Globalization;
 
@@ -185,16 +184,36 @@ namespace HarukaStudio.CLI
             }
         }
 
-        public static void BuildAssetData(ClassIDType[] typeFilters, Regex[] nameFilters, Regex[] containerFilters, ref int i)
+        public static void BuildAssetData(ClassIDType[] typeFilters, IReadOnlySet<ClassIDType> exportOnly, Options options,
+            string requestedSource, ref int i)
         {
             var assetItemByKey = new Dictionary<(SerializedFile File, long PathID), AssetItem>();
             var mihoyoBinDataNames = new List<(PPtr<Object>, string)>();
-            var containers = new List<(PPtr<Object>, string)>();
+            var containers = new ContainerReferences();
+            var matchesMap = assetsManager.FilterData.Items.Count > 0 ? assetsManager.FilterData.CreateInfoMatcher() : null;
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
+                // A CAB dependency can supply references and container paths. Only the current
+                // input (including all of its archive members) supplies top-level exports.
+                bool selected = requestedSource == null ||
+                    string.Equals(assetsFile.SourcePath, requestedSource, StringComparison.OrdinalIgnoreCase);
                 foreach (var info in assetsFile.m_Objects)
                 {
-                    ProcessAssetData(assetsFile, info, assetItemByKey, mihoyoBinDataNames, containers, ref i);
+                    var type = SerializedFile.ResolveClassID(info.classID);
+                    CollectAssetReferences(assetsFile, info, type, mihoyoBinDataNames, containers);
+                    if (!selected) continue;
+                    int index = i++;
+                    if (options.ExportVfx && type != ClassIDType.GameObject) continue;
+                    if (!type.CanExport()) continue;
+                    if (!typeFilters.IsNullOrEmpty() && !typeFilters.Contains(type)) continue;
+                    if (matchesMap != null && !matchesMap(assetsFile, type, info.m_PathID)) continue;
+
+                    var rawOnly = exportOnly.Contains(type);
+                    var summary = assetsFile.ReadObjectSummary(info, rawOnly || options.AssetExportType == ExportType.Raw);
+                    var item = new AssetItem(assetsFile, summary) { UniqueID = "#" + index, ExportRawOnly = rawOnly };
+                    if (item.Text == "") item.Text = item.TypeString + item.UniqueID;
+                    assetItemByKey[(assetsFile, info.m_PathID)] = item;
+                    exportableAssets.Add(item);
                 }
             }
             foreach ((var pptr, var name) in mihoyoBinDataNames)
@@ -214,62 +233,36 @@ namespace HarukaStudio.CLI
             }
             if (!SkipContainer)
             {
-                foreach ((var pptr, var container) in containers)
+                foreach (var (key, container) in containers.Resolve())
                 {
-                    if (pptr.TryResolveTarget(out var targetFile, out var targetPathID) &&
-                        assetItemByKey.TryGetValue((targetFile, targetPathID), out var assetItem))
+                    if (assetItemByKey.TryGetValue(key, out var assetItem))
                     {
                         assetItem.Container = container;
                     }
                 }
-                containers.Clear();
                 if (Game.Type.IsGI())
                 {
                     UpdateContainers();
                 }
             }
 
-            if (assetsManager.FilterData.Items.Count > 0)
-            {
-                var matchesInfo = assetsManager.FilterData.CreateInfoMatcher();
-                exportableAssets.RemoveAll(item => !matchesInfo(item.SourceFile, item.Type, item.m_PathID));
-                return;
-            }
-            var matches = exportableAssets.Where(x =>
-            {
-                var isMatchRegex = nameFilters.IsNullOrEmpty() || nameFilters.Any(y => y.IsMatch(x.Text));
-                var isFilteredType = typeFilters.IsNullOrEmpty() || typeFilters.Contains(x.Type);
-                var isContainerMatch = containerFilters.IsNullOrEmpty() || containerFilters.Any(y => y.IsMatch(x.Container));
-                return isMatchRegex && isFilteredType && isContainerMatch;
-            }).ToArray();
-            exportableAssets.Clear();
-            exportableAssets.AddRange(matches);
+            // Map entries have already been filtered by their stored names and containers.
+            if (matchesMap != null) return;
+            exportableAssets.RemoveAll(item =>
+                (!options.NameFilter.IsNullOrEmpty() && !options.NameFilter.Any(r => r.IsMatch(item.Text))) ||
+                (!options.ContainerFilter.IsNullOrEmpty() && !options.ContainerFilter.Any(r => r.IsMatch(item.Container))));
         }
 
-        public static void ProcessAssetData(SerializedFile assetsFile, ObjectInfo info, Dictionary<(SerializedFile File, long PathID), AssetItem> assetItemByKey, List<(PPtr<Object>, string)> mihoyoBinDataNames, List<(PPtr<Object>, string)> containers, ref int i)
+        private static void CollectAssetReferences(SerializedFile assetsFile, ObjectInfo info, ClassIDType type,
+            List<(PPtr<Object>, string)> mihoyoBinDataNames, ContainerReferences containers)
         {
-            var summary = assetsFile.ReadObjectSummary(info);
-            var assetItem = new AssetItem(assetsFile, summary);
-            assetItemByKey[(assetsFile, info.m_PathID)] = assetItem;
-            assetItem.UniqueID = "#" + i++;
             // Container and index data are needed even when their own types are parse-only.
-            switch (summary.Type)
+            switch (type)
             {
                 case ClassIDType.AssetBundle:
                     if (assetsFile.TryGetKeptObject(info.m_PathID, out var abObj) && abObj is AssetBundle m_AssetBundle)
                     {
-                        foreach (var m_Container in m_AssetBundle.m_Container)
-                        {
-                            string container = m_Container.Key;
-
-                            var preloadIndex = m_Container.Value.preloadIndex;
-                            var preloadSize = m_Container.Value.preloadSize;
-                            var preloadEnd = preloadIndex + preloadSize;
-                            for (int k = preloadIndex; k < preloadEnd; k++)
-                            {
-                                containers.Add((m_AssetBundle.m_PreloadTable[k], container));
-                            }
-                        }
+                        containers.Add(m_AssetBundle);
                     }
                     break;
                 case ClassIDType.IndexObject:
@@ -284,19 +277,10 @@ namespace HarukaStudio.CLI
                 case ClassIDType.ResourceManager:
                     if (assetsFile.TryGetKeptObject(info.m_PathID, out var rmObj) && rmObj is ResourceManager m_ResourceManager)
                     {
-                        foreach (var m_Container in m_ResourceManager.m_Container)
-                        {
-                            containers.Add((m_Container.Value, m_Container.Key));
-                        }
+                        containers.Add(m_ResourceManager);
                     }
                     break;
             }
-            if (assetItem.Text == "")
-            {
-                assetItem.Text = assetItem.TypeString + assetItem.UniqueID;
-            }
-
-            if (assetItem.Type.CanExport()) exportableAssets.Add(assetItem);
         }
 
         public static void ExportAssets(string savePath, List<AssetItem> toExportAssets, AssetGroupOption assetGroupOption, ExportType exportType)
@@ -383,8 +367,7 @@ namespace HarukaStudio.CLI
             {
                 case ExportListType.XML:
                     filename = Path.Combine(savePath, $"{exportListName}.xml");
-                    using (var stream = File.Create(filename))
-                        AssetsHelper.WriteXmlMap(stream, filename, new AssetMap { GameType = Game.Type, AssetEntries = toExportAssets });
+                    AssetsHelper.SaveXmlAssetList(filename, Game.Type, toExportAssets.Select(entry => (entry, (long?)null)));
                     break;
                 case ExportListType.JSON:
                     filename = Path.Combine(savePath, $"{exportListName}.json");

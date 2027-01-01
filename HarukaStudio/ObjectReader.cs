@@ -15,10 +15,11 @@ namespace HarukaStudio
         public BuildTarget platform;
         public SerializedFileFormatVersion m_Version;
 
+        public override long Remaining => Math.Min(base.Remaining, byteSize - (Position - byteStart));
         public int[] version => assetsFile.version;
         public BuildType buildType => assetsFile.buildType;
 
-        public ObjectReader(EndianBinaryReader reader, SerializedFile assetsFile, ObjectInfo objectInfo, Game game) : base(reader.BaseStream, reader.Endian)
+        public ObjectReader(EndianBinaryReader reader, SerializedFile assetsFile, ObjectInfo objectInfo, Game game) : base(reader.BaseStream, reader.Endian, leaveOpen: true)
         {
             this.assetsFile = assetsFile;
             Game = game;
@@ -41,15 +42,39 @@ namespace HarukaStudio
             Logger.Verbose($"Initialized the reader for {type} in {assetsFile.fileName}, PathID {m_PathID}.");
         }
 
+        internal void EnsureRange(long offset, long count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (offset < byteStart || offset - byteStart > byteSize - count)
+                throw new EndOfStreamException($"Read outside {type} object {m_PathID} in {assetsFile.fileName}.");
+        }
+
         public override int Read(byte[] buffer, int index, int count)
         {
-            var pos = Position - byteStart;
-            if (pos + count > byteSize)
-            {
-                throw new EndOfStreamException("Unable to read beyond the end of the stream.");
-            }
+            EnsureRange(Position, count);
             return base.Read(buffer, index, count);
         }
+
+        public override int Read(Span<byte> buffer)
+        {
+            EnsureRange(Position, buffer.Length);
+            return base.Read(buffer);
+        }
+
+        public override byte[] ReadBytes(int count)
+        {
+            EnsureRange(Position, count);
+            return base.ReadBytes(count);
+        }
+
+        public override byte ReadByte()
+        {
+            EnsureRange(Position, 1);
+            return base.ReadByte();
+        }
+
+        public override sbyte ReadSByte() => unchecked((sbyte)ReadByte());
+        public override bool ReadBoolean() => ReadByte() != 0;
 
         public void Reset()
         {
@@ -62,9 +87,13 @@ namespace HarukaStudio
             return (int)(byteSize - (Position - byteStart));
         }
 
+        // Pre-5.4 objects store an extra float after each three-component vector.
+        private bool HasCompactVector3 => version[0] > 5 || (version[0] == 5 && version[1] >= 4);
+        private int Vector3Bytes => (HasCompactVector3 ? 3 : 4) * sizeof(float);
+
         public Vector3 ReadVector3()
         {
-            if (version[0] > 5 || (version[0] == 5 && version[1] >= 4))
+            if (HasCompactVector3)
             {
                 return new Vector3(ReadSingle(), ReadSingle(), ReadSingle());
             }
@@ -92,18 +121,11 @@ namespace HarukaStudio
             return new XForm(t, q, s);
         }
 
-        public Vector3[] ReadVector3Array(int length = 0)
-        {
-            if (length == 0)
-            {
-                length = ReadInt32();
-            }
-            return ReadArray(ReadVector3, length);
-        }
+        public Vector3[] ReadVector3Array(int length = -1) => ReadArray(ReadVector3, length, Vector3Bytes);
 
         public XForm[] ReadXFormArray()
         {
-            return ReadArray(ReadXForm, ReadInt32());
+            return ReadArray(ReadXForm, -1, 2 * Vector3Bytes + 4 * sizeof(float));
         }
     }
 }

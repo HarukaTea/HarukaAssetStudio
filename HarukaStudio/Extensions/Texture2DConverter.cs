@@ -13,7 +13,7 @@ namespace HarukaStudio
         private TextureFormat m_TextureFormat;
         private int[] version;
         private BuildTarget platform;
-        private int outPutSize;
+        internal int OutputSize { get; }
 
         public Texture2DConverter(Texture2D m_Texture2D)
         {
@@ -23,16 +23,41 @@ namespace HarukaStudio
             m_TextureFormat = m_Texture2D.m_TextureFormat;
             version = m_Texture2D.version;
             platform = m_Texture2D.platform;
-            outPutSize = m_Width * m_Height * 4;
+            long pixels = (long)m_Width * m_Height;
+            if (m_Width > 0 && m_Height > 0 && pixels <= Array.MaxLength / 4 &&
+                reader is { Size: > 0 } && HasBaseLevel(pixels))
+                OutputSize = (int)pixels * 4;
         }
+
+        // A pooled array can be larger than the resource. Require a complete first
+        // mip level, allowing any additional mip levels to follow it.
+        private bool HasBaseLevel(long pixels) => m_TextureFormat switch
+        {
+            TextureFormat.Alpha8 or TextureFormat.R8 => reader.Size >= pixels,
+            TextureFormat.ARGB4444 or TextureFormat.RGBA4444 or TextureFormat.RGB565 or
+            TextureFormat.R16 or TextureFormat.R16_Alt or TextureFormat.RG16 or TextureFormat.RHalf
+                => reader.Size >= pixels * 2,
+            TextureFormat.YUY2 => m_Width % 2 == 0 && reader.Size >= pixels * 2,
+            TextureFormat.RGB24 => reader.Size >= pixels * 3,
+            TextureFormat.RGBA32 or TextureFormat.ARGB32 or TextureFormat.BGRA32 or TextureFormat.RG32 or
+            TextureFormat.RGHalf or TextureFormat.RFloat or TextureFormat.RGB9e5Float => reader.Size >= pixels * 4,
+            TextureFormat.RGB48 => reader.Size >= pixels * 6,
+            TextureFormat.RGBA64 or TextureFormat.RGBAHalf or TextureFormat.RGFloat => reader.Size >= pixels * 8,
+            TextureFormat.RGBAFloat => reader.Size >= pixels * 16,
+            TextureFormat.DXT1 or TextureFormat.BC4 or TextureFormat.ATC_RGB4 or TextureFormat.ETC_RGB4 or
+            TextureFormat.ETC_RGB4_3DS or TextureFormat.ETC2_RGB or TextureFormat.ETC2_RGBA1 or
+            TextureFormat.EAC_R or TextureFormat.EAC_R_SIGNED => HasBlockBytes(4, 4, 8),
+            TextureFormat.DXT5 or TextureFormat.BC5 or TextureFormat.BC6H or TextureFormat.BC7 or
+            TextureFormat.ATC_RGBA8 or TextureFormat.ETC2_RGBA8 or TextureFormat.ETC_RGBA8_3DS or
+            TextureFormat.EAC_RG or TextureFormat.EAC_RG_SIGNED => HasBlockBytes(4, 4, 16),
+            TextureFormat.PVRTC_RGB2 or TextureFormat.PVRTC_RGBA2 => HasBlockBytes(8, 4, 8),
+            TextureFormat.PVRTC_RGB4 or TextureFormat.PVRTC_RGBA4 => HasBlockBytes(4, 4, 8),
+            _ => true // ASTC and Crunch are checked in their decoders.
+        };
 
         public bool DecodeTexture2D(byte[] bytes)
         {
-            if (reader.Size <= 0 || m_Width <= 0 || m_Height <= 0)
-            {
-                return false;
-            }
-            if ((long)m_Width * m_Height * 4 > bytes.Length)
+            if (OutputSize == 0 || bytes.Length < OutputSize)
             {
                 return false;
             }
@@ -248,8 +273,7 @@ namespace HarukaStudio
         private bool DecodeAlpha8(byte[] image_data, byte[] buff)
         {
             var size = m_Width * m_Height;
-            var span = new Span<byte>(buff);
-            span.Fill(0xFF);
+            buff.AsSpan(0, OutputSize).Fill(0xFF);
             for (var i = 0; i < size; i++)
             {
                 buff[i * 4 + 3] = image_data[i];
@@ -290,7 +314,7 @@ namespace HarukaStudio
 
         private bool DecodeRGBA32(byte[] image_data, byte[] buff)
         {
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = image_data[i + 2];
                 buff[i + 1] = image_data[i + 1];
@@ -302,7 +326,7 @@ namespace HarukaStudio
 
         private bool DecodeARGB32(byte[] image_data, byte[] buff)
         {
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = image_data[i + 3];
                 buff[i + 1] = image_data[i + 2];
@@ -369,7 +393,7 @@ namespace HarukaStudio
 
         private bool DecodeBGRA32(byte[] image_data, byte[] buff)
         {
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = image_data[i];
                 buff[i + 1] = image_data[i + 1];
@@ -387,8 +411,6 @@ namespace HarukaStudio
             return (byte)MathF.Round(v * 255f);
         }
 
-        private bool HasBytes(long required) => reader.Size >= required;
-
         private bool HasBlockBytes(int blockWidth, int blockHeight, int bytesPerBlock)
         {
             long bx = ((long)m_Width + blockWidth - 1) / blockWidth;
@@ -398,8 +420,7 @@ namespace HarukaStudio
 
         private bool DecodeRHalf(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 2)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = 0;
@@ -411,8 +432,7 @@ namespace HarukaStudio
 
         private bool DecodeRGHalf(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = FloatToByte(Half.ToHalf(image_data, i + 2));
@@ -424,8 +444,7 @@ namespace HarukaStudio
 
         private bool DecodeRGBAHalf(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 8)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = FloatToByte(Half.ToHalf(image_data, i * 2 + 4));
                 buff[i + 1] = FloatToByte(Half.ToHalf(image_data, i * 2 + 2));
@@ -437,8 +456,7 @@ namespace HarukaStudio
 
         private bool DecodeRFloat(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = 0;
@@ -450,8 +468,7 @@ namespace HarukaStudio
 
         private bool DecodeRGFloat(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 8)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = 0;
                 buff[i + 1] = FloatToByte(BitConverter.ToSingle(image_data, i * 2 + 4));
@@ -463,8 +480,7 @@ namespace HarukaStudio
 
         private bool DecodeRGBAFloat(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 16)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = FloatToByte(BitConverter.ToSingle(image_data, i * 4 + 8));
                 buff[i + 1] = FloatToByte(BitConverter.ToSingle(image_data, i * 4 + 4));
@@ -512,8 +528,7 @@ namespace HarukaStudio
 
         private bool DecodeRGB9e5Float(byte[] image_data, byte[] buff)
         {
-            if (!HasBytes((long)m_Width * m_Height * 4)) return false;
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 var n = BitConverter.ToUInt32(image_data, i);
                 var scale = (int)((n >> 27) & 0x1Fu);
@@ -531,12 +546,12 @@ namespace HarukaStudio
 
         private bool DecodeBC4(byte[] image_data, byte[] buff)
         {
-            return HasBlockBytes(4, 4, 8) && TextureDecoder.DecodeBC4(image_data, m_Width, m_Height, buff);
+            return TextureDecoder.DecodeBC4(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeBC5(byte[] image_data, byte[] buff)
         {
-            return HasBlockBytes(4, 4, 16) && TextureDecoder.DecodeBC5(image_data, m_Width, m_Height, buff);
+            return TextureDecoder.DecodeBC5(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeBC6H(byte[] image_data, byte[] buff)
@@ -546,7 +561,7 @@ namespace HarukaStudio
 
         private bool DecodeBC7(byte[] image_data, byte[] buff)
         {
-            return HasBlockBytes(4, 4, 16) && TextureDecoder.DecodeBC7(image_data, m_Width, m_Height, buff);
+            return TextureDecoder.DecodeBC7(image_data, m_Width, m_Height, buff);
         }
 
         private bool DecodeDXT1Crunched(byte[] image_data, byte[] buff)
@@ -705,7 +720,7 @@ namespace HarukaStudio
 
         private bool DecodeRG32(byte[] image_data, byte[] buff)
         {
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = 0;                                                                          //b
                 buff[i + 1] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i + 2));     //g
@@ -730,7 +745,7 @@ namespace HarukaStudio
 
         private bool DecodeRGBA64(byte[] image_data, byte[] buff)
         {
-            for (var i = 0; i < outPutSize; i += 4)
+            for (var i = 0; i < OutputSize; i += 4)
             {
                 buff[i] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i * 2 + 4));     //b
                 buff[i + 1] = DownScaleFrom16BitTo8Bit(BitConverter.ToUInt16(image_data, i * 2 + 2)); //g

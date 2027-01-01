@@ -1,9 +1,5 @@
-using HarukaStudio;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.Metrics;
-using System.Linq;
-using System.Text;
 
 namespace HarukaStudio
 {
@@ -37,96 +33,61 @@ namespace HarukaStudio
             m_Name = reader.ReadAlignedString();
         }
 
-        public bool HasModel() => HasMesh(m_Transform, new List<bool>());
+        public bool HasModel() => AnyInHierarchy(HasMesh, keptOnly: false);
 
-        public bool HasVfx() => m_Transform != null && HasVfxComponent(m_Transform, new HashSet<Transform>());
+        public bool HasVfx() => AnyInHierarchy(HasVfxComponent, keptOnly: true);
 
-        private static bool HasVfxComponent(Transform transform, HashSet<Transform> visited)
+        private bool AnyInHierarchy(Func<GameObject, bool> matches, bool keptOnly)
         {
-            if (transform == null || !visited.Add(transform))
-                return false;
+            if (m_Transform == null) return false;
 
-            if (transform.m_GameObject.TryGetKept<GameObject>(out var go) && go.m_Components != null)
+            // Linked transforms can have a missing owner, shared descendants or a cycle.
+            // Inspect each transform once and keep looking below an unresolved owner.
+            var visited = new HashSet<Transform>();
+            var pending = new Stack<Transform>();
+            pending.Push(m_Transform);
+            while (pending.TryPop(out var current))
             {
-                foreach (var compPtr in go.m_Components)
+                if (!visited.Add(current)) continue;
+                if (Resolve(current.m_GameObject, out var owner) && matches(owner)) return true;
+                if (current.m_Children == null) continue;
+                for (int i = current.m_Children.Count - 1; i >= 0; i--)
                 {
-                    if (compPtr != null &&
-                        compPtr.TryResolveTarget(out var sf, out var pid) &&
-                        sf.TryGetObjectInfo(pid, out var oi))
-                    {
-                        var cid = SerializedFile.ResolveClassID(oi.classID);
-                        if (cid is ClassIDType.ParticleSystem or ClassIDType.ParticleSystemRenderer or ClassIDType.TrailRenderer or ClassIDType.LineRenderer)
-                            return true;
-                    }
+                    if (Resolve(current.m_Children[i], out var child)) pending.Push(child);
                 }
             }
+            return false;
 
-            if (transform.m_Children != null)
+            bool Resolve<T>(PPtr<T> pointer, out T value) where T : Object
             {
-                foreach (var childPtr in transform.m_Children)
+                value = null;
+                if (pointer == null) return false;
+                return keptOnly ? pointer.TryGetKept(out value) : pointer.TryGet(out value);
+            }
+        }
+
+        private static bool HasVfxComponent(GameObject go)
+        {
+            if (go.m_Components == null) return false;
+            foreach (var component in go.m_Components)
+            {
+                if (component != null && component.TryResolveTarget(out var file, out var pathID) &&
+                    file.TryGetObjectInfo(pathID, out var info))
                 {
-                    if (childPtr != null && childPtr.TryGetKept<Transform>(out var child) && HasVfxComponent(child, visited))
+                    var type = SerializedFile.ResolveClassID(info.classID);
+                    if (type is ClassIDType.ParticleSystem or ClassIDType.ParticleSystemRenderer or ClassIDType.TrailRenderer or ClassIDType.LineRenderer)
                         return true;
                 }
             }
-
             return false;
         }
-        private static bool HasMesh(Transform m_Transform, List<bool> meshes)
+
+        private static bool HasMesh(GameObject go)
         {
-            try
-            {
-                m_Transform.m_GameObject.TryGet(out var m_GameObject);
-
-                if (m_GameObject.m_MeshRenderer != null)
-                {
-                    var mesh = GetMesh(m_GameObject.m_MeshRenderer);
-                    meshes.Add(mesh != null);
-                }
-
-                if (m_GameObject.m_SkinnedMeshRenderer != null)
-                {
-                    var mesh = GetMesh(m_GameObject.m_SkinnedMeshRenderer);
-                    meshes.Add(mesh != null);
-                }
-
-                foreach (var pptr in m_Transform.m_Children)
-                {
-                    if (pptr.TryGet(out var child))
-                        meshes.Add(HasMesh(child, meshes));
-                }
-
-                return meshes.Any(x => x == true);
-            }
-            catch (Exception)
-            {
-                Logger.Warning($"Unable to verify if {m_Transform?.Name} has meshes, skipping...");
-                return false;
-            }
-        }
-
-        private static Mesh GetMesh(Renderer meshR)
-        {
-            if (meshR is SkinnedMeshRenderer sMesh)
-            {
-                if (sMesh.m_Mesh.TryGet(out var m_Mesh))
-                {
-                    return m_Mesh;
-                }
-            }
-            else
-            {
-                meshR.m_GameObject.TryGet(out var m_GameObject);
-                if (m_GameObject.m_MeshFilter != null)
-                {
-                    if (m_GameObject.m_MeshFilter.m_Mesh.TryGet(out var m_Mesh))
-                    {
-                        return m_Mesh;
-                    }
-                }
-            }
-
-            return null;
+            if (go.m_MeshRenderer?.m_GameObject is { } owner && owner.TryGet(out var target) &&
+                target.m_MeshFilter?.m_Mesh?.TryGet(out _) == true)
+                return true;
+            return go.m_SkinnedMeshRenderer?.m_Mesh?.TryGet(out _) == true;
         }
     }
 }

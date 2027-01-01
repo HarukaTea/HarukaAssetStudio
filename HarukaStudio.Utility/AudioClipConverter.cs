@@ -1,13 +1,13 @@
 ﻿using FMOD;
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace HarukaStudio
 {
     public class AudioClipConverter
     {
-        private AudioClip m_AudioClip;
+        private readonly AudioClip m_AudioClip;
 
         public AudioClipConverter(AudioClip audioClip)
         {
@@ -16,76 +16,91 @@ namespace HarukaStudio
 
         public byte[] ConvertToWav()
         {
-            var m_AudioData = m_AudioClip.m_AudioData.GetData();
-            if (m_AudioData == null || m_AudioData.Length == 0)
+            var data = m_AudioClip.m_AudioData.GetData();
+            if (data == null || data.Length == 0 || Factory.System_Create(out var system) != RESULT.OK)
                 return null;
-            var exinfo = new CREATESOUNDEXINFO();
-            var result = Factory.System_Create(out var system);
-            if (result != RESULT.OK)
-                return null;
-            result = system.init(1, INITFLAGS.NORMAL, IntPtr.Zero);
-            if (result != RESULT.OK)
-                return null;
-            exinfo.cbsize = Marshal.SizeOf(exinfo);
-            exinfo.length = (uint)m_AudioClip.m_Size;
-            result = system.createSound(m_AudioData, MODE.OPENMEMORY, ref exinfo, out var sound);
-            if (result != RESULT.OK)
-                return null;
-            result = sound.getNumSubSounds(out var numsubsounds);
-            if (result != RESULT.OK)
-                return null;
-            byte[] buff;
-            if (numsubsounds > 0)
+            try
             {
-                result = sound.getSubSound(0, out var subsound);
-                if (result != RESULT.OK)
+                // Offline conversion does not need a playback device.
+                if (system.setOutput(OUTPUTTYPE.NOSOUND_NRT) != RESULT.OK ||
+                    system.init(1, INITFLAGS.NORMAL, IntPtr.Zero) != RESULT.OK)
                     return null;
-                buff = SoundToWav(subsound);
-                subsound.release();
+                var exinfo = new CREATESOUNDEXINFO
+                {
+                    cbsize = Marshal.SizeOf<CREATESOUNDEXINFO>(),
+                    length = (uint)data.Length
+                };
+                if (system.createSound(data, MODE.OPENMEMORY, ref exinfo, out var sound) != RESULT.OK)
+                    return null;
+                try
+                {
+                    return SelectPlayableSound(sound, m_AudioClip.m_SubsoundIndex, out var selected) == RESULT.OK
+                        ? SoundToWav(selected) : null;
+                }
+                finally { sound.release(); }
             }
-            else
+            finally { system.release(); }
+        }
+
+        // Keep the source alive while using the selected sound. FMOD owns its children.
+        public static RESULT SelectPlayableSound(Sound source, int subsoundIndex, out Sound selected)
+        {
+            selected = null;
+            var result = source.getNumSubSounds(out var count);
+            if (result != RESULT.OK) return result;
+            if (count == 0)
             {
-                buff = SoundToWav(sound);
+                selected = source;
+                return RESULT.OK;
             }
-            sound.release();
-            system.release();
-            return buff;
+
+            // A standalone one-sample bank can retain its index in the original bank.
+            int index = count == 1 ? 0 : subsoundIndex;
+            if (index < 0 || index >= count) return RESULT.ERR_INVALID_PARAM;
+            result = source.getSubSound(index, out var child);
+            if (result == RESULT.OK) selected = child;
+            return result;
         }
 
         public byte[] SoundToWav(Sound sound)
         {
-            var result = sound.getFormat(out _, out _, out int channels, out int bits);
-            if (result != RESULT.OK)
+            if (sound.getFormat(out _, out var format, out int channels, out int bits) != RESULT.OK ||
+                sound.getDefaults(out var frequency, out _) != RESULT.OK ||
+                sound.getLength(out var length, TIMEUNIT.PCMBYTES) != RESULT.OK ||
+                sound.@lock(0, length, out var ptr1, out var ptr2, out var len1, out var len2) != RESULT.OK)
                 return null;
-            result = sound.getDefaults(out var frequency, out _);
-            if (result != RESULT.OK)
-                return null;
-            var sampleRate = (int)frequency;
-            result = sound.getLength(out var length, TIMEUNIT.PCMBYTES);
-            if (result != RESULT.OK)
-                return null;
-            result = sound.@lock(0, length, out var ptr1, out var ptr2, out var len1, out var len2);
-            if (result != RESULT.OK)
-                return null;
-            byte[] buffer = new byte[len1 + 44];
-            //添加wav头
-            Encoding.UTF8.GetBytes("RIFF").CopyTo(buffer, 0);
-            BitConverter.GetBytes(len1 + 36).CopyTo(buffer, 4);
-            Encoding.UTF8.GetBytes("WAVEfmt ").CopyTo(buffer, 8);
-            BitConverter.GetBytes(16).CopyTo(buffer, 16);
-            BitConverter.GetBytes((short)1).CopyTo(buffer, 20);
-            BitConverter.GetBytes((short)channels).CopyTo(buffer, 22);
-            BitConverter.GetBytes(sampleRate).CopyTo(buffer, 24);
-            BitConverter.GetBytes(sampleRate * channels * bits / 8).CopyTo(buffer, 28);
-            BitConverter.GetBytes((short)(channels * bits / 8)).CopyTo(buffer, 32);
-            BitConverter.GetBytes((short)bits).CopyTo(buffer, 34);
-            Encoding.UTF8.GetBytes("data").CopyTo(buffer, 36);
-            BitConverter.GetBytes(len1).CopyTo(buffer, 40);
-            Marshal.Copy(ptr1, buffer, 44, (int)len1);
-            result = sound.unlock(ptr1, ptr2, len1, len2);
-            if (result != RESULT.OK)
-                return null;
-            return buffer;
+
+            byte[] buffer;
+            RESULT unlocked;
+            try
+            {
+                const int headerSize = 44;
+                int size = checked((int)(len1 + len2));
+                int sampleRate = (int)frequency;
+                int blockAlign = channels * bits / 8;
+                buffer = new byte[checked(headerSize + size + (size & 1))];
+                using var writer = new BinaryWriter(new MemoryStream(buffer));
+                writer.Write("RIFF"u8);
+                writer.Write(buffer.Length - 8);
+                writer.Write("WAVEfmt "u8);
+                writer.Write(16);
+                writer.Write((short)(format == SOUND_FORMAT.PCMFLOAT ? 3 : 1));
+                writer.Write((short)channels);
+                writer.Write(sampleRate);
+                writer.Write(sampleRate * blockAlign);
+                writer.Write((short)blockAlign);
+                writer.Write((short)bits);
+                writer.Write("data"u8);
+                writer.Write(size);
+
+                if (len1 > 0) Marshal.Copy(ptr1, buffer, headerSize, (int)len1);
+                if (len2 > 0) Marshal.Copy(ptr2, buffer, headerSize + (int)len1, (int)len2);
+                // FMOD stores signed 8-bit samples, while WAV uses unsigned PCM8.
+                if (format == SOUND_FORMAT.PCM8)
+                    for (int i = headerSize; i < headerSize + size; i++) buffer[i] ^= 0x80;
+            }
+            finally { unlocked = sound.unlock(ptr1, ptr2, len1, len2); }
+            return unlocked == RESULT.OK ? buffer : null;
         }
 
         public string GetExtensionName()

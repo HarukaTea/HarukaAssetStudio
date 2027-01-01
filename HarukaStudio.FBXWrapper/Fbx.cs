@@ -40,16 +40,16 @@ namespace HarukaStudio
 
                 var currentDir = Directory.GetCurrentDirectory();
                 Directory.SetCurrentDirectory(dir.FullName);
-
-                var name = Path.GetFileName(path);
-
-                using (var exporter = new FbxExporter(name, imported, exportOptions))
+                try
                 {
+                    using var exporter = new FbxExporter(file.Name, imported, exportOptions);
                     exporter.Initialize();
                     exporter.ExportAll();
                 }
-
-                Directory.SetCurrentDirectory(currentDir);
+                finally
+                {
+                    Directory.SetCurrentDirectory(currentDir);
+                }
             }
         }
 

@@ -8,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Xml;
 using static HarukaStudio.Desktop.Exporter;
 using static HarukaStudio.AssetsManager;
 
@@ -220,7 +219,7 @@ namespace HarukaStudio.Desktop
             var objectCount = assetsManager.assetsFileList.Sum(x => x.m_Objects.Count);
             var assetItemByKey = new Dictionary<(SerializedFile File, long PathID), AssetItem>(objectCount);
             var mihoyoBinDataNames = new Dictionary<(SerializedFile File, long PathID), (string Name, int? Hash)>();
-            var containers = new List<(PPtr<Object>, string)>();
+            var containers = new ContainerReferences();
             Progress.Reset();
             Logger.Info($"Loading {objectCount} objects from {assetsManager.assetsFileList.Count} files.");
             var useBundleName = Properties.Settings.Default.useBundleContainerName;
@@ -295,41 +294,14 @@ namespace HarukaStudio.Desktop
                                 var bundleName = m_AssetBundle.Name;
                                 if (useBundleName && !string.IsNullOrEmpty(bundleName))
                                 {
-                                    // Without an explicit preload link, only an unambiguous owner can name the asset.
+                                    // Without a container link, only an unambiguous owner can name the asset.
                                     var location = BundleLocation(assetsFile);
                                     if (!bundleNames.TryAdd(location, bundleName) && bundleNames[location] != bundleName)
                                         bundleNames[location] = null;
                                 }
                                 if (!SkipContainer)
                                 {
-                                    foreach (var m_Container in m_AssetBundle.m_Container)
-                                    {
-                                        var preloadIndex = m_Container.Value.preloadIndex;
-                                        var preloadSize = m_Container.Value.preloadSize;
-                                        var preloadEnd = preloadIndex + preloadSize;
-
-                                        switch (preloadIndex)
-                                        {
-                                            case int n when n < 0:
-                                                Logger.Warning($"preloadIndex {preloadIndex} is out of preloadTable range");
-                                                break;
-                                            default:
-                                                string containerName = useBundleName && !string.IsNullOrEmpty(bundleName) && int.TryParse(m_Container.Key, out _)
-                                                    ? bundleName : m_Container.Key;
-                                                for (int k = preloadIndex; k < preloadEnd; k++)
-                                                {
-                                                    try
-                                                    {
-                                                        containers.Add((m_AssetBundle.m_PreloadTable[k], containerName));
-                                                    }
-                                                    catch
-                                                    {
-                                                        Logger.Info($"Failed to add container {m_Container.Key}");
-                                                    }
-                                                }
-                                                break;
-                                        }
-                                    }
+                                    containers.Add(m_AssetBundle, useBundleName);
                                 }
                             }
                             exportable = ClassIDType.AssetBundle.CanExport();
@@ -340,10 +312,7 @@ namespace HarukaStudio.Desktop
                         case ClassIDType.ResourceManager:
                             if (assetsFile.TryGetKeptObject(info.m_PathID, out var rmObj) && rmObj is ResourceManager m_ResourceManager)
                             {
-                                foreach (var m_Container in m_ResourceManager.m_Container)
-                                {
-                                    containers.Add((m_Container.Value, m_Container.Key));
-                                }
+                                containers.Add(m_ResourceManager);
                             }
                             exportable = ClassIDType.ResourceManager.CanExport();
                             break;
@@ -388,20 +357,18 @@ namespace HarukaStudio.Desktop
             }
             if (!SkipContainer)
             {
-                foreach ((var pptr, var container) in containers)
+                foreach (var (key, container) in containers.Resolve())
                 {
                     if (assetsManager.tokenSource.IsCancellationRequested)
                     {
                         Logger.Info("Processing containers been cancelled !!");
                         return (string.Empty, Array.Empty<SceneNode>().ToList());
                     }
-                    if (pptr.TryResolveTarget(out var targetFile, out var targetPathID) &&
-                        assetItemByKey.TryGetValue((targetFile, targetPathID), out var item))
+                    if (assetItemByKey.TryGetValue(key, out var item))
                     {
                         item.Container = container;
                     }
                 }
-                containers.Clear();
                 if (Game.Type.IsGI())
                 {
                     UpdateContainers();
@@ -675,33 +642,13 @@ namespace HarukaStudio.Desktop
                 {
                     case ExportListType.XML:
                         var filename = Path.Combine(savePath, "assets.xml");
-                        var settings = new XmlWriterSettings() { Indent = true };
-                        using (XmlWriter writer = XmlWriter.Create(filename, settings))
-                        {
-                            writer.WriteStartDocument();
-                            writer.WriteStartElement("Assets");
-                            writer.WriteAttributeString("filename", filename);
-                            writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s"));
-                            writer.WriteAttributeString("gameType", Game.Type.ToString());
-                            foreach (var asset in toExportAssets)
+                        AssetsHelper.SaveXmlAssetList(filename, Game.Type, toExportAssets.Select(asset =>
+                            (new AssetEntry
                             {
-                                writer.WriteStartElement("Asset");
-                                writer.WriteElementString("Name", asset.Text);
-                                writer.WriteElementString("Container", asset.Container);
-                                writer.WriteStartElement("Type");
-                                writer.WriteAttributeString("id", ((int)asset.Type).ToString());
-                                writer.WriteValue(asset.TypeString);
-                                writer.WriteEndElement();
-                                writer.WriteElementString("PathID", asset.m_PathID.ToString());
-                                writer.WriteElementString("Source", asset.RawSourcePath ?? asset.SourceFile.SourcePath);
-                                if (asset.SourceFile?.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.SourceFile.ArchiveEntry);
-                                if (asset.SourceFile != null) writer.WriteElementString("Offset", XmlConvert.ToString(asset.SourceFile.offset));
-                                writer.WriteElementString("Size", asset.FullSize.ToString());
-                                writer.WriteEndElement();
-                            }
-                            writer.WriteEndElement();
-                            writer.WriteEndDocument();
-                        }
+                                Name = asset.Text, Container = asset.Container, Type = asset.Type, PathID = asset.m_PathID,
+                                Source = asset.RawSourcePath ?? asset.SourceFile.SourcePath,
+                                ArchiveEntry = asset.SourceFile?.ArchiveEntry, Offset = asset.SourceFile?.offset ?? -1
+                            }, (long?)asset.FullSize)));
                         break;
                 }
 

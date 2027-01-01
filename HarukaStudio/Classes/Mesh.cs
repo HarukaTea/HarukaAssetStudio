@@ -145,7 +145,11 @@ namespace HarukaStudio
                 m_Channels = new List<ChannelInfo>();
                 for (int i = 0; i < m_ChannelsSize; i++)
                 {
-                    m_Channels.Add(new ChannelInfo(reader));
+                    var channel = new ChannelInfo(reader);
+                    // A legacy packed color occupies four bytes even when declared as one color.
+                    if (version[0] < 2018 && i == 2 && channel.format == 2 && channel.dimension > 0)
+                        channel.dimension = 4;
+                    m_Channels.Add(channel);
                 }
             }
 
@@ -174,7 +178,7 @@ namespace HarukaStudio
 
         private void GetStreams(int[] version)
         {
-            var streamCount = m_Channels.Max(x => x.stream) + 1;
+            var streamCount = m_Channels.Count == 0 ? 0 : m_Channels.Max(x => x.stream) + 1;
             m_Streams = new List<StreamInfo>();
             uint offset = 0;
             for (int s = 0; s < streamCount; s++)
@@ -189,7 +193,9 @@ namespace HarukaStudio
                         if (m_Channel.dimension > 0)
                         {
                             chnMask |= 1u << chn;
-                            stride += m_Channel.dimension * MeshHelper.GetFormatSize(MeshHelper.ToVertexFormat(m_Channel.format, version));
+                            // Channel offsets include padding and need not follow attribute order.
+                            uint size = m_Channel.dimension * MeshHelper.GetFormatSize(MeshHelper.ToVertexFormat(m_Channel.format, version));
+                            stride = Math.Max(stride, m_Channel.offset + size);
                         }
                     }
                 }
@@ -201,9 +207,8 @@ namespace HarukaStudio
                     dividerOp = 0,
                     frequency = 0
                 });
-                offset += m_VertexCount * stride;
-                //static size_t AlignStreamSize (size_t size) { return (size + (kVertexStreamAlign-1)) & ~(kVertexStreamAlign-1); }
-                offset = (offset + (16u - 1u)) & ~(16u - 1u);
+                // Each subsequent vertex stream starts on a 16-byte boundary.
+                offset = checked(offset + m_VertexCount * stride + 15u) & ~15u;
             }
         }
 
@@ -598,6 +603,11 @@ namespace HarukaStudio
                 if (version[0] == 2 && version[1] <= 5) //2.5 and down
                 {
                     int m_TangentSpace_size = reader.ReadInt32();
+                    // Each legacy record interleaves a normal (xyz) and tangent (xyzw).
+                    if (m_TangentSpace_size < 0)
+                        throw new InvalidDataException($"Invalid tangent space count {m_TangentSpace_size}.");
+                    if ((long)m_TangentSpace_size * 7 * sizeof(float) > reader.Remaining)
+                        throw new EndOfStreamException("Incomplete mesh tangent space.");
                     m_Normals = new float[m_TangentSpace_size * 3];
                     m_Tangents = new float[m_TangentSpace_size * 4];
                     for (int v = 0; v < m_TangentSpace_size; v++)
@@ -605,10 +615,10 @@ namespace HarukaStudio
                         m_Normals[v * 3] = reader.ReadSingle();
                         m_Normals[v * 3 + 1] = reader.ReadSingle();
                         m_Normals[v * 3 + 2] = reader.ReadSingle();
-                        m_Tangents[v * 3] = reader.ReadSingle();
-                        m_Tangents[v * 3 + 1] = reader.ReadSingle();
-                        m_Tangents[v * 3 + 2] = reader.ReadSingle();
-                        m_Tangents[v * 3 + 3] = reader.ReadSingle(); //handedness
+                        m_Tangents[v * 4] = reader.ReadSingle();
+                        m_Tangents[v * 4 + 1] = reader.ReadSingle();
+                        m_Tangents[v * 4 + 2] = reader.ReadSingle();
+                        m_Tangents[v * 4 + 3] = reader.ReadSingle(); //handedness
                     }
                 }
                 else //2.6.0 and later
@@ -737,21 +747,25 @@ namespace HarukaStudio
                     var channelMask = new BitArray(new[] { (int)m_Stream.channelMask });
                     if (channelMask.Get(chn))
                     {
-                        if (version[0] < 2018 && chn == 2 && m_Channel.format == 2) //kShaderChannelColor && kChannelFormatColor
-                        {
-                            m_Channel.dimension = 4;
-                        }
-
                         var vertexFormat = MeshHelper.ToVertexFormat(m_Channel.format, version);
                         var componentByteSize = (int)MeshHelper.GetFormatSize(vertexFormat);
-                        var componentBytes = new byte[m_VertexCount * m_Channel.dimension * componentByteSize];
+                        long channelEnd = m_Stream.offset + (long)(m_VertexCount - 1) * m_Stream.stride
+                            + m_Channel.offset + m_Channel.dimension * componentByteSize;
+                        if (m_VertexCount > 0 && channelEnd > m_VertexData.m_DataSize.Length)
+                            throw new EndOfStreamException($"Incomplete vertex channel {chn} in stream {m_Channel.stream}.");
+                        // Positions, normals and colors need at least XYZ/RGB in preview and export.
+                        // Only widen the destination so interleaved channels keep their stored offsets.
+                        int outputDimension = m_Channel.dimension;
+                        if (chn is 0 or 1 || chn == (version[0] >= 2018 ? 3 : 2))
+                            outputDimension = Math.Max(3, outputDimension);
+                        var componentBytes = new byte[checked(m_VertexCount * outputDimension * componentByteSize)];
                         for (int v = 0; v < m_VertexCount; v++)
                         {
                             var vertexOffset = (int)m_Stream.offset + m_Channel.offset + (int)m_Stream.stride * v;
                             for (int d = 0; d < m_Channel.dimension; d++)
                             {
                                 var componentOffset = vertexOffset + componentByteSize * d;
-                                Buffer.BlockCopy(m_VertexData.m_DataSize, componentOffset, componentBytes, componentByteSize * (v * m_Channel.dimension + d), componentByteSize);
+                                Buffer.BlockCopy(m_VertexData.m_DataSize, componentOffset, componentBytes, componentByteSize * (v * outputDimension + d), componentByteSize);
                             }
                         }
 
@@ -1084,18 +1098,28 @@ namespace HarukaStudio
 
         private void GetTriangles()
         {
+            int skippedSubmeshes = 0;
+            uint indexSize = m_Use16BitIndices ? 2u : 4u;
             foreach (var m_SubMesh in m_SubMeshes)
             {
-                var firstIndex = m_SubMesh.firstByte / 2;
-                if (!m_Use16BitIndices)
-                {
-                    firstIndex /= 2;
-                }
-                uint VertexIndex(int index) => checked(m_SubMesh.baseVertex + m_IndexBuffer[firstIndex + index]);
+                var firstIndex = m_SubMesh.firstByte / indexSize;
                 var indexCount = m_SubMesh.indexCount;
                 var topology = m_SubMesh.topology;
+                if (m_SubMesh.firstByte % indexSize != 0 || (long)firstIndex + indexCount > m_IndexBuffer.Length)
+                    throw new InvalidDataException($"Mesh '{m_Name}' has an invalid {topology} index range at byte {m_SubMesh.firstByte} with {indexCount} indices.");
+
+                uint VertexIndex(int index)
+                {
+                    long vertex = (long)m_SubMesh.baseVertex + m_IndexBuffer[firstIndex + index];
+                    if (vertex >= m_VertexCount)
+                        throw new InvalidDataException($"Mesh '{m_Name}' references vertex {vertex} outside its {m_VertexCount} vertices.");
+                    return (uint)vertex;
+                }
+
                 if (topology == GfxPrimitiveType.Triangles)
                 {
+                    if (indexCount % 3 != 0)
+                        throw new InvalidDataException($"Mesh '{m_Name}' has an incomplete triangle in a submesh with {indexCount} indices.");
                     for (int i = 0; i < indexCount; i += 3)
                     {
                         m_Indices.Add(VertexIndex(i));
@@ -1136,6 +1160,8 @@ namespace HarukaStudio
                 }
                 else if (topology == GfxPrimitiveType.Quads)
                 {
+                    if (indexCount % 4 != 0)
+                        throw new InvalidDataException($"Mesh '{m_Name}' has an incomplete quad in a submesh with {indexCount} indices.");
                     for (int q = 0; q < indexCount; q += 4)
                     {
                         m_Indices.Add(VertexIndex(q));
@@ -1148,10 +1174,23 @@ namespace HarukaStudio
                     //fix indexCount
                     m_SubMesh.indexCount = indexCount / 2 * 3;
                 }
+                else if (topology is GfxPrimitiveType.Lines or GfxPrimitiveType.LineStrip or GfxPrimitiveType.Points)
+                {
+                    // Keep the material slot. As for strips and quads, indexCount
+                    // describes this submesh's contribution to the triangle list.
+                    m_SubMesh.indexCount = 0;
+                    skippedSubmeshes++;
+                }
                 else
                 {
-                    throw new NotSupportedException("Failed getting triangles. Submesh topology is lines or points.");
+                    throw new NotSupportedException($"Unsupported submesh topology: {topology}.");
                 }
+            }
+            if (skippedSubmeshes > 0)
+            {
+                if (m_Indices.Count == 0)
+                    throw new NotSupportedException($"Mesh '{m_Name}' has no faces to triangulate.");
+                Logger.Warning($"Mesh '{m_Name}': skipped {skippedSubmeshes} line or point submeshes during triangulation.");
             }
         }
 
@@ -1195,6 +1234,18 @@ namespace HarukaStudio
                 default:
                     throw new ArgumentOutOfRangeException();
             }
+        }
+
+        // Unity stores one to four components per vertex. Exporters use the first two.
+        public Vector2 GetUV(int uv, int vertex)
+        {
+            if ((uint)vertex >= m_VertexCount) throw new ArgumentOutOfRangeException(nameof(vertex));
+            var data = GetUV(uv);
+            var (stride, remainder) = Math.DivRem(data?.Length ?? 0, m_VertexCount);
+            if (remainder != 0 || stride is < 1 or > 4)
+                throw new InvalidDataException($"Invalid UV{uv} channel length for {m_VertexCount} vertices.");
+            int offset = vertex * stride;
+            return new Vector2(data[offset], stride > 1 ? data[offset + 1] : 0f);
         }
 
         public float[] GetUV(int uv)
@@ -1398,10 +1449,14 @@ namespace HarukaStudio
                 switch (format)
                 {
                     case VertexFormat.UInt8:
-                    case VertexFormat.SInt8:
                         result[i] = inputBytes[i];
                         break;
+                    case VertexFormat.SInt8:
+                        result[i] = unchecked((sbyte)inputBytes[i]);
+                        break;
                     case VertexFormat.UInt16:
+                        result[i] = BinaryPrimitives.ReadUInt16LittleEndian(inputBytes.AsSpan(i * 2));
+                        break;
                     case VertexFormat.SInt16:
                         result[i] = BinaryPrimitives.ReadInt16LittleEndian(inputBytes.AsSpan(i * 2));
                         break;

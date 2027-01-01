@@ -1,6 +1,8 @@
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -8,6 +10,40 @@ namespace HarukaStudio
 {
     public static class TypeTreeHelper
     {
+        // Native type trees can specify a one-byte char. Generated System.Char
+        // nodes omit the size and use a UTF-16 code unit in the file's byte order.
+        private static char ReadCharacter(TypeTreeNode node, EndianBinaryReader reader) =>
+            node.m_ByteSize == 1 ? (char)reader.ReadByte() : (char)reader.ReadUInt16();
+
+        private static int ReadCollectionSize(EndianBinaryReader reader, TypeTreeNode node)
+        {
+            var count = reader.ReadInt32();
+            if (count < 0)
+                throw new InvalidDataException($"Negative size {count} for {node.m_Type} {node.m_Name}.");
+            // This is a lower bound. The individual reads also check wider and nested values.
+            if (count > reader.Remaining)
+                throw new EndOfStreamException($"Truncated {node.m_Type} {node.m_Name} with {count} elements.");
+            return count;
+        }
+
+        private static byte[] ReadTypelessData(EndianBinaryReader reader, TypeTreeNode node)
+        {
+            var size = ReadCollectionSize(reader, node);
+            var data = reader.ReadBytes(size);
+            if (data.Length != size)
+                throw new EndOfStreamException($"Expected {size} bytes for {node.m_Name}, got {data.Length}.");
+            return data;
+        }
+
+        private static void AlignField(EndianBinaryReader reader, TypeTreeNode node)
+        {
+            long padding = (-reader.Position) & 3;
+            if (padding == 0) return;
+            if (padding > reader.Remaining)
+                throw new EndOfStreamException($"Missing alignment bytes after {node.m_Name}.");
+            reader.Position += padding;
+        }
+
         public static string ReadTypeString(TypeTree m_Type, ObjectReader reader)
         {
             reader.Reset();
@@ -43,7 +79,10 @@ namespace HarukaStudio
                     value = reader.ReadByte();
                     break;
                 case "char":
-                    value = BitConverter.ToChar(reader.ReadBytes(2), 0);
+                    var c = ReadCharacter(m_Node, reader);
+                    // A char field can contain a single half of a UTF-16 surrogate pair.
+                    value = char.IsControl(c) || char.IsSurrogate(c) || c is '\u2028' or '\u2029'
+                        ? $"\\u{(int)c:x4}" : c;
                     break;
                 case "short":
                 case "SInt16":
@@ -81,9 +120,8 @@ namespace HarukaStudio
                     value = reader.ReadBoolean();
                     break;
                 case "string":
-                    append = false;
-                    var str = reader.ReadAlignedString();
-                    sb.AppendFormat("{0}{1} {2} = \"{3}\"\r\n", (new string('\t', level)), varTypeStr, varNameStr, str);
+                    // Keep each dump field on one line, including strings containing quotes or CR/LF.
+                    value = JsonConvert.ToString(reader.ReadAlignedString());
                     var toSkip = GetNodes(m_Nodes, i);
                     i += toSkip.Count - 1;
                     break;
@@ -92,7 +130,7 @@ namespace HarukaStudio
                     var (rid, className, ns, assembly, refType) = ReadManagedReference(objectReader);
                     var indent = new string('\t', level);
                     sb.Append($"{indent}{varTypeStr} {varNameStr}\r\n");
-                    sb.Append($"{indent}\tSInt64 rid = {rid}\r\n");
+                    sb.Append(CultureInfo.InvariantCulture, $"{indent}\tSInt64 rid = {rid}\r\n");
                     sb.Append($"{indent}\tReferencedManagedType type = {assembly}:{ns}:{className}\r\n");
                     if (refType != null)
                     {
@@ -114,7 +152,7 @@ namespace HarukaStudio
                         append = false;
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level + 1)), "Array", "Array");
-                        var size = reader.ReadInt32();
+                        var size = ReadCollectionSize(reader, m_Node);
                         sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level + 1)), "int", "size", size);
                         var map = GetNodes(m_Nodes, i);
                         i += map.Count - 1;
@@ -135,9 +173,8 @@ namespace HarukaStudio
                 case "TypelessData":
                     {
                         append = false;
-                        var size = reader.ReadInt32();
-                        reader.ReadBytes(size);
-                        i += 2;
+                        var size = ReadTypelessData(reader, m_Node).Length;
+                        i += GetNodes(m_Nodes, i).Count - 1;
                         sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
                         sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level)), "int", "size", size);
                         break;
@@ -151,7 +188,7 @@ namespace HarukaStudio
                             append = false;
                             sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level)), varTypeStr, varNameStr);
                             sb.AppendFormat("{0}{1} {2}\r\n", (new string('\t', level + 1)), "Array", "Array");
-                            var size = reader.ReadInt32();
+                            var size = ReadCollectionSize(reader, m_Node);
                             sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level + 1)), "int", "size", size);
                             var vector = GetNodes(m_Nodes, i);
                             i += vector.Count - 1;
@@ -178,9 +215,9 @@ namespace HarukaStudio
                     }
             }
             if (append)
-                sb.AppendFormat("{0}{1} {2} = {3}\r\n", (new string('\t', level)), varTypeStr, varNameStr, value);
+                sb.Append('\t', level).Append(CultureInfo.InvariantCulture, $"{varTypeStr} {varNameStr} = {value}\r\n");
             if (align)
-                reader.AlignStream();
+                AlignField(reader, m_Node);
         }
 
         public static OrderedDictionary ReadType(TypeTree m_Types, ObjectReader reader)
@@ -204,11 +241,6 @@ namespace HarukaStudio
             var align = (m_Node.m_MetaFlag & 0x4000) != 0;
             Logger.Verbose($"Reading {varTypeStr} {m_Node.m_Name} at {reader.Position - 4200} (align: {align}, {reader.Remaining} bytes remaining).");
 
-            if (reader.Remaining <= 0)
-            {
-                return 0;
-            }
-
             switch (varTypeStr)
             {
                 case "SInt8":
@@ -218,7 +250,7 @@ namespace HarukaStudio
                     value = reader.ReadByte();
                     break;
                 case "char":
-                    value = BitConverter.ToChar(reader.ReadBytes(2), 0);
+                    value = ReadCharacter(m_Node, reader);
                     break;
                 case "short":
                 case "SInt16":
@@ -279,7 +311,7 @@ namespace HarukaStudio
                         var first = GetNodes(map, 4);
                         var next = 4 + first.Count;
                         var second = GetNodes(map, next);
-                        var size = reader.ReadInt32();
+                        var size = ReadCollectionSize(reader, m_Node);
                         var dic = new List<KeyValuePair<object, object>>();
                         for (int j = 0; j < size; j++)
                         {
@@ -292,9 +324,8 @@ namespace HarukaStudio
                     }
                 case "TypelessData":
                     {
-                        var size = reader.ReadInt32();
-                        value = reader.ReadBytes(size);
-                        i += 2;
+                        value = ReadTypelessData(reader, m_Node);
+                        i += GetNodes(m_Nodes, i).Count - 1;
                         break;
                     }
                 default:
@@ -305,13 +336,8 @@ namespace HarukaStudio
                                 align = true;
                             var vector = GetNodes(m_Nodes, i);
                             i += vector.Count - 1;
-                            var size = reader.ReadInt32();
+                            var size = ReadCollectionSize(reader, m_Node);
                             var list = new List<object>();
-                            if (size > reader.Remaining)
-                            {
-                                value = list;
-                                break;
-                            }
                             for (int j = 0; j < size; j++)
                             {
                                 int tmp = 3;
@@ -337,7 +363,7 @@ namespace HarukaStudio
                     }
             }
             if (align)
-                reader.AlignStream();
+                AlignField(reader, m_Node);
             return value;
         }
 

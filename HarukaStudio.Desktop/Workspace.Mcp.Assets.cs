@@ -133,7 +133,7 @@ internal sealed partial class Workspace
                 break;
             case VideoClip video:
                 details["originalPath"] = video.m_OriginalPath ?? "";
-                details["externalSize"] = video.m_ExternalResources?.m_Size ?? 0;
+                details["externalSize"] = video.GetExternalSize();
                 break;
             case MiHoYoBinData bin:
                 details["rawBytes"] = bin.RawData?.Length ?? 0;
@@ -392,7 +392,7 @@ internal sealed partial class Workspace
         switch (item.Asset)
         {
             case TextAsset textAsset:
-                return (Encoding.UTF8.GetString(textAsset.m_Script ?? []).Replace("\0", ""), "text", null);
+                return (textAsset.GetPreviewText(), "text", null);
             case Shader shader:
                 if (shader.byteSize > 0xFFFFFFF)
                     return ("", "shader", "Shader is too large to decompile for preview.");

@@ -9,7 +9,7 @@ namespace HarukaStudio
             var m_Type = new TypeTree();
             m_Type.m_Nodes = new List<TypeTreeNode>();
             var helper = new SerializedTypeHelper(m_MonoBehaviour.version);
-            helper.AddMonoBehaviour(m_Type.m_Nodes, 0);
+            helper.AddMonoBehaviour(m_Type.m_Nodes, 0, m_MonoBehaviour.platform);
             if (m_MonoBehaviour.m_Script.TryGet(out var m_Script))
             {
                 var typeDef = assemblyLoader.GetTypeDefinition(m_Script.m_AssemblyName, string.IsNullOrEmpty(m_Script.m_Namespace) ? m_Script.m_ClassName : $"{m_Script.m_Namespace}.{m_Script.m_ClassName}");

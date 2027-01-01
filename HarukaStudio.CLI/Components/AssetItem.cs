@@ -13,6 +13,7 @@
         public ClassIDType Type;
         public string InfoText;
         public string UniqueID;
+        internal bool ExportRawOnly { get; init; }
 
         public Object Asset => _pinnedAsset ?? SourceFile?.GetObject(m_PathID);
 

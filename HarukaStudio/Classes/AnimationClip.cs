@@ -208,6 +208,16 @@ namespace HarukaStudio
         }
     }
 
+    internal static class PackedVector
+    {
+        public static uint GetMask(byte width)
+        {
+            if (width > 32) throw new InvalidDataException($"Unsupported packed vector width: {width}.");
+            // Shifting a 32-bit integer by 32 wraps the shift count back to zero.
+            return (uint)((1UL << width) - 1);
+        }
+    }
+
     public class PackedFloatVector : IYAMLExportable
     {
         public uint m_NumItems;
@@ -247,7 +257,9 @@ namespace HarukaStudio
             int indexPos = bitPos / 8;
             bitPos %= 8;
 
-            float scale = 1.0f / m_Range;
+            uint mask = PackedVector.GetMask(m_BitSize);
+            // Zero-bit vectors contain only the constant start value.
+            float divisor = mask == 0 ? 1f : (1f / m_Range) * mask;
             if (numChunks == -1)
                 numChunks = (int)m_NumItems / itemCountInChunk;
             var end = chunkStride * numChunks / 4;
@@ -271,8 +283,7 @@ namespace HarukaStudio
                             bitPos = 0;
                         }
                     }
-                    x &= (uint)(1 << m_BitSize) - 1u;
-                    data.Add(x / (scale * ((1 << m_BitSize) - 1)) + m_Start);
+                    data.Add((x & mask) / divisor + m_Start);
                 }
             }
 
@@ -308,6 +319,7 @@ namespace HarukaStudio
 
         public int[] UnpackInts()
         {
+            int mask = unchecked((int)PackedVector.GetMask(m_BitSize));
             var data = new int[m_NumItems];
             int indexPos = 0;
             int bitPos = 0;
@@ -327,7 +339,7 @@ namespace HarukaStudio
                         bitPos = 0;
                     }
                 }
-                data[i] &= (1 << m_BitSize) - 1;
+                data[i] &= mask;
             }
             return data;
         }
@@ -526,7 +538,7 @@ namespace HarukaStudio
             path = reader.ReadAlignedString();
             classID = (ClassIDType)reader.ReadInt32();
             script = new PPtr<MonoScript>(reader);
-            if (version[0] == 2022 && version[1] >= 2) //2022.2 and up
+            if (version[0] > 2022 || (version[0] == 2022 && version[1] >= 2)) //2022.2 and up
             {
                 flags = reader.ReadInt32();
             }
@@ -547,24 +559,12 @@ namespace HarukaStudio
             return node;
         }
 
-        public override bool Equals(object obj)
-        {
-            if (obj is FloatCurve floatCurve)
-            {
-                return attribute == floatCurve.attribute && path == floatCurve.path && classID == floatCurve.classID;
-            }
-            return false;
-        }
+        private (string, string, ClassIDType, int?, long?, int) Binding =>
+            (path, attribute, classID, script?.m_FileID, script?.m_PathID, flags);
 
-        public override int GetHashCode()
-        {
-            int hash = 17;
-            unchecked
-            {
-                hash = hash * 23 + path.GetHashCode();
-            }
-            return hash;
-        }
+        public override bool Equals(object obj) => obj is FloatCurve other && Binding == other.Binding;
+
+        public override int GetHashCode() => Binding.GetHashCode();
     }
 
     public class PPtrKeyframe : IYAMLExportable
@@ -626,7 +626,7 @@ namespace HarukaStudio
             path = reader.ReadAlignedString();
             classID = reader.ReadInt32();
             script = new PPtr<MonoScript>(reader);
-            if (version[0] == 2022 && version[1] >= 2) //2022.2 and up
+            if (version[0] > 2022 || (version[0] == 2022 && version[1] >= 2)) //2022.2 and up
             {
                 flags = reader.ReadInt32();
             }
@@ -644,28 +644,12 @@ namespace HarukaStudio
             return node;
         }
 
-        public override bool Equals(object obj)
-        {
-            if (obj is PPtrCurve pptrCurve)
-            {
-                return this == pptrCurve;
-            }
-            return false;
-        }
+        private (string, string, int, int?, long?, int) Binding =>
+            (path, attribute, classID, script?.m_FileID, script?.m_PathID, flags);
 
-        public override int GetHashCode()
-        {
-            int hash = 113;
-            unchecked
-            {
-                hash = hash + 457 * attribute.GetHashCode();
-                hash = hash * 433 + path.GetHashCode();
-                hash = hash * 223 + classID.GetHashCode();
-                hash = hash * 911 + script.GetHashCode();
-                hash = hash * 342 + flags.GetHashCode();
-            }
-            return hash;
-        }
+        public override bool Equals(object obj) => obj is PPtrCurve other && Binding == other.Binding;
+
+        public override int GetHashCode() => Binding.GetHashCode();
     }
 
     public class AABB : IYAMLExportable

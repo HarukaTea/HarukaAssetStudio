@@ -5,7 +5,7 @@ namespace HarukaStudio
 {
     public sealed class BoundedStream : Stream
     {
-        private readonly Stream baseStream;
+        private Stream baseStream;
         private readonly long start;
         private readonly long length;
         private readonly bool leaveOpen;
@@ -32,23 +32,35 @@ namespace HarukaStudio
             this.leaveOpen = leaveOpen;
         }
 
-        public override bool CanRead => baseStream.CanRead;
-        public override bool CanSeek => baseStream.CanSeek;
+        public override bool CanRead => baseStream?.CanRead == true;
+        public override bool CanSeek => baseStream?.CanSeek == true;
         public override bool CanWrite => false;
-        public override long Length => length;
+        public override long Length
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return length;
+            }
+        }
 
         public override long Position
         {
-            get => position;
+            get
+            {
+                ThrowIfDisposed();
+                return position;
+            }
             set => Seek(value, SeekOrigin.Begin);
         }
 
-        public override void Flush()
-        {
-        }
+        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(baseStream == null, this);
+
+        public override void Flush() => ThrowIfDisposed();
 
         public override int Read(byte[] buffer, int offset, int count)
         {
+            ThrowIfDisposed();
             ArgumentNullException.ThrowIfNull(buffer);
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -71,6 +83,7 @@ namespace HarukaStudio
 
         public override int Read(Span<byte> buffer)
         {
+            ThrowIfDisposed();
             if (position >= length)
             {
                 return 0;
@@ -85,6 +98,7 @@ namespace HarukaStudio
 
         public override long Seek(long offset, SeekOrigin origin)
         {
+            ThrowIfDisposed();
             var target = origin switch
             {
                 SeekOrigin.Begin => offset,
@@ -108,10 +122,10 @@ namespace HarukaStudio
 
         protected override void Dispose(bool disposing)
         {
+            var source = baseStream;
+            baseStream = null;
             if (disposing && !leaveOpen)
-            {
-                baseStream.Dispose();
-            }
+                source?.Dispose();
 
             base.Dispose(disposing);
         }

@@ -23,10 +23,12 @@ namespace HarukaStudio
         public string m_OriginalPath;
         public StreamedResource m_ExternalResources;
 
+        public long GetExternalSize() => string.IsNullOrEmpty(m_ExternalResources?.m_Source) ? 0 : m_ExternalResources.m_Size;
+
         public override string GetHash(bool overrides = false)
         {
             var metadata = base.GetHash(overrides);
-            return string.IsNullOrEmpty(m_ExternalResources.m_Source) || m_ExternalResources.m_Size == 0
+            return GetExternalSize() == 0
                 ? $"video:{metadata}" : $"video:{metadata}:{m_VideoData.ComputeHash():x}";
         }
 

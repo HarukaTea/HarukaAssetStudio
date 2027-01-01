@@ -91,6 +91,9 @@ namespace HarukaStudio
         internal static void ValidateEntry(AssetEntry entry)
         {
             if (entry == null) throw new InvalidDataException("Null entry in AssetMap.");
+            // A moved source can be relocated later, but an entry still needs a usable path.
+            if (string.IsNullOrWhiteSpace(entry.Source) || entry.Source.Contains('\0'))
+                throw new InvalidDataException($"Missing or invalid AssetMap source for PathID {entry.PathID}.");
             if (entry.Offset < -1)
                 throw new InvalidDataException($"Invalid AssetMap offset {entry.Offset} for PathID {entry.PathID}.");
         }
@@ -117,6 +120,41 @@ namespace HarukaStudio
             if (legacyArrayGame.HasValue && json.TokenType == JsonToken.StartArray)
                 return new AssetMap { GameType = legacyArrayGame.Value, AssetEntries = serializer.Deserialize<List<AssetEntry>>(json) };
             return serializer.Deserialize<AssetMap>(json);
+        }
+
+        public static Dictionary<string, string> FindSources(string folder, IReadOnlyList<AssetEntry> entries)
+        {
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            var sources = entries.Select(entry => entry.Source).Where(path => !string.IsNullOrEmpty(path)).Distinct(comparer).ToArray();
+            // Old maps may name any part of a split source. Match the logical file on both
+            // sides, keeping the original map string as the key until relocation succeeds.
+            var names = sources.Select(ImportHelper.GetLogicalPath).Select(Path.GetFileName).ToHashSet(comparer);
+            var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Select(ImportHelper.GetLogicalPath).Where(path => names.Contains(Path.GetFileName(path)))
+                .Distinct(comparer).Where(ImportHelper.AssetFileExists).ToLookup(Path.GetFileName, comparer);
+            var result = new Dictionary<string, string>(comparer);
+            foreach (var source in sources)
+            {
+                var normalized = ImportHelper.GetLogicalPath(source).Replace('/', Path.DirectorySeparatorChar)
+                    .Replace('\\', Path.DirectorySeparatorChar);
+                var segments = normalized.Split(Path.DirectorySeparatorChar);
+                var name = Path.GetFileName(normalized);
+                if (!files.Contains(name)) continue;
+                string best = null;
+                int bestLength = 0;
+                foreach (var path in files[name])
+                {
+                    if (comparer.Equals(path, normalized)) { best = path; break; }
+                    var relative = Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar);
+                    int length = 0;
+                    while (length < segments.Length && length < relative.Length &&
+                        comparer.Equals(segments[^(length + 1)], relative[^(length + 1)])) length++;
+                    if (length == bestLength) best = null;
+                    else if (length > bestLength) { bestLength = length; best = path; }
+                }
+                result.Add(source, best);
+            }
+            return result;
         }
 
         public static void Clear()

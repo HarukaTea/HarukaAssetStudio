@@ -33,6 +33,10 @@ namespace HarukaStudio.CLI
                 }
 
                 var filters = o.TypeFilter?.Select(OptionsBinder.ParseTypeFilter).ToArray() ?? [];
+                // Use the same root candidates when building, loading and directly
+                // exporting VFX. GameObject is otherwise parse-only by default.
+                if (o.ExportVfx && filters.Length == 0)
+                    filters = [(ClassIDType.GameObject, TypeFlag.Both)];
                 Studio.Game = game;
                 Logger.Default = new ConsoleLogger { UseColor = CommandLine.UseColor };
                 Logger.Flags = o.LoggerFlags.Aggregate(LoggerEvent.None, (flags, value) => flags | value);
@@ -48,23 +52,26 @@ namespace HarukaStudio.CLI
                 foreach (var (type, flags) in filters)
                     TypeFlags.SetType(type, flags.HasFlag(TypeFlag.Parse), flags.HasFlag(TypeFlag.Export));
 
-                // Dependencies must be readable without overriding explicit export choices.
+                // A type may need parsing for another asset while its own output stays raw.
+                var exportOnly = classTypeFilter.Where(type => type.CanExport() && !type.CanParse()).ToHashSet();
                 void RequireParsing(ClassIDType type) => TypeFlags.SetType(type, true, type.CanExport());
-                if (classTypeFilter.Any(type => (type is ClassIDType.GameObject or ClassIDType.Animator) && type.CanExport()))
+                if (classTypeFilter.Any(type => (type is ClassIDType.GameObject or ClassIDType.Animator)
+                    && type.CanExport() && (type.CanParse() || o.ExportVfx)))
                 {
                     RequireParsing(ClassIDType.GameObject);
                     RequireParsing(ClassIDType.Animator);
                     RequireParsing(ClassIDType.Texture2D);
                     if (Settings.Default.exportMaterials) RequireParsing(ClassIDType.Material);
                 }
-                if (o.GroupAssetsType == AssetGroupOption.ByContainer)
+                if (o.GroupAssetsType == AssetGroupOption.ByContainer &&
+                    (!exportOnly.Contains(ClassIDType.AssetBundle) ||
+                     classTypeFilter.Any(type => type != ClassIDType.AssetBundle && type.CanExport())))
                     RequireParsing(ClassIDType.AssetBundle);
 
                 assetsManager.Silent = o.Silent;
                 assetsManager.ResolveDependencies = false;
                 assetsManager.Game = game;
                 assetsManager.SpecifyUnityVersion = o.UnityVersion;
-                o.Output.Create();
 
                 if (o.Key != default)
                 {
@@ -119,6 +126,7 @@ namespace HarukaStudio.CLI
                         : [o.Input.FullName];
                 }
                 Logger.Info($"Found {files.Length} files");
+                o.Output.Create();
                 if (o.MapOp.HasFlag(MapOpType.Both) || (!loadMap && cabMap && assetMap))
                     AssetsHelper.BuildBoth(files, o.MapName, baseFolder, game, o.Output.FullName, o.MapType, classTypeFilter, o.NameFilter, o.ContainerFilter).GetAwaiter().GetResult();
                 else if (!loadMap && cabMap)
@@ -142,23 +150,19 @@ namespace HarukaStudio.CLI
                         assetsManager.LoadFiles([file], mergeSplitAssets: false);
                         if (assetsManager.assetsFileList.Count > 0)
                         {
+                            BuildAssetData(classTypeFilter, exportOnly, o, assetsManager.ResolveDependencies ? file : null, ref i);
                             if (vfxExporter != null)
                             {
-                                foreach (var sf in assetsManager.assetsFileList)
+                                foreach (var item in exportableAssets)
                                 {
-                                    foreach (var obj in sf.Objects)
-                                    {
-                                        if (obj is not GameObject go || string.IsNullOrEmpty(go.m_Name)) continue;
-                                        if (go.m_Transform != null && !go.m_Transform.m_Father.IsNull) continue;
-                                        if (!o.NameFilter.IsNullOrEmpty() && !o.NameFilter.Any(r => r.IsMatch(go.m_Name))) continue;
-                                        if (!go.HasVfx()) continue;
-                                        vfxExporter.ExportEffectPrefab(go, (VfxExportMetadata)null);
-                                    }
+                                    if (item.Asset is not GameObject go || string.IsNullOrEmpty(go.m_Name)) continue;
+                                    if (go.m_Transform != null && !go.m_Transform.m_Father.IsNull) continue;
+                                    if (!go.HasVfx()) continue;
+                                    vfxExporter.ExportEffectPrefab(go, (VfxExportMetadata)null);
                                 }
                             }
                             else
                             {
-                                BuildAssetData(classTypeFilter, o.NameFilter, o.ContainerFilter, ref i);
                                 ExportAssets(o.Output.FullName, exportableAssets, o.GroupAssetsType, o.AssetExportType);
                             }
                         }

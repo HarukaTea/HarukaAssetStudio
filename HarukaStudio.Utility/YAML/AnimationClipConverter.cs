@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -152,14 +153,7 @@ namespace HarukaStudio
                         }
                         float outSlope = keyCurve.outSlope;
 
-                        if ((BindingCustomType)binding.customType == BindingCustomType.None)
-                        {
-                            AddDefaultCurve(binding, path, frame.time, keyCurve.value, inSlope, outSlope);
-                        }
-                        else
-                        {
-                            AddCustomCurve(bindings, binding, path, frame.time, keyCurve.value, inSlope, outSlope);
-                        }
+                        AddPropertyCurve(bindings, binding, path, frame.time, keyCurve.value, inSlope, outSlope);
                         curveIndex = GetNextCurve(frame, curveIndex);
                     }
                 }
@@ -194,14 +188,9 @@ namespace HarukaStudio
                         AddTransformCurve(time, binding.attribute, dense.m_SampleArray, slopeValues, slopeValues, framePosition, path);
                         curveIndex += binding.GetDimension();
                     }
-                    else if ((BindingCustomType)binding.customType == BindingCustomType.None)
-                    {
-                        AddDefaultCurve(binding, path, time, dense.m_SampleArray[framePosition]);
-                        curveIndex++;
-                    }
                     else
                     {
-                        AddCustomCurve(bindings, binding, path, time, dense.m_SampleArray[framePosition]);
+                        AddPropertyCurve(bindings, binding, path, time, dense.m_SampleArray[framePosition]);
                         curveIndex++;
                     }
                 }
@@ -229,14 +218,9 @@ namespace HarukaStudio
                         AddTransformCurve(time, binding.attribute, values, slopeValues, slopeValues, framePosition, path);
                         curveIndex += binding.GetDimension();
                     }
-                    else if ((BindingCustomType)binding.customType == BindingCustomType.None)
-                    {
-                        AddDefaultCurve(binding, path, time, values[framePosition]);
-                        curveIndex++;
-                    }
                     else
                     {
-                        AddCustomCurve(bindings, binding, path, time, values[framePosition]);
+                        AddPropertyCurve(bindings, binding, path, time, values[framePosition]);
                         curveIndex++;
                     }
                 }
@@ -276,41 +260,36 @@ namespace HarukaStudio
                         AddTransformCurve(time, binding.attribute, constant.data, slopeValues, slopeValues, curveIndex, path);
                         curveIndex += binding.GetDimension();
                     }
-                    else if ((BindingCustomType)binding.customType == BindingCustomType.None)
-                    {
-                        AddDefaultCurve(binding, path, time, constant.data[curveIndex]);
-                        curveIndex++;
-                    }
                     else
                     {
-                        AddCustomCurve(bindings, binding, path, time, constant.data[curveIndex]);
+                        AddPropertyCurve(bindings, binding, path, time, constant.data[curveIndex]);
                         curveIndex++;
                     }
                 }
             }
         }
 
-        private void AddCustomCurve(AnimationClipBindingConstant bindings, GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
+        private void AddPropertyCurve(AnimationClipBindingConstant bindings, GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
         {
-            switch ((BindingCustomType)binding.customType)
+            var customType = (BindingCustomType)binding.customType;
+            if (customType == BindingCustomType.AnimatorMuscle)
             {
-                case BindingCustomType.AnimatorMuscle:
-                    AddAnimatorMuscleCurve(binding, time, value, inSlope, outSlope);
-                    break;
-                default:
-                    string attribute = m_customCurveResolver.ToAttributeName((BindingCustomType)binding.customType, binding.attribute, path);
-                    if (binding.isPPtrCurve == 0x01)
-                    {
-                        PPtrCurve curve = new PPtrCurve(path, attribute, binding.typeID, binding.script.Cast<MonoScript>());
-                        AddPPtrKeyframe(curve, bindings, time, (int)value);
-                    }
-                    else
-                    {
-                        FloatCurve curve = new FloatCurve(path, attribute, binding.typeID, binding.script.Cast<MonoScript>());
-                        AddFloatKeyframe(curve, time, value, inSlope, outSlope);
-                    }
-                    break;
+                AddAnimatorMuscleCurve(binding, time, value, inSlope, outSlope);
+                return;
             }
+
+            // The property name and the sample type are independent. A regular
+            // script field can also store an index into pptrCurveMapping.
+            var attribute = customType == BindingCustomType.None
+                ? GetDefaultAttribute(binding)
+                : m_customCurveResolver.ToAttributeName(customType, binding.attribute, path);
+            var script = customType != BindingCustomType.None || binding.typeID == ClassIDType.MonoBehaviour
+                ? binding.script.Cast<MonoScript>()
+                : new PPtr<MonoScript>(0, 0, null);
+            if (binding.isPPtrCurve == 1)
+                AddPPtrKeyframe(new PPtrCurve(path, attribute, binding.typeID, script), bindings, time, value);
+            else
+                AddFloatKeyframe(new FloatCurve(path, attribute, binding.typeID, script), time, value, inSlope, outSlope);
         }
 
         private void AddTransformCurve(float time, uint transType, float[] curveValues,
@@ -438,54 +417,15 @@ namespace HarukaStudio
             }
         }
 
-        private void AddDefaultCurve(GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
+        private static string GetDefaultAttribute(GenericBinding binding)
         {
-            switch (binding.typeID)
+            return binding.typeID switch
             {
-                case ClassIDType.GameObject:
-                    {
-                        AddGameObjectCurve(binding, path, time, value, inSlope, outSlope);
-                    }
-                    break;
-
-                case ClassIDType.MonoBehaviour:
-                    {
-                        AddScriptCurve(binding, path, time, value, inSlope, outSlope);
-                    }
-                    break;
-
-                default:
-                    AddEngineCurve(binding, path, time, value, inSlope, outSlope);
-                    break;
-            }
-        }
-
-        private void AddGameObjectCurve(GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
-        {
-            if (binding.attribute == CRC.CalculateDigestAscii("m_IsActive"))
-            {
-                FloatCurve curve = new FloatCurve(path, "m_IsActive", ClassIDType.GameObject, new PPtr<MonoScript>(0, 0, null));
-                AddFloatKeyframe(curve, time, value, inSlope, outSlope);
-                return;
-            }
-            else
-            {
-                // that means that dev exported animation clip with missing component
-                FloatCurve curve = new FloatCurve(path, MissedPropertyPrefix + binding.attribute, ClassIDType.GameObject, new PPtr<MonoScript>(0, 0, null));
-                AddFloatKeyframe(curve, time, value, inSlope, outSlope);
-            }
-        }
-
-        private void AddScriptCurve(GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
-        {
-            FloatCurve curve = new FloatCurve(path, ScriptPropertyPrefix + binding.attribute, ClassIDType.MonoBehaviour, binding.script.Cast<MonoScript>());
-            AddFloatKeyframe(curve, time, value, inSlope, outSlope);
-        }
-
-        private void AddEngineCurve(GenericBinding binding, string path, float time, float value, float inSlope = 0f, float outSlope = 0f)
-        {
-            FloatCurve curve = new FloatCurve(path, TypeTreePropertyPrefix + binding.attribute, binding.typeID, new PPtr<MonoScript>(0, 0, null));
-            AddFloatKeyframe(curve, time, value, inSlope, outSlope);
+                ClassIDType.GameObject when binding.attribute == CRC.CalculateDigestAscii("m_IsActive") => "m_IsActive",
+                ClassIDType.GameObject => MissedPropertyPrefix + binding.attribute,
+                ClassIDType.MonoBehaviour => ScriptPropertyPrefix + binding.attribute,
+                _ => TypeTreePropertyPrefix + binding.attribute
+            };
         }
 
         private void AddAnimatorMuscleCurve(GenericBinding binding, float time, float value, float inSlope = 0f, float outSlope = 0f)
@@ -506,18 +446,24 @@ namespace HarukaStudio
             floatCurve.Add(floatKey);
         }
 
-        private void AddPPtrKeyframe(PPtrCurve curve, AnimationClipBindingConstant bindings, float time, int index)
+        private void AddPPtrKeyframe(PPtrCurve curve, AnimationClipBindingConstant bindings, float time, float sample)
         {
+            var mapping = bindings.pptrCurveMapping;
+            if (mapping == null || !float.IsInteger(sample) || sample < 0 || (double)sample >= mapping.Count)
+                throw new InvalidDataException($"Invalid animation reference index {sample} for {curve.attribute} at {time}.");
+            var index = (int)sample;
+
             if (!m_pptrs.TryGetValue(curve, out List<PPtrKeyframe> pptrCurve))
             {
                 pptrCurve = new List<PPtrKeyframe>();
                 m_pptrs.Add(curve, pptrCurve);
-                AddPPtrKeyframe(curve, bindings, 0.0f, index - 1);
+                // A delayed first change can have a preceding value in the mapping.
+                var start = animationClip.m_MuscleClip.m_StartTime;
+                if (time > start && index > 0)
+                    pptrCurve.Add(new PPtrKeyframe(start, mapping[index - 1]));
             }
 
-            PPtr<Object> value = bindings.pptrCurveMapping[index];
-            PPtrKeyframe pptrKey = new PPtrKeyframe(time, value);
-            pptrCurve.Add(pptrKey);
+            pptrCurve.Add(new PPtrKeyframe(time, mapping[index]));
         }
 
         private bool TryGetPreviousFrame(List<StreamedClip.StreamedFrame> streamFrames, int curveID, int currentFrame, out int frameIndex, out int curveIndex)

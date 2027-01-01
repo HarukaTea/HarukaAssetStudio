@@ -11,9 +11,19 @@ namespace HarukaStudio
             this.version = version;
         }
 
-        public void AddMonoBehaviour(List<TypeTreeNode> nodes, int indent)
+        public void AddMonoBehaviour(List<TypeTreeNode> nodes, int indent) =>
+            AddMonoBehaviour(nodes, indent, BuildTarget.UnknownPlatform);
+
+        internal void AddMonoBehaviour(List<TypeTreeNode> nodes, int indent, BuildTarget platform)
         {
             nodes.Add(new TypeTreeNode("MonoBehaviour", "Base", indent, false));
+            // Match the Object and EditorExtension headers before the Component fields.
+            if (platform == BuildTarget.NoTarget)
+            {
+                nodes.Add(new TypeTreeNode("UInt32", "m_ObjectHideFlags", indent + 1, false));
+                AddPPtr(nodes, "Object", "m_PrefabParentObject", indent + 1);
+                AddPPtr(nodes, "Prefab", "m_PrefabInternal", indent + 1);
+            }
             AddPPtr(nodes, "GameObject", "m_GameObject", indent + 1);
             nodes.Add(new TypeTreeNode("UInt8", "m_Enabled", indent + 1, true));
             AddPPtr(nodes, "MonoScript", "m_Script", indent + 1);

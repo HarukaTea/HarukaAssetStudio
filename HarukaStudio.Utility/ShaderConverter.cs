@@ -805,7 +805,7 @@ namespace HarukaStudio
                     sb.Append("Integer");
                     break;
                 case SerializedPropertyType.Range:
-                    sb.Append($"Range({m_Prop.m_DefValue[1]}, {m_Prop.m_DefValue[2]})");
+                    sb.Append(CultureInfo.InvariantCulture, $"Range({m_Prop.m_DefValue[1]}, {m_Prop.m_DefValue[2]})");
                     break;
                 case SerializedPropertyType.Texture:
                     switch (m_Prop.m_DefTexture.m_TexDim)
@@ -836,14 +836,14 @@ namespace HarukaStudio
             {
                 case SerializedPropertyType.Color:
                 case SerializedPropertyType.Vector:
-                    sb.Append($"({m_Prop.m_DefValue[0]},{m_Prop.m_DefValue[1]},{m_Prop.m_DefValue[2]},{m_Prop.m_DefValue[3]})");
+                    sb.Append(CultureInfo.InvariantCulture, $"({m_Prop.m_DefValue[0]},{m_Prop.m_DefValue[1]},{m_Prop.m_DefValue[2]},{m_Prop.m_DefValue[3]})");
                     break;
                 case SerializedPropertyType.Float:
                 case SerializedPropertyType.Range:
-                    sb.Append(m_Prop.m_DefValue[0]);
+                    sb.Append(CultureInfo.InvariantCulture, $"{m_Prop.m_DefValue[0]}");
                     break;
                 case SerializedPropertyType.Int:
-                    sb.Append(BitConverter.SingleToInt32Bits(m_Prop.m_DefValue[0]));
+                    sb.Append(CultureInfo.InvariantCulture, $"{BitConverter.SingleToInt32Bits(m_Prop.m_DefValue[0])}");
                     break;
                 case SerializedPropertyType.Texture:
                     sb.Append($"\"{m_Prop.m_DefTexture.m_DefaultName}\" {{ }}");

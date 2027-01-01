@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
+using K4os.Hash.xxHash;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SkiaSharp;
@@ -84,11 +86,18 @@ namespace HarukaStudio
 
         private static string SafeEffectFileName(string name) => SafePath.SanitizeFileName(name, "vfx");
 
-        private static string SafeId(string name, long pathId)
+        private static string SafeId(NamedObject asset)
         {
+            var name = asset.m_Name;
             var clean = Regex.Replace(string.IsNullOrWhiteSpace(name) ? "asset" : name, @"[^a-zA-Z0-9_\-]", "_");
             if (clean.Length > 48) clean = clean[..48];
-            return SafePath.SanitizeFileName($"{clean}_{unchecked((ulong)pathId):x8}", $"asset_{unchecked((ulong)pathId):x8}");
+            // PathIDs are local to a serialized file. Include the source even on first use
+            // so dependency filenames stay independent of export order and process lifetime.
+            var file = asset.assetsFile;
+            var source = $"{file.SourcePath}\0{file.ArchiveEntry}\0{file.fileName}\0{file.offset:x}"
+                .Replace('\\', '/').ToUpperInvariant();
+            var sourceId = XXH64.DigestOf(Encoding.UTF8.GetBytes(source));
+            return SafePath.SanitizeFileName($"{clean}_{unchecked((ulong)asset.m_PathID):x8}_{sourceId:x16}");
         }
 
         private static float R(float v) => float.IsFinite(v) ? MathF.Round(v, 5) : 0f;
@@ -170,7 +179,7 @@ namespace HarukaStudio
                 MissingTextures++;
                 return null;
             }
-            var id = SafeId(tex.m_Name, tex.m_PathID);
+            var id = SafeId(tex);
             if (_writtenTextures.Contains(id)) return id;
 
             try
@@ -244,7 +253,7 @@ namespace HarukaStudio
                 MissingMeshes++;
                 return null;
             }
-            var id = SafeId(mesh.m_Name, mesh.m_PathID);
+            var id = SafeId(mesh);
             if (_writtenMeshes.Contains(id)) return id;
 
             try
@@ -275,22 +284,30 @@ namespace HarukaStudio
                 }
 
                 float[] uv0 = null;
-                if (mesh.m_UV0 != null && mesh.m_UV0.Length >= vc * 2)
+                if (mesh.m_UV0?.Length > 0)
                 {
-                    int uStride = mesh.m_UV0.Length / vc;
                     uv0 = new float[vc * 2];
                     for (int i = 0; i < vc; i++)
                     {
-                        uv0[i * 2] = R(mesh.m_UV0[i * uStride]);
-                        uv0[i * 2 + 1] = R(mesh.m_UV0[i * uStride + 1]);
+                        var coordinates = mesh.GetUV(0, i);
+                        uv0[i * 2] = R(coordinates.X);
+                        uv0[i * 2 + 1] = R(coordinates.Y);
                     }
                 }
 
                 float[] colors = null;
-                if (mesh.m_Colors != null && mesh.m_Colors.Length >= vc * 4)
+                if (mesh.m_Colors is { } sourceColors && (sourceColors.Length == vc * 3 || sourceColors.Length == vc * 4))
                 {
+                    // The VFX package stores RGBA even when the Unity vertex channel only contains RGB.
+                    int stride = sourceColors.Length / vc;
                     colors = new float[vc * 4];
-                    for (int i = 0; i < vc * 4; i++) colors[i] = R(mesh.m_Colors[i]);
+                    for (int i = 0; i < vc; i++)
+                    {
+                        colors[i * 4] = R(sourceColors[i * stride]);
+                        colors[i * 4 + 1] = R(sourceColors[i * stride + 1]);
+                        colors[i * 4 + 2] = R(sourceColors[i * stride + 2]);
+                        colors[i * 4 + 3] = stride == 4 ? R(sourceColors[i * stride + 3]) : 1f;
+                    }
                 }
 
                 var indices = mesh.m_Indices?.Select(x => (int)x).ToArray() ?? Array.Empty<int>();
@@ -323,7 +340,7 @@ namespace HarukaStudio
         {
             if (pptr == null || pptr.IsNull) return null;
             if (!pptr.TryGet(out var mat) || mat == null) return null;
-            var id = SafeId(mat.m_Name, mat.m_PathID);
+            var id = SafeId(mat);
             if (materialsOut.ContainsKey(id)) return id;
 
             var texs = new Dictionary<string, object>();

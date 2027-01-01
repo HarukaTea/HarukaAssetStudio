@@ -20,7 +20,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(bool value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(byte value) :
@@ -31,7 +31,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(byte value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(short value) :
@@ -42,7 +42,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(short value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(ushort value) :
@@ -53,7 +53,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(ushort value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(int value) :
@@ -64,7 +64,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(int value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(uint value) :
@@ -75,7 +75,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(uint value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(long value) :
@@ -86,7 +86,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(long value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(ulong value) :
@@ -97,7 +97,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(ulong value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(float value) :
@@ -108,7 +108,7 @@ namespace HarukaStudio
 		public YAMLScalarNode(float value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(double value) :
@@ -119,19 +119,19 @@ namespace HarukaStudio
 		public YAMLScalarNode(double value, bool isHex)
 		{
 			SetValue(value);
-			Style = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
+			m_numericStyle = isHex ? ScalarStyle.Hex : ScalarStyle.Plain;
 		}
 
 		public YAMLScalarNode(string value)
 		{
 			SetValue(value);
-			Style = GetStringStyle(value);
 		}
 
 		internal YAMLScalarNode(string value, bool _)
 		{
-			SetValue(value);
-			Style = ScalarStyle.Plain;
+			// Preformatted packed arrays must remain plain.
+			m_string = value;
+			m_stringStyle = ScalarStyle.Plain;
 		}
 
 		public void SetValue(bool value)
@@ -212,6 +212,7 @@ namespace HarukaStudio
 		{
 			m_string = value;
 			m_objectType = ScalarType.String;
+			m_stringStyle = GetStringStyle(value);
 		}
 
 		internal Emitter ToString(Emitter emitter)
@@ -220,6 +221,7 @@ namespace HarukaStudio
 			{
 				switch (m_objectType)
 				{
+					case ScalarType.Boolean:
 					case ScalarType.Byte:
 						return emitter.WriteHex((byte)m_value);
 					case ScalarType.Int16:
@@ -325,10 +327,6 @@ namespace HarukaStudio
 					{
 						emitter.WriteRaw(c);
 					}
-					else if (c == '\n')
-					{
-						emitter.WriteRaw("\n    ");
-					}
 				}
 			}
 			else if (Style == ScalarStyle.DoubleQuoted)
@@ -356,7 +354,10 @@ namespace HarukaStudio
 							break;
 
 						default:
-							emitter.WriteRaw(c);
+							if (RequiresEscape(c))
+								emitter.WriteRaw("\\u").WriteRaw(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+							else
+								emitter.WriteRaw(c);
 							break;
 					}
 				}
@@ -368,13 +369,17 @@ namespace HarukaStudio
 			return emitter;
 		}
 
+		private static bool RequiresEscape(char c) =>
+			char.IsControl(c) || c is '\u2028' or '\u2029' or '\ufeff' or '\ufffe' or '\uffff';
+
 		private static ScalarStyle GetStringStyle(string value)
 		{
-			if (s_illegal.IsMatch(value))
+			// Explicit escapes avoid YAML line folding and preserve CR/LF distinctions.
+			foreach (char c in value)
 			{
-				return value.Contains("\n ") ? ScalarStyle.DoubleQuoted : ScalarStyle.SingleQuoted;
+				if (RequiresEscape(c)) return ScalarStyle.DoubleQuoted;
 			}
-			return ScalarStyle.Plain;
+			return s_illegal.IsMatch(value) ? ScalarStyle.SingleQuoted : ScalarStyle.Plain;
 		}
 
 		public static YAMLScalarNode Empty { get; } = new YAMLScalarNode();
@@ -391,6 +396,7 @@ namespace HarukaStudio
 				{
 					switch (m_objectType)
 					{
+						case ScalarType.Boolean:
 						case ScalarType.Byte:
 							return unchecked((byte)m_value).ToHexString();
 						case ScalarType.Int16:
@@ -419,19 +425,16 @@ namespace HarukaStudio
 					case ScalarType.Boolean:
 						return m_value == 1 ? "true" : "false";
 					case ScalarType.Byte:
-						return m_value.ToString();
-					case ScalarType.Int16:
-						return unchecked((short)m_value).ToString();
 					case ScalarType.UInt16:
-						return m_value.ToString();
-					case ScalarType.Int32:
-						return unchecked((int)m_value).ToString();
 					case ScalarType.UInt32:
-						return m_value.ToString();
-					case ScalarType.Int64:
-						return unchecked((long)m_value).ToString();
 					case ScalarType.UInt64:
-						return m_value.ToString();
+						return m_value.ToString(CultureInfo.InvariantCulture);
+					case ScalarType.Int16:
+						return unchecked((short)m_value).ToString(CultureInfo.InvariantCulture);
+					case ScalarType.Int32:
+						return unchecked((int)m_value).ToString(CultureInfo.InvariantCulture);
+					case ScalarType.Int64:
+						return unchecked((long)m_value).ToString(CultureInfo.InvariantCulture);
 					case ScalarType.Single:
 						return BitConverterExtensions.ToSingle((uint)m_value).ToString(CultureInfo.InvariantCulture);
 					case ScalarType.Double:
@@ -443,12 +446,17 @@ namespace HarukaStudio
 						throw new NotImplementedException(m_objectType.ToString());
 				}
 			}
-			set => m_string = value;
+			set => SetValue(value);
 		}
-		public ScalarStyle Style { get; }
+		public ScalarStyle Style => m_objectType == ScalarType.String ? m_stringStyle : m_numericStyle;
 
-		private static readonly Regex s_illegal = new Regex("(^\\s)|(^-\\s)|(^-$)|(^[\\:\\[\\]'\"*&!@#%{}?<>,\\`])|([:@]\\s)|([\\n\\r])|([:\\s]$)", RegexOptions.Compiled);
+		// The same scalar can appear in block or flow mappings and sequences.
+		private static readonly Regex s_illegal = new Regex(
+			@"^(\s|(?:-|---|\.\.\.)(?:\s|$)|[:'""*&!@#%?<>|\x60])|[:@]\s|\s#|[:\s]$|[\[\]{},]",
+			RegexOptions.Compiled);
 
+		private readonly ScalarStyle m_numericStyle;
+		private ScalarStyle m_stringStyle;
 		private ScalarType m_objectType = ScalarType.String;
 		private string m_string = string.Empty;
 		private ulong m_value = 0;

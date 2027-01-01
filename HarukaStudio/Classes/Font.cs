@@ -1,13 +1,21 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 
 namespace HarukaStudio
 {
     public sealed class Font : NamedObject
     {
         public byte[] m_FontData;
+
+        public string GetExportExtension()
+        {
+            if (m_FontData is not { Length: >= 4 }) return null;
+            var signature = m_FontData.AsSpan(0, 4);
+            if (signature.SequenceEqual("OTTO"u8)) return ".otf";
+            if (signature.SequenceEqual("ttcf"u8)) return ".ttc";
+            if (signature.SequenceEqual("wOFF"u8)) return ".woff";
+            if (signature.SequenceEqual("wOF2"u8)) return ".woff2";
+            return ".ttf";
+        }
 
         public Font(ObjectReader reader) : base(reader)
         {

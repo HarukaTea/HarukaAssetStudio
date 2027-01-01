@@ -61,13 +61,13 @@ namespace HarukaStudio
 
         public void Normalize()
         {
-            var length = Length();
-            if (length > kEpsilon)
+            var length = LengthDouble();
+            if (length > kEpsilon && double.IsFinite(length))
             {
-                var invNorm = 1.0f / length;
-                X *= invNorm;
-                Y *= invNorm;
-                Z *= invNorm;
+                var invNorm = 1.0 / length;
+                X = (float)(X * invNorm);
+                Y = (float)(Y * invNorm);
+                Z = (float)(Z * invNorm);
             }
             else
             {
@@ -77,10 +77,10 @@ namespace HarukaStudio
             }
         }
 
-        public float Length()
-        {
-            return (float)Math.Sqrt(LengthSquared());
-        }
+        // A finite float can overflow or underflow when squared in single precision.
+        private double LengthDouble() => Math.Sqrt((double)X * X + (double)Y * Y + (double)Z * Z);
+
+        public float Length() => (float)LengthDouble();
 
         public float LengthSquared()
         {

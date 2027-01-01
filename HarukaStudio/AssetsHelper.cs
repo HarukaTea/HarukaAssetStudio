@@ -24,7 +24,6 @@ namespace HarukaStudio
         private static FileInfo cabMapSource;
         public static string CurrentCABMapName => Path.GetFileNameWithoutExtension(cabMapSource?.Name) ?? string.Empty;
 
-        private static string BaseFolder = "";
         private static Dictionary<string, Entry> CABMap = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         private static Lazy<ILookup<string, string>> cabNamesByPath = IndexCABPaths(CABMap);
         private static readonly Dictionary<string, HashSet<long>> Offsets = new(StringComparer.OrdinalIgnoreCase);
@@ -67,9 +66,13 @@ namespace HarukaStudio
             Logger.Verbose("Cleared cached offsets");
         }
 
+        // CAB offsets refer to the full stream. Legacy maps and selections may
+        // identify that stream by any one of its physical .splitN files.
+        private static string CabSourcePath(string path) => ImportHelper.GetLogicalPath(Path.GetFullPath(path));
+
         public static bool TryGet(string path, out long[] offsets)
         {
-            if (Offsets.Count > 0 && Offsets.TryGetValue(Path.GetFullPath(path), out var list) && list.Count > 0)
+            if (Offsets.Count > 0 && Offsets.TryGetValue(CabSourcePath(path), out var list) && list.Count > 0)
             {
                 Logger.Verbose($"Found {list.Count} offsets for {path}.");
                 offsets = list.ToArray();
@@ -87,7 +90,7 @@ namespace HarukaStudio
                 var cab = work.Dequeue();
                 if (CABMap.TryGetValue(cab, out var entry))
                 {
-                    var fullPath = Path.GetFullPath(entry.Path, BaseFolder);
+                    var fullPath = entry.Path;
                     Logger.Verbose($"Found {cab} in {fullPath}.");
                     if (!paths.Contains(fullPath))
                     {
@@ -111,9 +114,9 @@ namespace HarukaStudio
                 cabs = new(StringComparer.OrdinalIgnoreCase);
                 return false;
             }
-            var relativePath = Path.GetRelativePath(BaseFolder, path);
-            cabs = cabNamesByPath.Value[relativePath].ToHashSet(StringComparer.OrdinalIgnoreCase);
-            Logger.Verbose($"Found {cabs.Count} CAB entries for {relativePath}.");
+            var fullPath = CabSourcePath(path);
+            cabs = cabNamesByPath.Value[fullPath].ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Logger.Verbose($"Found {cabs.Count} CAB entries for {fullPath}.");
             return cabs.Count != 0;
         }
 
@@ -121,7 +124,7 @@ namespace HarukaStudio
         {
             // Explicit inputs must always load in full, even if they were dependencies in a prior batch.
             Offsets.Clear();
-            var files = files_list.Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var files = files_list.Select(CabSourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var cabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
             {
@@ -203,7 +206,7 @@ namespace HarukaStudio
                     assetsManager.AfterBundleLoaded = null;
                 }
 
-                // Loose serialized files and media waiting for archive siblings are processed here.
+                // Process loose files and complete archives after all sibling references are available.
                 if (!cancellationToken.IsCancellationRequested && assetsManager.assetsFileList.Count > 0)
                 {
                     process(file);
@@ -287,14 +290,28 @@ namespace HarukaStudio
         }
 
         private static Lazy<ILookup<string, string>> IndexCABPaths(Dictionary<string, Entry> entries)
-            => new(() => entries.ToLookup(pair => pair.Value.Path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar),
+            => new(() => entries.ToLookup(pair => pair.Value.Path,
                 pair => pair.Key, StringComparer.OrdinalIgnoreCase));
 
         private static void SetCABMap(FileInfo source, string baseFolder, Dictionary<string, Entry> entries)
         {
+            // The on-disk map can contain relative or absolute paths. Resolve each distinct
+            // spelling once, before publishing the new map or discarding the previous offsets.
+            if (source != null)
+            {
+                var root = Path.GetFullPath(baseFolder);
+                var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in entries.Values)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.Path))
+                        throw new InvalidDataException("Missing file path in CABMap.");
+                    if (!paths.TryGetValue(entry.Path, out var fullPath))
+                        paths[entry.Path] = fullPath = ImportHelper.GetLogicalPath(Path.GetFullPath(entry.Path, root));
+                    entry.Path = fullPath;
+                }
+            }
             // Capture the file metadata now, before a later load can replace the same path.
             source?.Refresh();
-            BaseFolder = source == null ? string.Empty : Path.GetFullPath(baseFolder);
             cabMapSource = source;
             CABMap = entries;
             cabNamesByPath = IndexCABPaths(entries);
@@ -328,6 +345,8 @@ namespace HarukaStudio
                 };
                 entries.Add(cab, entry);
             }
+            if (reader.BaseStream.Position != reader.BaseStream.Length)
+                throw new InvalidDataException("Unexpected trailing data in CABMap.");
             SetCABMap(source, baseFolder, entries);
         } 
 
@@ -349,8 +368,7 @@ namespace HarukaStudio
             var assets = savePath == null ? null : new List<AssetEntry>();
             int collisions = 0;
             assetsManager.Game = game;
-            assetsManager.WaitForArchiveMedia = assets != null && (typeFilters.IsNullOrEmpty() ||
-                typeFilters.Contains(ClassIDType.AudioClip) || typeFilters.Contains(ClassIDType.VideoClip));
+            assetsManager.WaitForArchiveSiblings = assets != null;
             Progress.Reset();
             try
             {
@@ -372,7 +390,7 @@ namespace HarukaStudio
             }
             finally
             {
-                assetsManager.WaitForArchiveMedia = false;
+                assetsManager.WaitForArchiveSiblings = false;
                 assetsManager.Clear();
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -484,20 +502,24 @@ namespace HarukaStudio
         {
             using var paths = StringCache.BeginScope();
             var matches = new List<(AssetEntry Entry, Object Source)>();
-            var containers = new List<(PPtr<Object>, string)>();
+            var containers = new ContainerReferences();
             var mihoyoBinDataNames = new List<(PPtr<Object>, string)>();
-            var objectAssetItemDic = new Dictionary<Object, AssetEntry>();
+            var entriesByObject = new Dictionary<(SerializedFile File, long PathID), AssetEntry>();
             var animators = new List<(PPtr<Object>, AssetEntry)>();
+            bool Selected(ClassIDType type) => typeFilters.IsNullOrEmpty() || typeFilters.Contains(type);
             foreach (var assetsFile in assetsManager.assetsFileList)
             {
                 foreach (var objInfo in assetsFile.m_Objects)
                 {
                     if (cancellationToken.IsCancellationRequested) return;
+                    var type = SerializedFile.ResolveClassID(objInfo.classID);
+                    // Containers and indexes supply metadata for other entries. Animator targets
+                    // can be resolved on demand after all serialized files have been registered.
+                    if (!Selected(type) && type is not (ClassIDType.AssetBundle or ClassIDType.ResourceManager)
+                        && !(type == ClassIDType.IndexObject && Selected(ClassIDType.MiHoYoBinData))) continue;
+
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objInfo, assetsManager.Game);
-                    var obj = new Object(objectReader);
-                    // Keep a stable reference for hashing — some branches below set obj = null
-                    // (AssetBundle / IndexObject) while the entry may still be exportable.
-                    var hashSource = obj;
+                    var hashSource = new Object(objectReader);
                     var asset = new AssetEntry()
                     {
                         Source = file,
@@ -515,26 +537,20 @@ namespace HarukaStudio
                         {
                             case ClassIDType.AssetBundle when ClassIDType.AssetBundle.CanParse():
                                 var assetBundle = new AssetBundle(objectReader);
-                                foreach (var m_Container in assetBundle.m_Container)
-                                {
-                                    var preloadIndex = m_Container.Value.preloadIndex;
-                                    var preloadSize = m_Container.Value.preloadSize;
-                                    var preloadEnd = preloadIndex + preloadSize;
+                                containers.Add(assetBundle);
 
-                                    string container = m_Container.Key;
-                                    for (int k = preloadIndex; k < preloadEnd; k++)
-                                    {
-                                        containers.Add((assetBundle.m_PreloadTable[k], container));
-                                    }
-                                }
-
-                                obj = null;
                                 asset.Name = assetBundle.m_Name;
                                 exportable = ClassIDType.AssetBundle.CanExport();
                                 break;
+                            case ClassIDType.ResourceManager when ClassIDType.ResourceManager.CanParse():
+                                var resourceManager = new ResourceManager(objectReader);
+                                containers.Add(resourceManager);
+                                asset.Name = objectReader.type.ToString();
+                                exportable = ClassIDType.ResourceManager.CanExport();
+                                break;
                             case ClassIDType.GameObject when ClassIDType.GameObject.CanParse():
                                 var gameObject = new GameObject(objectReader);
-                                obj = gameObject;
+                                assetsFile.AddObject(gameObject);
                                 asset.Name = gameObject.m_Name;
                                 exportable = ClassIDType.GameObject.CanExport();
                                 break;
@@ -566,7 +582,6 @@ namespace HarukaStudio
                                 break;
                             case ClassIDType.IndexObject when ClassIDType.IndexObject.CanParse():
                                 var indexObject = new IndexObject(objectReader);
-                                obj = null;
                                 if (ClassIDType.MiHoYoBinData.CanParse())
                                 {
                                     foreach (var index in indexObject.AssetMap)
@@ -575,18 +590,13 @@ namespace HarukaStudio
                                 asset.Name = "IndexObject";
                                 exportable = ClassIDType.IndexObject.CanExport();
                                 break;
-                            case ClassIDType.AudioClip when ClassIDType.AudioClip.CanExport():
-                            case ClassIDType.Font when ClassIDType.Font.CanExport():
-                            case ClassIDType.Material when ClassIDType.Material.CanExport():
-                            case ClassIDType.Texture when ClassIDType.Texture.CanExport():
-                            case ClassIDType.Mesh when ClassIDType.Mesh.CanExport():
-                            case ClassIDType.Sprite when ClassIDType.Sprite.CanExport():
-                            case ClassIDType.TextAsset when ClassIDType.TextAsset.CanExport():
-                            case ClassIDType.Texture2D when ClassIDType.Texture2D.CanExport():
-                            case ClassIDType.VideoClip when ClassIDType.VideoClip.CanExport():
-                            case ClassIDType.AnimationClip when ClassIDType.AnimationClip.CanExport():
-                                EditorExtension.ReadPrefabReferences(objectReader);
-                                asset.Name = objectReader.ReadAlignedString();
+                            case var _ when type.CanExport() && SerializedFile.HasNamedObjectHeader(type):
+                                if (type.CanParse())
+                                {
+                                    EditorExtension.ReadPrefabReferences(objectReader);
+                                    asset.Name = objectReader.ReadAlignedString();
+                                }
+                                else asset.Name = SerializedFile.ReadExportOnlyName(objectReader);
                                 exportable = true;
                                 break;
                             case ClassIDType.MonoBehaviour when ClassIDType.MonoBehaviour.CanParse():
@@ -596,7 +606,9 @@ namespace HarukaStudio
                                 break;
                             default:
                                 asset.Name = objectReader.type.ToString();
-                                exportable = !Minimal;
+                                // Minimal controls the default list. Explicitly requested components
+                                // can still be exported as raw data without a specialized reader.
+                                exportable = typeFilters.IsNullOrEmpty() ? !Minimal : type.CanExport();
                                 break;
                         }
                     }
@@ -611,13 +623,9 @@ namespace HarukaStudio
                             .Append(e);
                         Logger.Error(sb.ToString());
                     }
-                    if (obj != null)
+                    if (exportable && Selected(asset.Type))
                     {
-                        objectAssetItemDic.Add(obj, asset);
-                        assetsFile.AddObject(obj);
-                    }
-                    if (exportable && (typeFilters.IsNullOrEmpty() || typeFilters.Contains(asset.Type)))
-                    {
+                        entriesByObject[(assetsFile, asset.PathID)] = asset;
                         matches.Add((asset, hashSource));
                     }
                 }
@@ -631,9 +639,10 @@ namespace HarukaStudio
             }
             foreach ((var pptr, var name) in mihoyoBinDataNames)
             {
-                if (pptr.TryGet(out var bin) && bin.type == ClassIDType.MiHoYoBinData)
+                if (pptr.TryResolveTarget(out var owner, out var pathID)
+                    && entriesByObject.TryGetValue((owner, pathID), out var asset)
+                    && asset.Type == ClassIDType.MiHoYoBinData)
                 {
-                    var asset = objectAssetItemDic[bin];
                     if (int.TryParse(name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash))
                     {
                         asset.Name = name;
@@ -642,11 +651,11 @@ namespace HarukaStudio
                     else asset.Name = $"BinFile #{asset.PathID}";
                 }
             }
-            foreach ((var pptr, var container) in containers)
+            foreach (var (key, container) in containers.Resolve())
             {
-                if (pptr.TryGet(out var obj))
+                if (entriesByObject.TryGetValue(key, out var target))
                 {
-                    objectAssetItemDic[obj].Container = container;
+                    target.Container = container;
                 }
             }
 
@@ -657,8 +666,8 @@ namespace HarukaStudio
                 if (!MatchesFilters(entry, typeFilters, nameFilters, containerFilters)) continue;
                 entry.Hash = entry.Type switch
                 {
-                    ClassIDType.AudioClip => new AudioClip(source.reader).GetHash(),
-                    ClassIDType.VideoClip => new VideoClip(source.reader).GetHash(),
+                    ClassIDType.AudioClip when entry.Type.CanParse() => new AudioClip(source.reader).GetHash(),
+                    ClassIDType.VideoClip when entry.Type.CanParse() => new VideoClip(source.reader).GetHash(),
                     _ => source.GetHash()
                 };
                 assets.Add(entry);
@@ -770,14 +779,23 @@ namespace HarukaStudio
         }
 
         public static void WriteXmlMap(Stream stream, string filename, AssetMap map, CancellationToken cancellationToken = default)
+            => WriteXmlEntries(stream, filename, map.GameType, map.AssetEntries.Select(entry => (entry, (long?)null)), cancellationToken);
+
+        // Standalone list exports have no staging step in BuildMaps. Publish only a complete XML document.
+        public static void SaveXmlAssetList(string filename, GameType game, IEnumerable<(AssetEntry Entry, long? Size)> entries)
+            => AtomicFile.Write(filename, stream => WriteXmlEntries(stream, filename, game, entries, default), overwrite: true);
+
+        private static void WriteXmlEntries(Stream stream, string filename, GameType game,
+            IEnumerable<(AssetEntry Entry, long? Size)> entries, CancellationToken cancellationToken)
         {
-            using var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true });
+            // XML readers normalize literal CR and CRLF to LF. Preserve exact names and member paths.
+            using var writer = XmlWriter.Create(stream, new XmlWriterSettings { Indent = true, NewLineHandling = NewLineHandling.Entitize });
             writer.WriteStartDocument();
             writer.WriteStartElement("Assets");
             writer.WriteAttributeString("filename", filename);
             writer.WriteAttributeString("createdAt", DateTime.UtcNow.ToString("s", CultureInfo.InvariantCulture));
-            writer.WriteAttributeString("gameType", map.GameType.ToString());
-            foreach (var asset in map.AssetEntries)
+            writer.WriteAttributeString("gameType", game.ToString());
+            foreach (var (asset, size) in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 writer.WriteStartElement("Asset");
@@ -792,6 +810,7 @@ namespace HarukaStudio
                 if (asset.Hash != null) writer.WriteElementString("Hash", asset.Hash);
                 if (asset.ArchiveEntry != null) writer.WriteElementString("ArchiveEntry", asset.ArchiveEntry);
                 writer.WriteElementString("Offset", XmlConvert.ToString(asset.Offset));
+                if (size.HasValue) writer.WriteElementString("Size", XmlConvert.ToString(size.Value));
                 writer.WriteEndElement();
             }
             writer.WriteEndElement();

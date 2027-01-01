@@ -32,37 +32,42 @@ namespace HarukaStudio
                 case ImageFormat.Tga:
                     image.WriteTgaToStream(stream);
                     break;
+                default:
+                    throw new NotSupportedException($"Cannot encode a bitmap as {imageFormat}.");
             }
         }
+
+        public static void WriteToFile(this SKBitmap image, string path, ImageFormat imageFormat)
+            => AtomicFile.Write(path, stream => image.WriteToStream(stream, imageFormat));
 
         public static MemoryStream ConvertToStream(this SKBitmap image, ImageFormat imageFormat)
         {
             var stream = new MemoryStream();
             image.WriteToStream(stream, imageFormat);
+            stream.Position = 0;
             return stream;
         }
 
         public static byte[] ConvertToBytes(this SKBitmap image)
         {
-            var bytesPerRow = image.Width * 4;
-            var bytes = new byte[bytesPerRow * image.Height];
+            var bytesPerRow = checked(image.Width * image.BytesPerPixel);
             var source = image.GetPixels();
             if (source == IntPtr.Zero)
             {
                 return null;
             }
 
+            var bytes = new byte[checked(bytesPerRow * image.Height)];
             if (image.RowBytes == bytesPerRow)
             {
                 Marshal.Copy(source, bytes, 0, bytes.Length);
                 return bytes;
             }
 
-            var sourceBytes = new byte[image.RowBytes * image.Height];
-            Marshal.Copy(source, sourceBytes, 0, sourceBytes.Length);
+            // A subset bitmap can share its parent's stride without owning the last row's padding.
             for (int y = 0; y < image.Height; y++)
             {
-                Buffer.BlockCopy(sourceBytes, y * image.RowBytes, bytes, y * bytesPerRow, bytesPerRow);
+                Marshal.Copy(source + checked(y * image.RowBytes), bytes, y * bytesPerRow, bytesPerRow);
             }
             return bytes;
         }
@@ -221,33 +226,42 @@ namespace HarukaStudio
 
         public static void CopyBgraToBitmap(byte[] source, SKBitmap bitmap)
         {
+            if (bitmap.ColorType != SKColorType.Bgra8888)
+                throw new NotSupportedException($"Expected {SKColorType.Bgra8888} pixels, but found {bitmap.ColorType}.");
+            var bytesPerRow = checked(bitmap.Width * 4);
+            int size = checked(bytesPerRow * bitmap.Height);
+            if (source.Length < size)
+                throw new ArgumentException("Incomplete BGRA pixel data.", nameof(source));
             var destination = bitmap.GetPixels();
             if (destination == IntPtr.Zero)
             {
                 return;
             }
 
-            var bytesPerRow = bitmap.Width * 4;
             if (bitmap.RowBytes == bytesPerRow)
             {
-                Marshal.Copy(source, 0, destination, bytesPerRow * bitmap.Height);
+                Marshal.Copy(source, 0, destination, size);
                 return;
             }
 
             for (int y = 0; y < bitmap.Height; y++)
             {
-                Marshal.Copy(source, y * bytesPerRow, destination + y * bitmap.RowBytes, bytesPerRow);
+                Marshal.Copy(source, y * bytesPerRow, destination + checked(y * bitmap.RowBytes), bytesPerRow);
             }
         }
 
         private static byte[] GetBgraBytes(SKBitmap image)
         {
-            if (image.ColorType != SKColorType.Bgra8888)
-            {
-                throw new NotSupportedException($"Expected {SKColorType.Bgra8888} pixels, but found {image.ColorType}.");
-            }
+            if (image.ColorType == SKColorType.Bgra8888 && image.AlphaType == SKAlphaType.Unpremul)
+                return image.ConvertToBytes() ?? throw new InvalidOperationException("The bitmap has no pixel buffer.");
 
-            return image.ConvertToBytes() ?? throw new InvalidOperationException("The bitmap has no pixel buffer.");
+            // Explicit straight alpha avoids both dimmed colors and lost RGB at zero alpha.
+            using var pixels = image.PeekPixels() ?? throw new InvalidOperationException("The bitmap has no pixel buffer.");
+            var info = image.Info.WithColorType(SKColorType.Bgra8888).WithAlphaType(SKAlphaType.Unpremul);
+            using var converted = new SKBitmap(info);
+            if (!pixels.ReadPixels(info, converted.GetPixels(), converted.RowBytes))
+                throw new NotSupportedException($"Cannot convert {image.ColorType} to straight-alpha BGRA.");
+            return converted.ConvertToBytes();
         }
 
         private static void CopyPixel(byte[] source, int sourceOffset, byte[] destination, int destinationOffset)
@@ -265,16 +279,16 @@ namespace HarukaStudio
 
         private static void EncodeToStream(this SKBitmap image, Stream stream, SKEncodedImageFormat format, int quality)
         {
-            using (var skImage = SKImage.FromBitmap(image))
-            using (var data = skImage.Encode(format, quality))
-            {
-                data?.SaveTo(stream);
-            }
+            using var skImage = SKImage.FromBitmap(image);
+            using var data = skImage?.Encode(format, quality);
+            if (data == null || data.Size == 0)
+                throw new InvalidDataException($"Failed to encode {format} image.");
+            data.SaveTo(stream);
         }
 
         private static void WriteBmpToStream(this SKBitmap image, Stream stream)
         {
-            var pixels = image.ConvertToBytes();
+            var pixels = GetBgraBytes(image);
             using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
             {
                 var pixelDataSize = pixels.Length;
@@ -315,7 +329,9 @@ namespace HarukaStudio
 
         private static void WriteTgaToStream(this SKBitmap image, Stream stream)
         {
-            var pixels = image.ConvertToBytes();
+            if (image.Width > ushort.MaxValue || image.Height > ushort.MaxValue)
+                throw new InvalidDataException("TGA dimensions cannot exceed 65535 pixels.");
+            var pixels = GetBgraBytes(image);
             using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
             {
                 writer.Write((byte)0);
